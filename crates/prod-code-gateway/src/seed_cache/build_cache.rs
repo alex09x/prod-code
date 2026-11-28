@@ -56,7 +56,12 @@ pub fn seed_fits(what: &str, size: u64, space: Option<DiskSpace>) -> bool {
 /// Bytes that seed copies were admitted for and are still writing, across every target: each
 /// copy is checked against the free space less these, so concurrent copies into different
 /// worktrees cannot together go below the floor that each passes alone (#1527).
-static SEEDS_IN_FLIGHT: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+#[derive(Default)]
+pub(crate) struct SeedLedger(std::sync::Mutex<u64>);
+
+/// The ledger of the gateway's seed copies. Tests pass their own: bytes a test held in this one
+/// shrank the free space of another test running beside it.
+pub(crate) static SEEDS_IN_FLIGHT: SeedLedger = SeedLedger(std::sync::Mutex::new(0));
 
 /// Where a seed reads its filesystem's free space: a snapshot (tests), or a probe read only
 /// once the copy holds the in-flight ledger, so it sees every copy that finished before it.
@@ -78,24 +83,25 @@ impl<F: FnOnce() -> Option<DiskSpace>> SpaceProbe for F {
 
 /// Disk held for one admitted seed copy until it is dropped, when the copy has finished.
 #[must_use]
-pub(crate) struct SeedReservation(u64);
+pub(crate) struct SeedReservation<'a>(&'a SeedLedger, u64);
 
-impl Drop for SeedReservation {
+impl Drop for SeedReservation<'_> {
     fn drop(&mut self) {
-        let mut held = SEEDS_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
-        *held = held.saturating_sub(self.0);
+        let mut held = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        *held = held.saturating_sub(self.1);
     }
 }
 
 /// Admits a copy of `size` bytes of `what` when it fits (`seed_fits`) in the space `probe`
-/// reads less what other seed copies still hold, and holds the bytes until the reservation is
-/// dropped. The probe and the check run under the ledger's lock, never the copy itself.
-pub(crate) fn reserve_seed(
+/// reads less what other seed copies in `ledger` still hold, and holds the bytes until the
+/// reservation is dropped. The probe and the check run under the ledger's lock, never the copy.
+pub(crate) fn reserve_seed<'a>(
+    ledger: &'a SeedLedger,
     what: &str,
     size: u64,
     probe: impl SpaceProbe,
-) -> Option<SeedReservation> {
-    let mut held = SEEDS_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+) -> Option<SeedReservation<'a>> {
+    let mut held = ledger.0.lock().unwrap_or_else(|e| e.into_inner());
     let space = probe.read().map(|space| DiskSpace {
         free: space.free.saturating_sub(*held),
         total: space.total,
@@ -104,7 +110,7 @@ pub(crate) fn reserve_seed(
         return None;
     }
     *held = held.saturating_add(size);
-    Some(SeedReservation(size))
+    Some(SeedReservation(ledger, size))
 }
 
 /// Copies the seed copy's `target/debug` build cache into the new copy at `to`, when there is
@@ -114,12 +120,13 @@ pub fn seed_build_cache(
     from: &std::path::Path,
     to: &std::path::Path,
 ) -> std::io::Result<Option<u64>> {
-    seed_build_cache_within(from, to, || disk_space(to))
+    seed_build_cache_within(from, to, &SEEDS_IN_FLIGHT, || disk_space(to))
 }
 
 pub(crate) fn seed_build_cache_within(
     from: &std::path::Path,
     to: &std::path::Path,
+    ledger: &SeedLedger,
     space: impl SpaceProbe,
 ) -> std::io::Result<Option<u64>> {
     let source = from.join("target").join("debug");
@@ -132,7 +139,7 @@ pub(crate) fn seed_build_cache_within(
         return Ok(None);
     }
     let size: u64 = parts.iter().map(|part| tree_size(&source.join(part))).sum();
-    let Some(_reservation) = reserve_seed("target/debug", size, space) else {
+    let Some(_reservation) = reserve_seed(ledger, "target/debug", size, space) else {
         return Ok(None);
     };
     let dest = to.join("target").join("debug");
@@ -240,7 +247,7 @@ fn copy_tree_with_root(
     Ok(copied)
 }
 
-fn symlink_target_stays_in_tree(
+pub(crate) fn symlink_target_stays_in_tree(
     root: &std::path::Path,
     link: &std::path::Path,
     target: &std::path::Path,

@@ -9,6 +9,7 @@
  */
 
 use super::super::*;
+use crate::seed_cache::build_cache::SeedLedger;
 use std::path::PathBuf;
 
 /// A new worktree's copy takes the seed's compiled crates, build-script outputs and
@@ -36,7 +37,7 @@ fn a_seeded_copy_takes_the_build_cache_with_its_times() {
         .set_modified(old)
         .unwrap();
 
-    let copied = seed_build_cache_within(&seed, &fresh, roomy()).unwrap();
+    let copied = seed_build_cache_within(&seed, &fresh, &SeedLedger::default(), roomy()).unwrap();
     assert_eq!(copied, Some(4 + 20 + 11));
     let out = fresh.join("target/debug");
     assert_eq!(
@@ -281,26 +282,31 @@ fn a_seeded_copy_goes_without_a_build_cache_it_has_no_room_for() {
     let dir = tempfile::tempdir().unwrap();
     let (seed, fresh) = (dir.path().join("seed"), dir.path().join("fresh"));
     assert_eq!(
-        seed_build_cache_within(&seed, &fresh, roomy()).unwrap(),
+        seed_build_cache_within(&seed, &fresh, &SeedLedger::default(), roomy()).unwrap(),
         None
     );
     let deps = seed.join("target/debug/deps");
     std::fs::create_dir_all(&deps).unwrap();
     std::fs::write(deps.join("libbig.rlib"), vec![0u8; 1000]).unwrap();
     assert_eq!(
-        seed_build_cache_within(&seed, &fresh, space(1999, 5000)).unwrap(),
+        seed_build_cache_within(&seed, &fresh, &SeedLedger::default(), space(1999, 5000)).unwrap(),
         None,
         "not twice its size free"
     );
-    assert_eq!(seed_build_cache_within(&seed, &fresh, None).unwrap(), None);
     assert_eq!(
-        seed_build_cache_within(&seed, &fresh, space(10_000, 46_000)).unwrap(),
+        seed_build_cache_within(&seed, &fresh, &SeedLedger::default(), None).unwrap(),
+        None
+    );
+    assert_eq!(
+        seed_build_cache_within(&seed, &fresh, &SeedLedger::default(), space(10_000, 46_000))
+            .unwrap(),
         None,
         "9,000 left of 46,000 is under a fifth"
     );
     assert!(!fresh.join("target").exists());
     assert_eq!(
-        seed_build_cache_within(&seed, &fresh, space(10_000, 44_000)).unwrap(),
+        seed_build_cache_within(&seed, &fresh, &SeedLedger::default(), space(10_000, 44_000))
+            .unwrap(),
         Some(1000),
         "9,000 left of 44,000 is more than a fifth"
     );
@@ -326,10 +332,11 @@ fn concurrent_seed_copies_are_checked_against_one_another() {
             total: 980 * gib,
         })
     };
-    let first = reserve_seed("target/debug", 48 * gib, space());
+    let ledger = SeedLedger::default();
+    let first = reserve_seed(&ledger, "target/debug", 48 * gib, space());
     assert!(first.is_some(), "one copy leaves 242 GiB, above the floor");
     assert!(
-        reserve_seed("node_modules", 48 * gib, space()).is_none(),
+        reserve_seed(&ledger, "node_modules", 48 * gib, space()).is_none(),
         "a second, while the first still copies, would leave 194 GiB"
     );
     drop(first);
@@ -340,7 +347,7 @@ fn concurrent_seed_copies_are_checked_against_one_another() {
             total: 980 * gib,
         })
     };
-    assert!(reserve_seed("node_modules", 20 * gib, after).is_some());
+    assert!(reserve_seed(&ledger, "node_modules", 20 * gib, after).is_some());
 }
 
 /// #1525: a dependency tree is seeded only when the new worktree's package manifest and
@@ -351,6 +358,7 @@ fn a_dependency_tree_is_seeded_only_for_the_same_manifest_and_never_half() {
     use crate::seed_cache::virtualenv::seed_trees;
     use prod_code_protocol::content_hash;
     use std::collections::HashMap;
+    let ledger = SeedLedger::default();
     let dir = tempfile::tempdir().unwrap();
     let seed = dir.path().join("seed");
     for (rel, text) in [
@@ -377,7 +385,7 @@ fn a_dependency_tree_is_seeded_only_for_the_same_manifest_and_never_half() {
         ("the same inputs", &same, true),
     ] {
         let fresh = dir.path().join(name.replace(' ', "-"));
-        let seeded = seed_trees(&seed, &fresh, roomy(), Some(incoming)).unwrap();
+        let seeded = seed_trees(&seed, &fresh, &ledger, roomy(), Some(incoming)).unwrap();
         assert_eq!(seeded.is_some(), copied, "{name}");
         assert_eq!(
             fresh.join("node_modules/zod/index.js").is_file(),
@@ -396,7 +404,7 @@ fn a_dependency_tree_is_seeded_only_for_the_same_manifest_and_never_half() {
         return;
     }
     let broken = dir.path().join("broken");
-    assert!(seed_trees(&seed, &broken, roomy(), Some(&same)).is_err());
+    assert!(seed_trees(&seed, &broken, &ledger, roomy(), Some(&same)).is_err());
     assert!(
         !broken.join("node_modules").exists(),
         "the partial tree is removed"

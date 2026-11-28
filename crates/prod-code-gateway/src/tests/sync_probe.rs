@@ -144,6 +144,8 @@ async fn test_sync_probe_seeds_and_reconciles() {
         },
     )
     .await;
+    // The origin's lock, ignored there and never synced (#2105).
+    std::fs::write(origin.join("Cargo.lock"), "name = \"repo\"\n").unwrap();
 
     let req = SyncProbeRequest {
         client_workspace_root: "/tmp/wt".to_string(),
@@ -180,6 +182,10 @@ async fn test_sync_probe_seeds_and_reconciles() {
     let wt = storage.path().join("repo--wt-0001");
     assert!(wt.join("Cargo.toml").exists());
     assert!(!wt.join("src/only_in_origin.rs").exists());
+    assert!(
+        !wt.join("Cargo.lock").exists(),
+        "the origin's unsynced Cargo.lock reached the worktree copy"
+    );
     assert!(
         origin.join("src/only_in_origin.rs").exists(),
         "origin copy untouched"

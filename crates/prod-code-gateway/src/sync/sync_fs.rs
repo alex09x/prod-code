@@ -127,8 +127,8 @@ pub async fn apply_sync_probe(
             let (from, to) = (seed_dir.clone(), target.clone());
             let incoming = req.files.clone();
             match tokio::task::spawn_blocking(move || {
-                let files = copy_tree(&from, &to)?;
                 let seed_manifest = super::manifest::load(&from);
+                let files = copy_synced_sources(&from, &to, &seed_manifest)?;
                 if !seed_manifest.is_empty()
                     && let Err(error) = super::manifest::save(&to, &seed_manifest)
                 {
