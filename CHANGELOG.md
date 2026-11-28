@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## v0.3.71 — 2026-11-28
+
+### Fixed
+- **A Worktree Copy No Longer Takes the Main Checkout's Ignored Files** (#2105): a worktree copy idle for an hour is pruned and, on its next sync, made again from the main checkout's copy. That copy brought every file along, the main checkout's gitignored `Cargo.lock` included, and nothing replaced it in a worktree that ignores its lock too: Cargo failed with "Ambiguous dependency specification". A new worktree copy now takes only the files the client synced into the main checkout's copy, plus the caches seeded on purpose.
+
 ## v0.3.70 — 2026-11-28
 
 ### Fixed

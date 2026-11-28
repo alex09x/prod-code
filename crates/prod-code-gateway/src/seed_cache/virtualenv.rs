@@ -64,7 +64,8 @@ pub fn seed_dependency_trees(
         .iter()
         .map(|stamp| (stamp.relative_path.as_str(), stamp.hash))
         .collect();
-    seed_trees(from, to, || disk_space(to), Some(&incoming))
+    let ledger = &super::build_cache::SEEDS_IN_FLIGHT;
+    seed_trees(from, to, ledger, || disk_space(to), Some(&incoming))
 }
 
 #[cfg(test)]
@@ -73,7 +74,8 @@ pub(crate) fn seed_dependency_trees_within(
     to: &std::path::Path,
     space: impl super::build_cache::SpaceProbe,
 ) -> std::io::Result<Option<u64>> {
-    seed_trees(from, to, space, None)
+    let ledger = super::build_cache::SeedLedger::default();
+    seed_trees(from, to, &ledger, space, None)
 }
 
 /// The files a package manager installs a `node_modules` tree or a virtual environment from, in
@@ -116,6 +118,7 @@ pub(crate) fn inputs_match(
 pub(crate) fn seed_trees(
     from: &std::path::Path,
     to: &std::path::Path,
+    ledger: &super::build_cache::SeedLedger,
     space: impl super::build_cache::SpaceProbe,
     incoming: Option<&std::collections::HashMap<&str, u64>>,
 ) -> std::io::Result<Option<u64>> {
@@ -136,9 +139,8 @@ pub(crate) fn seed_trees(
         return Ok(None);
     }
     let size: u64 = trees.iter().map(|rel| tree_size(&from.join(rel))).sum();
-    let Some(_reservation) =
-        super::build_cache::reserve_seed("node_modules and virtual environments", size, space)
-    else {
+    let what = "node_modules and virtual environments";
+    let Some(_reservation) = super::build_cache::reserve_seed(ledger, what, size, space) else {
         return Ok(None);
     };
     for rel in trees {

@@ -9,7 +9,9 @@
  */
 
 pub mod build_cache;
+pub mod synced;
 pub mod virtualenv;
 
 pub use build_cache::*;
+pub use synced::*;
 pub use virtualenv::*;
