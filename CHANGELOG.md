@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## v0.3.72 — 2026-12-04
+
+### Fixed
+- **A Link a Later Commit Deleted No Longer Breaks Every Sync of a Worktree** (#2106): a worktree switched past a commit that deleted two tracked directory links failed every call in pre-flight sync with "the node could not write 2 file(s) … though they were sent again". The node's copy still held the links, and the gateway refused the deletion of a path that is a link as unsafe, so it was sent again and refused again on every sync. A deletion may now name a link: the gateway removes the link itself, and what it points to stays. A link that points at nothing is removed too. A write still never goes through a link, and no path passes through one.
+
 ## v0.3.71 — 2026-11-28
 
 ### Fixed

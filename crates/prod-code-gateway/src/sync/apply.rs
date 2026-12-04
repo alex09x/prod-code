@@ -137,7 +137,9 @@ pub async fn apply_sync_with_metrics(
             failed.extend(result.failed.iter().cloned());
         }
         for delta in req.files {
-            let target_path = match safe_sync_target(&server_workspace, &delta.relative_path).await
+            let deletes = delta.content.is_none();
+            let target_path = match safe_sync_target(&server_workspace, &delta.relative_path, deletes)
+                .await
             {
                 Ok(path) => path,
                 Err(error) => {
@@ -186,7 +188,8 @@ pub async fn apply_sync_with_metrics(
                     base_paths.push(target_path);
                 }
                 None => {
-                    if target_path.exists() {
+                    // `exists` follows a link: a link to nothing must go as well.
+                    if tokio::fs::symlink_metadata(&target_path).await.is_ok() {
                         match tokio::fs::remove_file(&target_path).await {
                             Ok(()) => {
                                 let _ = crate::sync::config_meta::forget(
