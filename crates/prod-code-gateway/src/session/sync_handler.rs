@@ -61,18 +61,20 @@ pub async fn handle_session_sync(
         for delta in req.files {
             let is_project_config =
                 crate::lsp::rename_helper::is_project_config_file(&delta.relative_path);
-            let target_path = match safe_sync_target(&workspace_root, &delta.relative_path).await {
-                Ok(path) => path,
-                Err(error) => {
-                    tracing::warn!(
-                        error = %error,
-                        file = %delta.relative_path,
-                        "session sync rejected unsafe path"
-                    );
-                    failed.push(delta.relative_path);
-                    continue;
-                }
-            };
+            let deletes = delta.content.is_none();
+            let target_path =
+                match safe_sync_target(&workspace_root, &delta.relative_path, deletes).await {
+                    Ok(path) => path,
+                    Err(error) => {
+                        tracing::warn!(
+                            error = %error,
+                            file = %delta.relative_path,
+                            "session sync rejected unsafe path"
+                        );
+                        failed.push(delta.relative_path);
+                        continue;
+                    }
+                };
             safe_paths.push(target_path.clone());
             match delta.content {
                 Some(content_bytes) => {
@@ -111,7 +113,8 @@ pub async fn handle_session_sync(
                     base_paths.push(target_path);
                 }
                 None => {
-                    if target_path.exists() {
+                    // `exists` follows a link: a link to nothing must go as well.
+                    if tokio::fs::symlink_metadata(&target_path).await.is_ok() {
                         match tokio::fs::remove_file(&target_path).await {
                             Ok(()) => {
                                 let _ =

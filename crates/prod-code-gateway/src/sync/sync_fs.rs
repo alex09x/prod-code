@@ -11,10 +11,18 @@
 pub use crate::sync::file_write::write_synced_file;
 use crate::*;
 
-/// Writes a file a client synced so that a failed write, such as on a full disk, leaves the old
-/// content: the text goes to a temporary file next to it, which then replaces it. `fs::write`
-/// truncated the file first, and a full disk left it empty (#385).
-pub async fn safe_sync_target(server_workspace: &Path, relative: &str) -> std::io::Result<PathBuf> {
+/// The path in the node's copy that a synced file `relative` is written to or deleted at. A path
+/// that is absolute, climbs out, or passes through a link or a file is refused.
+///
+/// `deletes` marks the path of a deletion, whose last component may be a link: removing it
+/// unlinks the link and leaves what it points to. A directory link that a later commit deleted
+/// stayed on the node otherwise, and every sync of that checkout failed on it (#2106). A write
+/// still never goes through a link, and no path passes through one.
+pub async fn safe_sync_target(
+    server_workspace: &Path,
+    relative: &str,
+    deletes: bool,
+) -> std::io::Result<PathBuf> {
     let invalid_path = || {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -41,8 +49,9 @@ pub async fn safe_sync_target(server_workspace: &Path, relative: &str) -> std::i
         current.push(*component);
         match tokio::fs::symlink_metadata(&current).await {
             Ok(metadata) => {
-                if metadata.file_type().is_symlink()
-                    || (index + 1 < components.len() && !metadata.is_dir())
+                let last = index + 1 == components.len();
+                if (metadata.file_type().is_symlink() && !(deletes && last))
+                    || (!last && !metadata.is_dir())
                 {
                     return Err(invalid_path());
                 }

@@ -12,6 +12,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use prod_code_protocol::content_hash;
 
+/// Writes a file a client synced so that a failed write, such as on a full disk, leaves the old
+/// content: the text goes to a temporary file next to it, which then replaces it. `fs::write`
+/// truncated the file first, and a full disk left it empty (#385).
 pub async fn write_synced_file(
     target: &std::path::Path,
     content: &[u8],

@@ -304,3 +304,53 @@ async fn session_sync_creates_tracked_symlinks_and_acknowledges_them() {
         "struct Api {}"
     );
 }
+
+/// #2106, over a session: a deleted directory link goes from the copy, its target stays.
+#[cfg(unix)]
+#[tokio::test]
+async fn session_sync_removes_a_deleted_link() {
+    let storage = tempfile::tempdir().unwrap();
+    let root = storage.path().join("ws");
+    std::fs::create_dir_all(root.join("core/ui")).unwrap();
+    std::fs::write(root.join("core/ui/view.swift"), b"struct V {}").unwrap();
+    std::fs::create_dir_all(root.join("app")).unwrap();
+    std::os::unix::fs::symlink("../core/ui", root.join("app/_ui")).unwrap();
+    let workspace = Arc::new(workspace::SharedWorkspace::new(
+        root.clone(),
+        "generic-lsp".to_string(),
+        None,
+        None,
+        None,
+        None,
+    ));
+    let manager = workspace::WorkspaceManager::new();
+    let lease = workspace::WorkspaceLease::acquire(workspace);
+    let view = manager.register_session_view(1, root.clone(), lease).await;
+    let (raw_tx, mut raw_rx) = rapidfire::mpsc::bounded(8);
+    let out_tx = SharedOutputSender::new(raw_tx, std::time::Duration::from_secs(1));
+
+    handle_session_sync(
+        SyncRequest {
+            client_workspace_root: "/tmp/ws".to_string(),
+            symlinks: None,
+            files: vec![delta("app/_ui", None, false)],
+            clean_others: false,
+            base_workspace_name: Some("ws".to_string()),
+        },
+        &view,
+        &out_tx,
+    )
+    .await;
+
+    let WireMessage::SyncResponse(response) = raw_rx.recv().await.unwrap().message else {
+        panic!("expected sync response");
+    };
+    assert!(
+        response.stale_paths.is_empty(),
+        "{:?}",
+        response.stale_paths
+    );
+    assert_eq!(response.files_deleted, 1);
+    assert!(std::fs::symlink_metadata(root.join("app/_ui")).is_err());
+    assert!(root.join("core/ui/view.swift").is_file());
+}

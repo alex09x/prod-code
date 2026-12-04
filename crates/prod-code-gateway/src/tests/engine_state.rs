@@ -233,6 +233,55 @@ async fn sync_rejects_absolute_parent_and_symlink_paths() {
     assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
 }
 
+/// #2106: a directory link a later commit deleted, and one left pointing at nothing, go from the
+/// node's copy when the client deletes them; the directory a link pointed at stays, and a write
+/// through a link is still refused.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_deleted_link_is_removed_from_the_copy() {
+    use std::os::unix::fs::symlink;
+
+    let storage = tempfile::tempdir().unwrap();
+    let root = storage.path().join("ws");
+    std::fs::create_dir_all(root.join("core/ui")).unwrap();
+    std::fs::write(root.join("core/ui/view.swift"), b"struct V {}").unwrap();
+    std::fs::create_dir_all(root.join("app")).unwrap();
+    symlink("../core/ui", root.join("app/_ui")).unwrap();
+    symlink("../core/gone", root.join("app/_dangling")).unwrap();
+    let delete = |path: &str| FileDelta {
+        relative_path: path.to_string(),
+        content: None,
+        is_executable: false,
+    };
+    let response = apply_sync(
+        storage.path(),
+        &WorkspaceManager::new(),
+        SyncRequest {
+            client_workspace_root: "/tmp/ws".to_string(),
+            symlinks: None,
+            files: vec![
+                FileDelta {
+                    relative_path: "app/_ui/escape.swift".to_string(),
+                    content: Some(b"x".to_vec()),
+                    is_executable: false,
+                },
+                delete("app/_ui"),
+                delete("app/_dangling"),
+            ],
+            clean_others: false,
+            base_workspace_name: Some("ws".to_string()),
+        },
+    )
+    .await;
+
+    assert_eq!(response.files_deleted, 2, "{:?}", response.stale_paths);
+    assert!(std::fs::symlink_metadata(root.join("app/_ui")).is_err());
+    assert!(std::fs::symlink_metadata(root.join("app/_dangling")).is_err());
+    assert!(root.join("core/ui/view.swift").is_file());
+    assert!(!root.join("core/ui/escape.swift").exists());
+    assert_eq!(response.stale_paths, ["app/_ui/escape.swift"]);
+}
+
 /// Both halves of the engine cache, on a cache of the test's own: the process's cache is
 /// shared with every status request other tests make at the same time, and a sentinel in it
 /// would reach them (#1487). The sentinel is a value the probe cannot produce, so a sentinel
