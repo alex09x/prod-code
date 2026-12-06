@@ -26,6 +26,6 @@ pub mod types;
 #[cfg(test)]
 mod tests;
 
-pub use scan::{find_dead_code, find_dead_code_opts};
+pub use scan::{find_dead_code, find_dead_code_opts, find_dead_code_under};
 pub use syntax::{collect_candidates, is_exported, reference_count};
 pub use types::{CandidateSymbol, DeadCodeOptions, DeadCodeReport, DeadItem, Unverified};

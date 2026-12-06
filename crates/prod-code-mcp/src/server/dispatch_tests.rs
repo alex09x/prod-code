@@ -169,6 +169,39 @@ async fn an_unreachable_gateway_is_replaced_by_the_node_discovery_finds_and_the_
     );
 }
 
+/// #2110: a command whose gateway cannot be reached ran nowhere, so it asks for another node like
+/// any other call instead of stopping at the first address.
+#[tokio::test]
+async fn a_command_whose_gateway_cannot_be_reached_asks_for_another_node() {
+    let checkout = tempfile::tempdir().unwrap();
+    std::fs::write(
+        checkout.path().join("Cargo.toml"),
+        "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    let dead: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let mut remote = dead;
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = asked.clone();
+    let call = json!({
+        "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+        "params": { "name": "code_exec", "arguments": { "argv": ["true"] } }
+    });
+    let response = handle_mcp_request_with(&mut remote, checkout.path(), call, move |old, _| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(old, dead);
+        async { None }
+    })
+    .await
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "{response}");
+    assert_eq!(response["result"]["isError"], true);
+    let text = response["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.to_lowercase().contains("connect"), "{text}");
+}
+
 #[tokio::test]
 async fn without_another_node_the_connection_error_is_what_the_caller_sees() {
     let dead: SocketAddr = "127.0.0.1:1".parse().unwrap();
@@ -204,20 +237,4 @@ async fn without_another_node_the_connection_error_is_what_the_caller_sees() {
         "the cause is in the text: {text}"
     );
     assert!(text.contains(REPORT_HINT), "{text}");
-
-    // A command is never replayed on another node: no search is made for it.
-    let exec = json!({
-        "jsonrpc": "2.0", "id": 5, "method": "tools/call",
-        "params": { "name": "code_exec", "arguments": { "argv": ["true"] } }
-    });
-    let counted = asked.clone();
-    let response = handle_mcp_request_with(&mut remote, &root, exec, move |_, _| {
-        counted.fetch_add(1, Ordering::SeqCst);
-        async { None }
-    })
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(asked.load(Ordering::SeqCst), 1);
-    assert_eq!(response["result"]["isError"], true);
 }

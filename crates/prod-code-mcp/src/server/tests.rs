@@ -195,7 +195,12 @@ async fn test_mcp_tools_call_reports_a_failed_tool_as_a_normal_response() {
         "params": { "name": "code_exec", "arguments": { "argv": ["true"] } }
     });
 
-    let resp = handle_mcp_request(&mut dummy_addr, &root, req)
+    // No other node is found: a test must never reach a live cluster (#2110 lets a command
+    // that never started look for one).
+    let resp =
+        super::dispatch::handle_mcp_request_with(&mut dummy_addr, &root, req, |_, _| async {
+            None
+        })
         .await
         .unwrap()
         .unwrap();
@@ -224,8 +229,7 @@ fn a_failed_tool_call_text_carries_the_whole_chain_of_causes() {
 }
 
 /// The same through a whole request: the connection failure under the call's context is in the
-/// text the caller reads. Port 1 is refused, as in the test above (and `code_exec` does not
-/// consult the user's remembered nodes).
+/// text the caller reads. Port 1 is refused, as in the test above, and no other node is found.
 #[tokio::test]
 async fn a_failed_call_names_why_the_node_could_not_be_reached() {
     let mut closed_port: std::net::SocketAddr = "127.0.0.1:1".parse().unwrap();
@@ -236,10 +240,15 @@ async fn a_failed_call_names_why_the_node_could_not_be_reached() {
         "method": "tools/call",
         "params": { "name": "code_exec", "arguments": { "argv": ["true"] } }
     });
-    let resp = handle_mcp_request(&mut closed_port, temp.path(), req)
-        .await
-        .unwrap()
-        .unwrap();
+    let resp = super::dispatch::handle_mcp_request_with(
+        &mut closed_port,
+        temp.path(),
+        req,
+        |_, _| async { None },
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(resp["result"]["isError"], true);
     let text = resp["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.to_lowercase().contains("failed to connect"), "{text}");
@@ -355,9 +364,22 @@ fn test_is_retryable_connection_error_rules() {
         anyhow::anyhow!("tool call failed for prod-code/code_definition: Transport closed");
     let broken_pipe_err = anyhow::anyhow!("broken pipe");
 
-    // 1. code_exec must NEVER be retried even on connection refused or capacity
-    assert!(!is_retryable_connection_error("code_exec", &connect_err));
-    assert!(!is_retryable_connection_error("code_exec", &capacity_err));
+    // 1. code_exec moves only when its gateway never took the command: it could not be reached
+    //    or turned the session away (#2110). A command that may have run is never replayed.
+    assert!(is_retryable_connection_error("code_exec", &connect_err));
+    assert!(is_retryable_connection_error("code_exec", &capacity_err));
+    assert!(!is_retryable_connection_error(
+        "code_exec",
+        &exec_unknown_err
+    ));
+    assert!(!is_retryable_connection_error(
+        "code_exec",
+        &transport_closed_err
+    ));
+    assert!(!is_retryable_connection_error(
+        "code_exec",
+        &broken_pipe_err
+    ));
 
     // 2. Unknown outcome during/after exec must NEVER be retried
     assert!(!is_retryable_connection_error(

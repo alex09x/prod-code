@@ -105,6 +105,30 @@ pub(crate) fn is_use_declaration(path: &Path, remote: &RemoteSources, line: u32)
     false
 }
 
+/// The 0-based lines of `text`, in order, that belong to a `use` declaration, from its first
+/// line to the one of the `;` that ends it.
+pub(crate) fn use_declaration_lines(text: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    let ends = statement_end_lines(text);
+    let mut within = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        if !starts_use(lines[at]) {
+            at += 1;
+            continue;
+        }
+        let end = ends
+            .iter()
+            .copied()
+            .find(|n| *n >= at)
+            .unwrap_or(at)
+            .min(lines.len() - 1);
+        within.extend(at..=end);
+        at = end + 1;
+    }
+    within
+}
+
 /// The 0-based lines, in order, that hold a `;` token of `text` as Rust's lexer reads it: none
 /// inside a comment, a string or a raw string.
 fn statement_end_lines(text: &str) -> Vec<usize> {

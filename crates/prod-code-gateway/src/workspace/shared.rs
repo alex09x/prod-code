@@ -291,11 +291,7 @@ impl SharedWorkspace {
         // Rust Intelligence follows manifest changes itself: it is told of them as of any synced
         // file and reindexes. Its own index build writes `Cargo.lock`, which would otherwise
         // read as a changed manifest and reload the workspace on the next session.
-        if self
-            .generic_engine
-            .as_ref()
-            .is_some_and(|engine| engine.config.is_ridx())
-        {
+        if self.follows_cargo_manifests() {
             return false;
         }
         for (path, recorded_mtime) in &self.manifest_mtimes {
@@ -305,6 +301,26 @@ impl SharedWorkspace {
             }
         }
         false
+    }
+
+    /// Whether this workspace's Rust is served by Rust Intelligence alone, which is told of a
+    /// changed `Cargo.toml` or `Cargo.lock` like any synced file and reindexes for it.
+    pub(crate) fn follows_cargo_manifests(&self) -> bool {
+        self.rust_engine.is_none()
+            && self
+                .generic_engine
+                .as_ref()
+                .is_some_and(|engine| engine.config.is_ridx())
+    }
+
+    /// Whether a change to the project configuration files `changed` (paths relative to the
+    /// checkout) needs this workspace's engines started again. A Cargo manifest or lockfile does
+    /// not when Rust Intelligence follows it: unloading closed every session with "workspace
+    /// project model changed" and restarted the server it had already told (#2111).
+    pub(crate) fn reloads_for(&self, changed: &[String]) -> bool {
+        changed.iter().any(|rel| {
+            !(crate::lsp::rename_helper::is_cargo_manifest(rel) && self.follows_cargo_manifests())
+        })
     }
 
     /// Marks this model unavailable and asks sessions that hold it to reconnect. Base workspaces

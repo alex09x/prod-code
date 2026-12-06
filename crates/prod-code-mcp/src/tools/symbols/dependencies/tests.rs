@@ -227,3 +227,69 @@ async fn symbols_dependency_scope_timeout_bounds_an_unresponsive_gateway() {
     assert!(started.elapsed() >= DEPENDENCY_SEARCH_BUDGET);
     assert!(started.elapsed() < DEPENDENCY_SEARCH_BUDGET + Duration::from_secs(2));
 }
+
+/// #2112: a type of a dependency asked for by its bare name. No declaration of the checkout has
+/// it, so the index does not; the definition is asked where the checkout imports it, as the
+/// position form would, and answers with the dependency's item.
+#[tokio::test]
+async fn a_bare_name_the_checkout_imports_from_a_dependency_is_defined_through_its_import() {
+    let ws = Workspace::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        (
+            "src/lib.rs",
+            "use dep_crate::book::LedgerEntry;\n\npub fn total(entry: &LedgerEntry) -> u32 {\n    entry.id\n}\n",
+        ),
+    ]);
+    let dependency = ws
+        .root()
+        .parent()
+        .unwrap()
+        .join("dependency-source/src/book.rs");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&asked);
+    let dep_path = dependency.clone();
+    let gateway = ScriptedGateway::start(move |method, params| match method {
+        "prod-code/handshake" => json!({"index_gated": true}),
+        "prod-code/readFile" => json!("pub struct LedgerEntry {\n    pub id: u32,\n}\n"),
+        "workspace/symbol" | "textDocument/documentSymbol" => json!([]),
+        "textDocument/definition" => {
+            seen.lock().unwrap().push(params["position"].clone());
+            answers::locations(&dep_path, &[(1, 12)])
+        }
+        _ => Value::Null,
+    })
+    .await;
+
+    let result = execute_tool(
+        gateway.addr(),
+        &ws.root(),
+        "code_definition",
+        json!({ "symbol": "LedgerEntry" }),
+    )
+    .await
+    .unwrap();
+    assert!(!result.is_error);
+    let output = serde_json::to_string(&result).unwrap();
+    assert!(
+        output.contains(&format!("{}:1:12", dependency.display())),
+        "{output}"
+    );
+    assert!(output.contains("pub struct LedgerEntry"), "{output}");
+    assert_eq!(
+        asked.lock().unwrap().first(),
+        Some(&json!({"line": 0, "character": 21})),
+        "asked at the import"
+    );
+    // A name nothing declares or imports still says how to ask by position.
+    let missing = resolve_symbol(gateway.addr(), &ws.root(), "OrderBook", None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        missing.contains("pass path, line and character"),
+        "{missing}"
+    );
+}

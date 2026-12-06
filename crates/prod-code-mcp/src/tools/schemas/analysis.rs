@@ -269,6 +269,7 @@ pub fn analysis_tools() -> Vec<McpTool> {
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
+                    "path": { "type": "string", "description": "Only the source files under this file or directory of the checkout (default: the whole checkout). References are still counted across the whole checkout" },
                     "include_exported": { "type": "boolean", "description": "Also list exported / public symbols nothing in the checkout uses" },
                     "reachability": { "type": "boolean", "description": "Perform whole-program graph reachability analysis from entry points (main, public APIs, tests, route handlers) to detect unreachable functions, types, and circular dead cycles" },
                     "max_files": { "type": "integer", "description": "Stop after this many source files (default 400)" }

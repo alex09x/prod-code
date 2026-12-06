@@ -71,7 +71,11 @@ pub(crate) async fn handle_dead_code(
         .get("max_files")
         .and_then(|v| v.as_u64())
         .unwrap_or(400) as usize;
-    let report = crate::dead_code::find_dead_code_opts(
+    let path = args
+        .get("path")
+        .map(|v| v.as_str().context("'path' must be a string"))
+        .transpose()?;
+    let report = crate::dead_code::find_dead_code_under(
         remote,
         workspace_root,
         crate::dead_code::DeadCodeOptions {
@@ -79,6 +83,7 @@ pub(crate) async fn handle_dead_code(
             max_files,
             reachability,
         },
+        path,
     )
     .await?;
     Ok(McpToolCallResult::text(report.render()))

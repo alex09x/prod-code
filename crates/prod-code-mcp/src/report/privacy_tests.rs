@@ -204,6 +204,61 @@ async fn report_generic_file_names_do_not_refuse_ordinary_words() {
 }
 
 #[tokio::test]
+async fn report_numbered_lists_versions_and_short_abbreviations_are_not_checkout_names() {
+    // A source whose comment reads like a declaration of a number, a file named by a number and
+    // a short constant in capitals once refused every numbered list and version (#2113).
+    let dir = checkout();
+    for (path, text) in [
+        (
+            "src/steps.ts",
+            "// a type 2 error comes first\nexport const SHA = \"\";\n",
+        ),
+        ("src/1.ts", "export {};\n"),
+        ("main.go", "package main\n\n// const 3 is the limit\n"),
+    ] {
+        let file = dir.path().join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        git(dir.path(), &["add", path]);
+    }
+    let body = format!(
+        "{BODY}\n\n1. Bump the dependency from tag 0.2.1 to 0.3.0.\n2. Build.\n3. The commit SHA did not change.\n"
+    );
+    assert!(matches!(
+        attempt(
+            dir.path(),
+            "A lookup returned no results",
+            &body,
+            true,
+            false
+        )
+        .await
+        .unwrap(),
+        Outcome::DryRun(_)
+    ));
+    // The checkout's own names are still refused next to them; a path made only of generic
+    // parts (`src/1.ts`, like `src/main.rs`) names nothing.
+    let error = attempt(
+        dir.path(),
+        "A lookup returned no results",
+        &format!("{body} src/1.ts src/sample_record.rs SampleRecord"),
+        true,
+        false,
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("`src/sample_record.rs`") && error.contains("`SampleRecord`"),
+        "{error}"
+    );
+    assert!(
+        !error.contains("`1`") && !error.contains("`SHA`") && !error.contains("1.ts"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
 async fn report_explicit_override_and_public_remote_keep_existing_behavior() {
     let dir = checkout();
     let body = format!("{BODY} SampleRecord src/sample_record.rs");

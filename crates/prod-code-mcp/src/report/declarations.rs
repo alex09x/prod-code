@@ -86,6 +86,13 @@ fn is_compound(name: &str) -> bool {
 /// Generic language, library, technical and ordinary English vocabulary is useful in a neutral
 /// reproduction. Compound identifiers and project domain identifiers are always blocked.
 pub(super) fn generic(name: &str) -> bool {
+    // A number (a list marker, a part of a version, a year) names nothing in a checkout, and a
+    // short abbreviation in capitals (SHA, URL) is as ordinary as a short word (#2113).
+    if !name.chars().any(char::is_alphabetic)
+        || (name.chars().count() < 4 && name.chars().all(|c| c.is_ascii_uppercase()))
+    {
+        return true;
+    }
     if is_compound(name) {
         return false;
     }
@@ -206,6 +213,10 @@ mod tests {
             "diagnostics",
             "workspace",
             "worktree",
+            "1",
+            "2026",
+            "SHA",
+            "URL",
         ] {
             assert!(generic(word), "`{word}` should be recognized as generic");
         }
@@ -216,6 +227,9 @@ mod tests {
             "SAMPLE_RECORD",
             "oversized",
             "tako",
+            "TAKO",
+            "V2",
+            "sample2",
         ] {
             assert!(!generic(blocked), "`{blocked}` must remain non-generic");
         }

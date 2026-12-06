@@ -139,17 +139,32 @@ impl WorkspaceManager {
     /// of its nested projects), so the next session loads it afresh. Sessions that still hold
     /// the old workspace keep it until they end. Returns how many were dropped.
     pub async fn unload_under(&self, prefix: &Path) -> usize {
+        self.unload_under_where(prefix, |_| true).await
+    }
+
+    /// Drops the workspaces under `prefix` whose engines a change to the project configuration
+    /// files `changed` (paths relative to the checkout) must restart; one served by Rust
+    /// Intelligence stays loaded through a Cargo manifest change it follows itself (#2111).
+    pub async fn unload_for_config_change(&self, prefix: &Path, changed: &[String]) -> usize {
+        self.unload_under_where(prefix, |ws| ws.reloads_for(changed))
+            .await
+    }
+
+    async fn unload_under_where(
+        &self,
+        prefix: &Path,
+        reloads: impl Fn(&SharedWorkspace) -> bool,
+    ) -> usize {
         let mut unloaded = Vec::new();
         {
             let mut guard = self.workspaces.write().await;
             let ready_keys: Vec<WorkspaceKey> = guard
                 .iter()
-                .filter_map(|(key, state)| {
-                    if key.0.starts_with(prefix) && matches!(state, LoadState::Ready(_)) {
+                .filter_map(|(key, state)| match state {
+                    LoadState::Ready(ws) if key.0.starts_with(prefix) && reloads(ws) => {
                         Some(key.clone())
-                    } else {
-                        None
                     }
+                    _ => None,
                 })
                 .collect();
             for key in &ready_keys {

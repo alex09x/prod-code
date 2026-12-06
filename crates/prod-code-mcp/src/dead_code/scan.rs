@@ -42,10 +42,23 @@ pub async fn find_dead_code_opts(
     root: &Path,
     options: DeadCodeOptions,
 ) -> Result<DeadCodeReport> {
+    find_dead_code_under(remote, root, options, None).await
+}
+
+/// The scan of [`find_dead_code_opts`] limited to the source files under `scope`, a file or
+/// directory of the checkout (relative, or absolute inside it). References are still counted
+/// across the whole checkout (#2114).
+pub async fn find_dead_code_under(
+    remote: SocketAddr,
+    root: &Path,
+    options: DeadCodeOptions,
+    scope: Option<&str>,
+) -> Result<DeadCodeReport> {
     let language = crate::sync::expected_engine(root)
         .ok_or_else(|| anyhow!("no project manifest at {}", root.display()))?
         .to_string();
     let exts = extensions(&language);
+    let scope = scope.map(|scope| scope_prefix(root, scope)).transpose()?;
     let mut files: Vec<String> = crate::sync::scan_workspace_files(root, None)?
         .into_iter()
         .map(|d| d.relative_path)
@@ -56,7 +69,19 @@ pub async fn find_dead_code_opts(
                 .is_some_and(|e| exts.contains(&e))
         })
         .filter(|p| !is_test_path(&language, p))
+        .filter(|p| {
+            scope
+                .as_deref()
+                .is_none_or(|s| s.is_empty() || p == s || p.starts_with(&format!("{s}/")))
+        })
         .collect();
+    if let Some(scope) = scope.as_deref()
+        && files.is_empty()
+    {
+        anyhow::bail!(
+            "no {language} source file to scan under `{scope}` (test files and other languages are skipped); pass a file or directory of the checkout that holds {language} sources, or omit path to scan the whole checkout"
+        );
+    }
     files.sort();
     let truncated = files.len() > options.max_files;
     files.truncate(options.max_files);
@@ -209,4 +234,48 @@ pub async fn find_dead_code_opts(
     }
     session.close().await;
     Ok(report)
+}
+
+/// `scope` as a checkout-relative path with `/` separators and no trailing slash; the checkout
+/// itself is the empty string.
+fn scope_prefix(root: &Path, scope: &str) -> Result<String> {
+    let path = Path::new(scope);
+    let relative = if path.is_absolute() {
+        path.strip_prefix(root)
+            .map_err(|_| anyhow!("path `{scope}` is outside the checkout {}", root.display()))?
+    } else {
+        path
+    };
+    let parts: Vec<String> = relative
+        .components()
+        .filter_map(|part| match part {
+            std::path::Component::Normal(part) => Some(Ok(part.to_string_lossy().into_owned())),
+            std::path::Component::CurDir => None,
+            _ => Some(Err(anyhow!("path `{scope}` is outside the checkout"))),
+        })
+        .collect::<Result<_>>()?;
+    Ok(parts.join("/"))
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::scope_prefix;
+    use std::path::Path;
+
+    #[test]
+    fn a_scope_is_a_checkout_relative_prefix() {
+        let root = Path::new("/w/repo");
+        for (scope, prefix) in [
+            ("src/engine", "src/engine"),
+            ("./src/engine/", "src/engine"),
+            ("/w/repo/src/lib.rs", "src/lib.rs"),
+            (".", ""),
+            ("/w/repo", ""),
+        ] {
+            assert_eq!(scope_prefix(root, scope).unwrap(), prefix, "{scope}");
+        }
+        for outside in ["../other", "/w/other/src", "src/../../x"] {
+            assert!(scope_prefix(root, outside).is_err(), "{outside}");
+        }
+    }
 }

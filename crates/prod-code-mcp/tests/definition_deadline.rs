@@ -28,18 +28,38 @@ const CARGO_TOML: &str =
 const LIB: &str = "pub fn target() {}\n";
 
 async fn slow_symbol_gateway(file: &std::path::Path, started: Arc<AtomicBool>) -> SocketAddr {
+    slow_gateway(
+        SlowAnswers {
+            symbols: serde_json::json!([answers::symbol("target", 12, file, 1, 8)]),
+            definition: answers::locations(file, &[(1, 8)]),
+            delay: Duration::from_millis(1_500),
+        },
+        started,
+    )
+    .await
+}
+
+/// What a gateway whose server is slow answers: `workspace/symbol` and references after
+/// `delay`, without holding up a runtime thread meanwhile, and `definition` at once.
+#[derive(Clone)]
+struct SlowAnswers {
+    symbols: serde_json::Value,
+    definition: serde_json::Value,
+    delay: Duration,
+}
+
+async fn slow_gateway(slow: SlowAnswers, started: Arc<AtomicBool>) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = listener.local_addr().expect("gateway address");
-    let file = file.to_path_buf();
     tokio::spawn(async move {
         loop {
             let Ok((socket, _)) = listener.accept().await else {
                 return;
             };
-            let file = file.clone();
+            let slow = slow.clone();
             let started = Arc::clone(&started);
             tokio::spawn(async move {
-                let _ = serve_slow_symbol_query(socket, file, started).await;
+                let _ = serve_slow_symbol_query(socket, slow, started).await;
             });
         }
     });
@@ -48,7 +68,7 @@ async fn slow_symbol_gateway(file: &std::path::Path, started: Arc<AtomicBool>) -
 
 async fn serve_slow_symbol_query(
     socket: TcpStream,
-    file: std::path::PathBuf,
+    slow: SlowAnswers,
     started: Arc<AtomicBool>,
 ) -> anyhow::Result<()> {
     let mut framed = Framed::new(socket, ProdCodeCodec::new());
@@ -121,13 +141,13 @@ async fn serve_slow_symbol_query(
                     }),
                     "workspace/symbol" => {
                         started.store(true, Ordering::SeqCst);
-                        tokio::time::sleep(Duration::from_millis(1_500)).await;
-                        serde_json::json!([answers::symbol("target", 12, &file, 1, 8)])
+                        tokio::time::sleep(slow.delay).await;
+                        slow.symbols.clone()
                     }
-                    "textDocument/definition" => answers::locations(&file, &[(1, 8)]),
+                    "textDocument/definition" => slow.definition.clone(),
                     "textDocument/references" => {
                         started.store(true, Ordering::SeqCst);
-                        tokio::time::sleep(Duration::from_millis(1_500)).await;
+                        tokio::time::sleep(slow.delay).await;
                         serde_json::json!([])
                     }
                     _ => serde_json::Value::Null,
@@ -210,6 +230,100 @@ async fn code_definition_returns_a_busy_response_inside_its_shared_budget() {
         elapsed < Duration::from_millis(1_250),
         "the shared deadline did not return before the 1.5s stalled query: {elapsed:?}"
     );
+}
+
+/// #2115: a bare name in a fresh copy whose server is still loading its project. The search
+/// waited 10 s for `workspace/symbol`, so a caller with a 5 s budget never got an answer; the
+/// declaration in the sources answers it meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_bare_name_is_answered_from_its_declaration_while_the_server_loads() {
+    let ws = Workspace::new(&[
+        (
+            "package.json",
+            "{\"name\":\"fixture\",\"version\":\"0.1.0\",\"type\":\"module\"}\n",
+        ),
+        (
+            "src/board.mjs",
+            "// updateLanes is called by the loop\nexport function updateLanes(lanes) {\n  return lanes;\n}\n",
+        ),
+        (
+            "src/loop.mjs",
+            "import { updateLanes } from './board.mjs';\nupdateLanes([]);\n",
+        ),
+    ]);
+    let board = ws.path("src/board.mjs");
+    let gateway = prod_code_testkit::ScriptedGateway::start(move |method, params| match method {
+        "workspace/symbol" => serde_json::json!({ "prod-code/no-response": true }),
+        "textDocument/definition" => serde_json::json!([{
+            "uri": params["textDocument"]["uri"],
+            "range": {"start": params["position"], "end": params["position"]}
+        }]),
+        _ => serde_json::Value::Null,
+    })
+    .await;
+
+    let started_at = Instant::now();
+    let result = execute_tool(
+        gateway.addr(),
+        &ws.root(),
+        "code_definition",
+        serde_json::json!({ "symbol": "updateLanes", "body": false, "budget_ms": 5000 }),
+    )
+    .await
+    .expect("the declaration answers");
+    let elapsed = started_at.elapsed();
+    let text = text_of(&result);
+    assert!(!result.is_error, "{text}");
+    assert!(
+        text.contains(&format!("{}:2:17", board.display())),
+        "{text}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(4),
+        "answered only after {elapsed:?}"
+    );
+}
+
+/// #2115: only a sole top-level declaration answers before the server. A name the sources
+/// declare twice is left to the server's kinds and ranking, even when it answers after the early
+/// window: a loaded node made the scan answer every slow search, members and fields included.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_name_the_sources_declare_twice_waits_for_the_server() {
+    let ws = Workspace::new(&[
+        (
+            "package.json",
+            "{\"name\":\"fixture\",\"version\":\"0.1.0\",\"type\":\"module\"}\n",
+        ),
+        ("src/board.mjs", "export function drawBoard() {}\n"),
+        ("src/legacy.mjs", "export function drawBoard() {}\n"),
+    ]);
+    let board = ws.path("src/board.mjs");
+    let remote = slow_gateway(
+        SlowAnswers {
+            symbols: serde_json::json!([answers::symbol("drawBoard", 12, &board, 1, 17)]),
+            definition: answers::locations(&board, &[(1, 17)]),
+            delay: Duration::from_millis(2_500),
+        },
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await;
+
+    let result = execute_tool(
+        remote,
+        &ws.root(),
+        "code_definition",
+        serde_json::json!({ "symbol": "drawBoard", "body": false, "budget_ms": 8000 }),
+    )
+    .await
+    .expect("the server answers");
+    let text = text_of(&result);
+    assert!(!result.is_error, "{text}");
+    assert!(
+        text.contains(&format!("{}:1:17", board.display())),
+        "{text}"
+    );
+    assert_eq!(text.matches("Definition:").count(), 1, "{text}");
+    assert!(!text.contains("legacy.mjs"), "{text}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -17,13 +17,14 @@ mod tests;
 
 /// Whether an error is an initial transport connection failure that can be safely retried.
 ///
-/// Mutating tools (`code_exec`) must NEVER be automatically retried: if the gateway received
-/// the command and dropped connection during execution, replaying it on another node can
-/// cause duplicate external side-effects (e.g. database migrations, external API calls).
-/// Similarly, any error where the command result is unknown is non-retryable.
+/// A command (`code_exec`) is never replayed once it may have started: if the gateway received
+/// it and the connection dropped, running it again on another node can repeat its side effects
+/// (a database migration, an external API call). A gateway that could not even be reached ran
+/// nothing, so that command moves to another node like any other call (#2110). Any error where
+/// the command result is unknown is non-retryable.
 pub fn is_retryable_connection_error(tool_name: &str, e: &anyhow::Error) -> bool {
     if tool_name == "code_exec" {
-        return false;
+        return super::failover_pin::is_unstarted_connection_error(e);
     }
     let msg = format!("{e:#}").to_lowercase();
     if msg.contains("result is unknown")

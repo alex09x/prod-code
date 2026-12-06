@@ -178,8 +178,18 @@ pub(crate) async fn resolve_symbol_ties(
                     if !loaded_hits.is_empty() {
                         loaded_hits
                     } else {
-                        let unindexed = unindexed_declarations(remote, root, name).await;
-                        anyhow::bail!("{}{unindexed}", no_symbol_message(symbol, name, &others));
+                        // An item of a dependency is answered where the checkout imports it,
+                        // as the position form answers it (#2112).
+                        let imported = super::imported::imported_name_hits(root, name, hint);
+                        if !imported.is_empty() {
+                            imported
+                        } else {
+                            let unindexed = unindexed_declarations(remote, root, name).await;
+                            anyhow::bail!(
+                                "{}{unindexed}",
+                                no_symbol_message(symbol, name, &others)
+                            );
+                        }
                     }
                 }
             }

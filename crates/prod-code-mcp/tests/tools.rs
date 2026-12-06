@@ -5671,6 +5671,74 @@ async fn code_dead_code_finds_an_unreferenced_function() {
 }
 
 #[tokio::test]
+async fn code_dead_code_scans_only_the_given_path_and_names_an_empty_one() {
+    // `path` was not a parameter: a scan of one directory silently ran over the whole checkout
+    // (#2114).
+    let ws = workspace();
+    write(
+        &ws,
+        "Cargo.toml",
+        "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        &ws,
+        "src/lib.rs",
+        "mod engine;\nfn helper() -> i32 {\n    1\n}\n",
+    );
+    write(&ws, "src/engine/mod.rs", "fn idle() {}\n");
+    write(&ws, "docs/notes.md", "notes\n");
+    commit(&ws);
+    let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let seen = asked.clone();
+    let remote = scripted_gateway(Arc::new(move |method, params| match method {
+        "textDocument/documentSymbol" => {
+            let uri = params
+                .pointer("/textDocument/uri")
+                .and_then(|u| u.as_str())
+                .unwrap_or_default()
+                .to_string();
+            seen.lock().unwrap().push(uri);
+            serde_json::json!([answers::document_symbol("idle", 12, 1, 1, 4)])
+        }
+        "textDocument/references" => serde_json::json!([]),
+        _ => serde_json::Value::Null,
+    }))
+    .await;
+    for path in ["src/engine", "src/engine/mod.rs"] {
+        asked.lock().unwrap().clear();
+        let result = execute_tool(
+            remote,
+            &ws.root(),
+            "code_dead_code",
+            serde_json::json!({ "path": path }),
+        )
+        .await
+        .expect("the scan runs");
+        let text = text_of(&result);
+        assert!(text.contains("1 file(s)"), "{path}: {text}");
+        assert!(text.contains("function idle"), "{path}: {text}");
+        let asked = asked.lock().unwrap().clone();
+        assert!(
+            asked.len() == 1 && asked[0].ends_with("src/engine/mod.rs"),
+            "{path}: {asked:?}"
+        );
+    }
+    let error = execute_tool(
+        remote,
+        &ws.root(),
+        "code_dead_code",
+        serde_json::json!({ "path": "docs" }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("no rust source file to scan under `docs`"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
 async fn code_dead_code_with_reachability_detects_dead_cycle() {
     let ws = workspace();
     write(

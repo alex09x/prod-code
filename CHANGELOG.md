@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## v0.3.73 — 2026-12-06
+
+### Fixed
+- **A Cargo Manifest Change No Longer Restarts Rust Intelligence and Closes Its Sessions** (#2111): a synced `Cargo.toml` or `Cargo.lock`, or one a command rewrote on the node (`cargo update`, a build that writes the lockfile), unloaded every engine of the checkout. Each open session was closed with "workspace project model changed; reconnect" and ridx was started again, although it had already been told of the file and reindexes for it. A workspace served by ridx now stays loaded through a Cargo manifest change. Other servers, and other configuration files (`rust-toolchain.toml`, `prod-code.toml`), still reload.
+- **A Command Moves to Another Node When Its Gateway Cannot Be Reached** (#2110): `code_exec` stopped at "Host is down" when the node remembered for the checkout was asleep, while every other tool went on to the next live node. A command still never runs twice: it moves only when the connection or the pre-flight sync failed, before any gateway could start it.
+- **`code_definition` by Name Finds a Type the Checkout Imports From a Dependency** (#2112): the name of a struct from a dependency crate answered "no symbol named", because a lookup by name searches the workspace index. When the index has no symbol of that name, the first `use` declaration in the checkout's Rust sources that imports it is asked instead, as the position form would be, and the definition comes from the dependency's source. The error for a name nothing imports now suggests the position form.
+- **`code_dead_code` Answers With Its Findings and Takes a Path** (#2114): a host that shows `structuredContent` in place of the text showed only `{"answer_final":false,"indexing_notes":[...]}`, and the findings in the text were lost. A text answer that gets indexing notes now carries its text in `structuredContent.text` too, for every tool. `code_dead_code` also takes `path`, a file or directory to scan; references are still counted across the whole checkout. The path was ignored before. A path without a source file of the language is refused with what to pass instead.
+- **A Bare Name Is Answered From Its Declaration While the Server Loads** (#2115): in a fresh copy of a TypeScript tree, `code_definition {symbol: "updateLanes"}` waited for the server to load the project (3.7 to 5.1 s in the report), and agents with a 5 s budget gave up. A bare name, without a path or a qualifier, now waits 1.5 s for `workspace/symbol`. After that, a name the checkout's sources declare once, at the top of a file (`export function updateLanes`, `pub fn`, `func`, `class`), is answered from that declaration. A member, a field or a name declared twice still waits for the server, which knows their kinds and owners.
+- **`code_report_issue` Accepts Numbered Lists, Versions and Short Abbreviations** (#2113): a bare number (a list marker, a part of a version, a year) and an abbreviation of up to three capitals (`SHA`, `URL`) were refused as checkout-specific tokens whenever the checkout declared or named something the same way. They count as ordinary words now. Paths, file names and compound identifiers of the checkout are still refused.
+
 ## v0.3.72 — 2026-12-04
 
 ### Fixed

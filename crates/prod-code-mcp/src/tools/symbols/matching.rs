@@ -483,7 +483,7 @@ pub(crate) fn no_symbol_message(symbol: &str, name: &str, others: &[SymbolHit]) 
     let close: Vec<String> = close.into_iter().take(5).map(|(_, n)| n).collect();
     if close.is_empty() {
         format!(
-            "no symbol named `{symbol}` in the workspace index (try code_symbols with a shorter name)"
+            "no symbol named `{symbol}` in the workspace index (try code_symbols with a shorter name; for an item of a dependency the checkout does not import by name, pass path, line and character of a place that uses it)"
         )
     } else {
         format!(

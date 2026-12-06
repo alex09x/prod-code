@@ -120,7 +120,7 @@ pub async fn apply_sync_with_metrics(
             .as_ref()
             .map(|(started, _)| workspace::synced_since(&server_workspace, *started))
             .unwrap_or_default();
-        let mut project_config_changed = false;
+        let mut project_config_changed: Vec<String> = Vec::new();
         let mut watched = Vec::new();
         // Files that could not be written or deleted: not recorded as synced, and reported stale
         // so that the client sends them again (#385, #1251).
@@ -148,7 +148,9 @@ pub async fn apply_sync_with_metrics(
                     continue;
                 }
             };
-            project_config_changed |= is_project_config_file(&delta.relative_path);
+            if is_project_config_file(&delta.relative_path) {
+                project_config_changed.push(delta.relative_path.clone());
+            }
             match delta.content {
                 Some(content_bytes) => {
                     let content_digest = content_hash(&content_bytes);
@@ -287,9 +289,12 @@ pub async fn apply_sync_with_metrics(
 
     // A changed project manifest (tsconfig, package.json, pyproject, CMakeLists, Package.swift,
     // go.mod, Cargo.toml ...) changes what the language server should see: drop the loaded
-    // engines so the next session starts them on the new configuration.
-    if project_config_changed {
-        let dropped = workspace_manager.unload_under(&server_workspace).await;
+    // engines so the next session starts them on the new configuration. Rust Intelligence was
+    // told of a Cargo manifest above and reindexes for it instead (#2111).
+    if !project_config_changed.is_empty() {
+        let dropped = workspace_manager
+            .unload_for_config_change(&server_workspace, &project_config_changed)
+            .await;
         if dropped > 0 {
             tracing::info!(
                 folder_name,

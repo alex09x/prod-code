@@ -87,9 +87,12 @@ fn issue_1793_only_calls_that_never_started_are_retried_under_a_pin() {
     assert!(!retry_permitted(&pinned, "code_search", &closed));
     // Unpinned keeps its old rules.
     assert!(retry_permitted(&unpinned, "code_search", &closed));
-    // A command is never replayed, pinned or not.
-    assert!(!retry_permitted(&pinned, "code_exec", &refused));
-    assert!(!retry_permitted(&unpinned, "code_exec", &refused));
+    // A command that never reached a gateway moves, pinned or not; one that may have run is
+    // never replayed (#2110).
+    assert!(retry_permitted(&pinned, "code_exec", &refused));
+    assert!(retry_permitted(&unpinned, "code_exec", &refused));
+    assert!(!retry_permitted(&pinned, "code_exec", &reset));
+    assert!(!retry_permitted(&unpinned, "code_exec", &reset));
     let unknown = anyhow::anyhow!(
         "failed to connect to remote gateway; lost the connection during exec; the command's result is unknown"
     );

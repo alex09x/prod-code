@@ -46,7 +46,7 @@ pub async fn handle_session_sync(
         let mut bytes_transferred = 0;
         let mut watched = Vec::new();
         let mut failed: Vec<String> = Vec::new();
-        let mut project_config_changed = false;
+        let mut project_config_changed: Vec<String> = Vec::new();
         let mut synced: Vec<(String, Option<u64>)> = Vec::with_capacity(req.files.len());
         let mut safe_paths = Vec::with_capacity(req.files.len());
         let mut base_paths = Vec::new();
@@ -104,9 +104,11 @@ pub async fn handle_session_sync(
                         }
                     };
                     files_updated += 1;
+                    if is_project_config {
+                        project_config_changed.push(delta.relative_path.clone());
+                    }
                     synced.push((delta.relative_path, Some(committed_digest)));
                     watched.push((target_path.clone(), kind));
-                    project_config_changed |= is_project_config;
                     // The workspace is this worktree's own: synced files are its
                     // new base, visible to every session except one that still
                     // holds an unsaved buffer for the same path.
@@ -121,7 +123,9 @@ pub async fn handle_session_sync(
                                     crate::sync::config_meta::forget(&workspace_root, &target_path)
                                         .await;
                                 files_deleted += 1;
-                                project_config_changed |= is_project_config;
+                                if is_project_config {
+                                    project_config_changed.push(delta.relative_path.clone());
+                                }
                                 watched
                                     .push((target_path.clone(), workspace::WatchedChange::Deleted));
                                 prune_empty_parents(&workspace_root, target_path.parent());
@@ -228,10 +232,13 @@ pub async fn handle_session_sync(
             stale_paths,
         }))
         .await;
-    if project_config_changed {
+    // Rust Intelligence was told of a changed Cargo manifest above and reindexes for it (#2111).
+    if view.accounted.reloads_for(&project_config_changed) {
         view.accounted.mark_unloaded();
     }
 }
 
+#[cfg(test)]
+mod cargo_manifest_tests;
 #[cfg(test)]
 mod tests;

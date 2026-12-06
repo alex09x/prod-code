@@ -160,10 +160,23 @@ pub(crate) fn append_indexing_notes(
     notes: Vec<crate::session::IndexingNote>,
 ) -> McpToolCallResult {
     if !notes.is_empty() {
+        // A host that shows `structuredContent` in place of the text saw only these notes and
+        // lost a text answer (#2114, as #2009 for exec): such an answer goes there too.
+        let answer = result.structured_content.is_none().then(|| {
+            result
+                .content
+                .iter()
+                .map(|crate::protocol::McpContentItem::Text { text }| text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
         let data = result
             .structured_content
             .get_or_insert_with(|| serde_json::json!({}));
         if let Some(object) = data.as_object_mut() {
+            if let Some(answer) = answer {
+                object.insert("text".into(), answer.into());
+            }
             object.extend(indexing_structured(&notes));
         }
     }

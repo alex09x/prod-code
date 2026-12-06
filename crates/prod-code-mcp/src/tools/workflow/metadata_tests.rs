@@ -63,6 +63,8 @@ fn indexing_notes_have_a_structured_channel_without_losing_text_or_prior_fields(
     let result = super::super::inspection_handlers::append_indexing_notes(original, notes);
     let structured = result.structured_content.unwrap();
     assert_eq!(structured["existing"], "kept");
+    // A tool's own structured answer is not overwritten with its text.
+    assert!(structured.get("text").is_none(), "{structured}");
     assert_eq!(
         structured["indexing_notes"],
         json!([
@@ -93,6 +95,8 @@ fn a_server_that_does_not_report_is_not_proven_final_and_has_no_time_to_come_bac
     );
     let structured = result.structured_content.unwrap();
     assert_eq!(structured["answer_final"], false);
+    // A host that reads only the structured channel still gets the answer (#2114).
+    assert_eq!(structured["text"], "body");
     assert!(
         structured.get("retry_after_secs").is_none(),
         "nothing to wait for: {structured}"

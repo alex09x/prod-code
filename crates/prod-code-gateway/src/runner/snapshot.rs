@@ -262,11 +262,14 @@ async fn refresh_restored_engines(
         .await
         .map(|ws| ws.mirrored_rust_engines())
         .unwrap_or_default();
-    if files
+    let configs: Vec<String> = files
         .iter()
-        .any(|file| is_project_config_file(&file.relative_path))
-    {
-        manager.unload_under(workspace).await;
+        .filter(|file| is_project_config_file(&file.relative_path))
+        .map(|file| file.relative_path.clone())
+        .collect();
+    if !configs.is_empty() {
+        // Rust Intelligence is told of the restored files below and follows them (#2111).
+        manager.unload_for_config_change(workspace, &configs).await;
     }
     crate::sync::base_updates::push_base_updates(
         engines,

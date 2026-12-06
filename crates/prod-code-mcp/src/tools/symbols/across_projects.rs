@@ -114,12 +114,45 @@ pub(crate) async fn symbol_search_across_projects(
         deadline.min(tokio::time::Instant::now() + std::time::Duration::from_secs(10));
     let mut primary_timed_out = false;
     let mut primary_error = None;
-    let mut hits = match tokio::time::timeout_at(
-        primary_deadline,
-        workspace_symbol_search(primary_node, root, query, hint, limit),
-    )
-    .await
-    {
+    let search = workspace_symbol_search(primary_node, root, query, hint, limit);
+    tokio::pin!(search);
+    let early = if qualifiers.is_empty() && hint.is_none() {
+        match tokio::time::timeout_at(
+            primary_deadline.min(tokio::time::Instant::now() + super::cold::COLD_SEARCH_WAIT),
+            &mut search,
+        )
+        .await
+        {
+            Ok(answered) => Some(answered),
+            Err(_) => {
+                // A server still loading its project (a fresh copy of a TypeScript tree takes
+                // 4-5 s) kept a caller with a 5 s budget waiting for nothing: the one top-level
+                // declaration of exactly this name answers a bare name meanwhile (#2115).
+                let (scan_root, scan_name) = (root.to_path_buf(), name.to_string());
+                let sole = tokio::task::spawn_blocking(move || {
+                    super::cold::sole_top_level_declaration(&scan_root, &scan_name)
+                })
+                .await
+                .ok()
+                .flatten();
+                if let Some(hit) = sole {
+                    tracing::info!(
+                        query,
+                        "workspace symbol search still loading; answered from the declaration"
+                    );
+                    return Ok(vec![hit]);
+                }
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let answered = match early {
+        Some(answered) => Ok(answered),
+        None => tokio::time::timeout_at(primary_deadline, &mut search).await,
+    };
+    let mut hits = match answered {
         Ok(Ok(hits)) => hits,
         Ok(Err(error)) if hint.is_none() && !qualifiers.is_empty() => {
             primary_error = Some(error);

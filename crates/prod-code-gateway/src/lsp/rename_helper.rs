@@ -42,6 +42,14 @@ pub(crate) fn is_project_config_file(rel_path: &str) -> bool {
     ) || name.starts_with("requirements")
 }
 
+/// A Cargo manifest or lockfile, which Rust Intelligence follows itself (#2111).
+pub(crate) fn is_cargo_manifest(rel_path: &str) -> bool {
+    matches!(
+        rel_path.rsplit('/').next().unwrap_or(rel_path),
+        "Cargo.toml" | "Cargo.lock"
+    )
+}
+
 /// LSP `languageId` for a server-side path, for the documents the gateway opens itself.
 pub(crate) fn language_id_for_server_path(path: &std::path::Path) -> &'static str {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");

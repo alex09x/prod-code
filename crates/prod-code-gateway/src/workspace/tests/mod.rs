@@ -9,6 +9,7 @@
  */
 
 mod admission_eval;
+mod cargo_manifest_eval;
 mod coalescing_eval;
 mod fixtures;
 mod generic_eval;

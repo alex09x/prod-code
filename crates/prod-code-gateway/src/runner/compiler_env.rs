@@ -60,9 +60,12 @@ pub(crate) async fn refresh_engines(
     let loaded_rust = workspace_manager
         .rust_engines_for_changes(server_workspace, &changed)
         .await;
-    let mut project_config_changed = false;
+    let project_config_changed: Vec<String> = files
+        .iter()
+        .filter(|delta| is_project_config_file(&delta.relative_path))
+        .map(|delta| delta.relative_path.clone())
+        .collect();
     for delta in files {
-        project_config_changed |= is_project_config_file(&delta.relative_path);
         let text = match &delta.content {
             Some(bytes) => match std::str::from_utf8(bytes) {
                 Ok(text) => Some(text.to_string()),
@@ -95,8 +98,12 @@ pub(crate) async fn refresh_engines(
         }
     }
     notify_language_servers(workspace_manager, server_workspace, files).await;
-    if project_config_changed {
-        let dropped = workspace_manager.unload_under(server_workspace).await;
+    // A build that rewrote `Cargo.lock` leaves a Rust Intelligence workspace loaded: it was told
+    // of the file above and follows it, and its sessions keep working (#2111).
+    if !project_config_changed.is_empty() {
+        let dropped = workspace_manager
+            .unload_for_config_change(server_workspace, &project_config_changed)
+            .await;
         if dropped > 0 {
             tracing::info!(
                 dropped,

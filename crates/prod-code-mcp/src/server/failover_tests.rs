@@ -52,8 +52,35 @@ fn retryable_errors_are_the_ones_where_nothing_ran() {
             is_retryable_connection_error("code_definition", &e),
             "{msg}"
         );
-        // The exec tool is never replayed, whatever the message says.
-        assert!(!is_retryable_connection_error("code_exec", &e), "{msg}");
+        // A command moves only when nothing could have started it (#2110).
+        assert_eq!(
+            is_retryable_connection_error("code_exec", &e),
+            crate::server::failover_pin::is_unstarted_connection_error(&e),
+            "{msg}"
+        );
+    }
+    for unstarted in [
+        "failed to connect to remote gateway at 127.0.0.1:9400: Host is down (os error 64)",
+        "timed out connecting to gateway; check `prod-code status`",
+        "pre-flight workspace sync failed",
+    ] {
+        let e = anyhow!("{unstarted}");
+        assert!(
+            is_retryable_connection_error("code_exec", &e),
+            "{unstarted}"
+        );
+    }
+    for maybe_ran in [
+        "operation TIMED OUT",
+        "Connection reset by peer",
+        "server closed connection",
+        "lost the connection to the gateway during exec (connection reset); the command's result is unknown",
+    ] {
+        let e = anyhow!("{maybe_ran}");
+        assert!(
+            !is_retryable_connection_error("code_exec", &e),
+            "{maybe_ran}"
+        );
     }
     let not_retryable = [
         "syntax error in file.rs",
