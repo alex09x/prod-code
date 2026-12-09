@@ -177,5 +177,6 @@ pub async fn change(
         visibility: None,
         asyncness: None,
         not_async: Vec::new(),
+        fallback: None,
     })
 }

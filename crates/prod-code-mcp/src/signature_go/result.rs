@@ -243,6 +243,7 @@ pub(crate) async fn replace_result(
         visibility: None,
         asyncness: None,
         not_async: Vec::new(),
+        fallback: None,
     })
 }
 

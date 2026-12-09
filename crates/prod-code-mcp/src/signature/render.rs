@@ -80,6 +80,9 @@ impl SignatureChange {
         if !self.rule.is_empty() {
             out.push_str(&format!("- call sites: `{}`\n", self.rule));
         }
+        if let Some(note) = &self.fallback {
+            out.push_str(&format!("- call sites: {note}\n"));
+        }
         out.push('\n');
         let mut body = String::new();
         let mut changed_lines = 0usize;

@@ -69,6 +69,9 @@ pub struct SignatureChange {
     /// Calls that now `.await` from a function that is not `async`: each blocks the write
     /// unless `force`.
     pub not_async: Vec<String>,
+    /// Why the call sites were rewritten from the analyzer's references instead of by the
+    /// structural rewrite (it did not answer in time, or failed); `None` when it answered.
+    pub fallback: Option<String>,
 }
 
 /// What a signature change does besides the parameters: the return type and the visibility.

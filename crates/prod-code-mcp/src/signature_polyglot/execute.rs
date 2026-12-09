@@ -247,5 +247,6 @@ pub async fn change_with(
             .map(|v| (String::new(), v.clone())),
         asyncness: modifiers.asyncness.map(|a| (!a, a)),
         not_async: Vec::new(),
+        fallback: None,
     })
 }

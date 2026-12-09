@@ -26,6 +26,7 @@ fn change() -> SignatureChange {
         visibility: None,
         asyncness: None,
         not_async: vec![],
+        fallback: None,
     }
 }
 

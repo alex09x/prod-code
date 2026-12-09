@@ -13,15 +13,14 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+use crate::signature::bounded::structural_replace_bounded;
 use crate::signature::effects::ensure_reorder_is_safe;
 use crate::signature::modifiers::{
     check_dropped_parameters, in_async_fn, with_async, with_return_type, with_visibility,
 };
 use crate::signature::parse::{offset_of, param_span, parse_declared};
 use crate::signature::plan::{call_site_rule, format_list, plan, reorders_to_itself};
-use crate::signature::references::{
-    locate_declaration, references, structural_replace, whole_file_edit,
-};
+use crate::signature::references::{locate_declaration, references, whole_file_edit};
 use crate::signature::rewrite::{apply_fallback_rewrites, attribute};
 use crate::signature::types::{Modifiers, Param, Plan, SignatureChange};
 use crate::signature::util::{display, error_lines, normalize, read_caller};
@@ -170,15 +169,20 @@ pub async fn change_with(
     // Call sites first, while the declaration still has the arity the rule matches.
     let mut rewritten: BTreeMap<PathBuf, String> = BTreeMap::new();
     let mut rule = String::new();
+    let mut fallback = None;
     if order_changed {
         rule = call_site_rule(&name, receiver.is_some(), declared.len(), &args, &adds);
-        let ssr_ok = if let Ok(edit) = structural_replace(remote, root, file, &rule).await {
-            for (path, new_text) in crate::tools::rewritten_files(&edit) {
-                rewritten.insert(PathBuf::from(path), new_text);
+        let ssr_ok = match structural_replace_bounded(remote, root, file, &rule).await {
+            Ok(edit) => {
+                for (path, new_text) in crate::tools::rewritten_files(&edit) {
+                    rewritten.insert(PathBuf::from(path), new_text);
+                }
+                true
             }
-            true
-        } else {
-            false
+            Err(note) => {
+                fallback = Some(note);
+                false
+            }
         };
         apply_fallback_rewrites(
             root,
@@ -367,6 +371,7 @@ pub async fn change_with(
         visibility: visibility_change,
         asyncness: asyncness_change,
         not_async,
+        fallback,
     };
     if let Some(edit) = edit {
         change.ensure_writable(force)?;
