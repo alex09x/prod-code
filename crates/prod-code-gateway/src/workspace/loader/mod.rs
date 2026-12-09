@@ -11,6 +11,9 @@
 pub(crate) mod backend;
 pub(crate) mod generic;
 pub(crate) mod go;
+pub(crate) mod ridx_unavailable;
+#[cfg(test)]
+mod ridx_unavailable_tests;
 pub(crate) mod rust;
 
 use anyhow::Result;
@@ -199,12 +202,36 @@ async fn start_engines(
 ) -> Result<Engines> {
     // The Rust server the gateway was started with (`--rust-server`, ridx by default).
     let rust_server = prod_code_engine_generic::RustServer::configured();
+    let ridx_path = prod_code_engine_generic::ridx_binary();
+    start_engines_with(
+        manager,
+        workspace_root,
+        engine,
+        build_scripts_allowed,
+        rust_server,
+        ridx_path.as_deref(),
+    )
+    .await
+}
+
+/// [`start_engines`] with the configured Rust server and the `ridx` this node resolves given.
+async fn start_engines_with(
+    manager: &Arc<WorkspaceManager>,
+    workspace_root: &Path,
+    engine: &str,
+    build_scripts_allowed: bool,
+    rust_server: prod_code_engine_generic::RustServer,
+    ridx_path: Option<&Path>,
+) -> Result<Engines> {
     let wants_ridx = engine == "rust" && rust_server == prod_code_engine_generic::RustServer::Ridx;
     if wants_ridx && !build_scripts_allowed {
         tracing::info!(workspace = ?workspace_root,
             "[rust] build_scripts = false: Rust Intelligence would run them, so this workspace is served by the in-process engine");
     }
     let ridx = wants_ridx && build_scripts_allowed;
+    if ridx {
+        ridx_unavailable::require_ridx(ridx_path)?;
+    }
     Ok(if ridx {
         // Rust Intelligence is an ordinary language server: the generic engine drives it. No
         // fallback: a ridx that does not start fails the load rather than handing the session
