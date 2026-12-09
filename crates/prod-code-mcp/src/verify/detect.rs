@@ -143,6 +143,16 @@ fn has_zig_test_step(root: &Path) -> bool {
         .is_ok_and(|source| zig_test_step_is_declared(&source))
 }
 
+/// Detects the tooling of a nested project at `project`. Its run settings come from its own
+/// `prod-code.toml`, or from the one at the workspace root `workspace` when it has none.
+pub fn detect_tools_under(project: &Path, workspace: &Path) -> ProjectTools {
+    let mut tools = detect_tools(project);
+    if project != workspace {
+        tools.run = super::run_config::RunConfig::load_within(project, workspace);
+    }
+    tools
+}
+
 /// Detects the tooling of the checkout at `root` from its manifests and lock files.
 pub fn detect_tools(root: &Path) -> ProjectTools {
     let mut tools = ProjectTools {

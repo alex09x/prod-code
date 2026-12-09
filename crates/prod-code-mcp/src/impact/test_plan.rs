@@ -14,7 +14,8 @@ use std::path::Path;
 use super::render::shell_words;
 use super::test_cmd::test_command;
 use super::types::{ImpactTestPlan, Symbol};
-use crate::verify::{ProjectTools, VerifyKind, detect_tools, plan_command_with};
+use crate::verify::detect_tools_under;
+use crate::verify::{ProjectTools, VerifyKind, plan_command_with};
 
 type Scope = (String, String);
 
@@ -156,7 +157,7 @@ pub(super) fn build_test_plan(
                 .push(unsupported_label(root, group));
             continue;
         }
-        let nested = (!group.0.is_empty()).then(|| detect_tools(&root.join(&group.0)));
+        let nested = (!group.0.is_empty()).then(|| detect_tools_under(&root.join(&group.0), root));
         let tools = nested.as_ref().unwrap_or(root_tools);
         let fallback = plan_command_with(tools, &group.1, VerifyKind::Test, None).ok();
         let command = match test_command(&group.1, tools, tests) {
@@ -202,7 +203,7 @@ pub(super) fn build_test_plan(
             plan.unsupported_whole.push(unsupported_label(root, &group));
             continue;
         }
-        let nested = (!group.0.is_empty()).then(|| detect_tools(&root.join(&group.0)));
+        let nested = (!group.0.is_empty()).then(|| detect_tools_under(&root.join(&group.0), root));
         let tools = nested.as_ref().unwrap_or(root_tools);
         match plan_command_with(tools, &group.1, VerifyKind::Test, None) {
             Ok(command) => whole.push((group.0.clone(), command)),

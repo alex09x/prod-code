@@ -11,7 +11,7 @@ use super::{
     has_xcode_project, is_xcodegen_spec, narrow_scope, plan_command_with, plan_xcode_command,
     plan_xcodegen_command, verify_project,
 };
-use crate::verify::{ProjectTools, VerifyKind, detect_tools};
+use crate::verify::{ProjectTools, VerifyKind, detect_tools_under};
 use anyhow::{Context, Result, anyhow, ensure};
 use std::path::Path;
 
@@ -128,7 +128,7 @@ fn plan_inner(
     let project_dir = subdir
         .as_ref()
         .map_or_else(|| root.to_path_buf(), |sub| root.join(sub));
-    let tools = detect_tools(&project_dir);
+    let tools = detect_tools_under(&project_dir, root);
     // A command the project wrote is run as written: the narrowing below rewrites the flags of
     // the planner's own Cargo and Go commands, which it would corrupt (#1961).
     let custom = tools.run.has_command(language, kind);

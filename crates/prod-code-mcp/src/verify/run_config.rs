@@ -86,6 +86,16 @@ impl RunConfig {
         }
     }
 
+    /// The settings of a nested project at `project`: its own `prod-code.toml` when it has one
+    /// (taken as a whole, not merged), otherwise the one at the workspace root `workspace`.
+    pub fn load_within(project: &Path, workspace: &Path) -> Self {
+        if project.join(FILE_NAME).is_file() {
+            Self::load(project)
+        } else {
+            Self::load(workspace)
+        }
+    }
+
     /// Whether the project names the command for `kind` in `language`.
     pub fn has_command(&self, language: &str, kind: VerifyKind) -> bool {
         self.commands
