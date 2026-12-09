@@ -15,6 +15,8 @@ pub(crate) mod managed;
 pub(crate) mod rename_helper;
 
 #[cfg(test)]
+mod ridx_idle_tests;
+#[cfg(test)]
 pub(crate) mod test_support;
 
 pub(crate) use actions::*;

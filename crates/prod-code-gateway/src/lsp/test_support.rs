@@ -31,6 +31,18 @@ pub(crate) async fn server(root: &Path, responses: Value) -> GenericLspEngine {
 /// that runs it, which is how the gateway tells a ridx configuration from another server.
 #[cfg(unix)]
 pub(crate) async fn ridx_server(root: &Path) -> GenericLspEngine {
+    ridx_server_answering(root, serde_json::json!({}), Default::default()).await
+}
+
+/// [`ridx_server`] with its answers, and the settings of its engine. An `initialize` answer
+/// replaces the capabilities, and `<method>@started` answers a method once the server has been
+/// told of a changed workspace folder.
+#[cfg(unix)]
+pub(crate) async fn ridx_server_answering(
+    root: &Path,
+    responses: Value,
+    settings: GenericLspConfig,
+) -> GenericLspEngine {
     use std::os::unix::fs::PermissionsExt;
     let bin = root.join(".scripted-bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -39,8 +51,8 @@ pub(crate) async fn ridx_server(root: &Path) -> GenericLspEngine {
     std::fs::set_permissions(&ridx, std::fs::Permissions::from_mode(0o755)).unwrap();
     let config = GenericLspConfig {
         command: ridx.to_string_lossy().into_owned(),
-        args: scripted_server_args(root, serde_json::json!({})),
-        ..Default::default()
+        args: scripted_server_args(root, responses),
+        ..settings
     };
     assert!(config.is_ridx(), "{}", config.command);
     GenericLspEngine::spawn(root, config).await.unwrap()
@@ -55,6 +67,7 @@ pub(crate) fn scripted_server_args(root: &Path, responses: Value) -> Vec<String>
     std::fs::write(&script, r#"import json, sys
 answers = json.load(open(sys.argv[1]))
 events = []
+started = False
 def send(value):
     body = json.dumps(value).encode()
     sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(body) + body)
@@ -70,12 +83,13 @@ while True:
     method = msg.get('method', '')
     if 'id' not in msg:
         events.append({'method':method, 'params':msg.get('params')})
+        if method == 'workspace/didChangeWorkspaceFolders': started = True
         continue
     if method == 'initialize':
-        answer = {'result':{'capabilities':{'diagnosticProvider':{'interFileDependencies':False,'workspaceDiagnostics':False}}}}
+        answer = answers.get('initialize', {'result':{'capabilities':{'diagnosticProvider':{'interFileDependencies':False,'workspaceDiagnostics':False}}}})
     elif method == 'test/events': answer = {'result':events}
     else:
-        answer = answers.get(method, {'result':None})
+        answer = answers.get(method + '@started' if started and method + '@started' in answers else method, {'result':None})
         # A list is a sequence of answers, one per request; the last one repeats.
         if isinstance(answer, list): answer = answer.pop(0) if len(answer) > 1 else answer[0]
     send(dict({'jsonrpc':'2.0','id':msg['id']}, **answer))

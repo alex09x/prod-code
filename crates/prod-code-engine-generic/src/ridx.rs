@@ -17,6 +17,19 @@ use serde_json::Value;
 
 use crate::engine::GenericLspEngine;
 
+mod safe_delete;
+mod start;
+mod status;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_idle;
+
+pub use safe_delete::safe_delete_outcome;
+pub use status::{
+    RIDX_GATE_WAIT, index_building, index_failure, loaded_index_busy, may_answer_from_loaded_index,
+};
+
 /// `capabilities.experimental.ridx.requestOptions.minVersion`: requests may carry `minVersion`.
 pub fn declares_min_version(capabilities: &Value) -> bool {
     level(capabilities, "/experimental/ridx/requestOptions/minVersion") >= 1
@@ -57,203 +70,6 @@ pub fn declares_fresh_safe_delete(capabilities: &Value) -> bool {
     level(capabilities, "/experimental/ridx/methods/ridx~1safeDelete") >= 2
 }
 
-/// Why an index answer may not cover the latest saved changes: a root still being rebuilt, or
-/// one with changes reported to ridx that its loaded index does not cover yet
-/// (`pendingChanges`, set as soon as ridx is told of a change, before a rebuild starts).
-pub fn index_building(status: &Value) -> Option<String> {
-    let roots = status.get("roots")?.as_array()?;
-    if roots.is_empty() {
-        // Before ridx has queued the workspace folders it was given.
-        return Some("ridx has not taken up the workspace yet".to_string());
-    }
-    roots.iter().find_map(|root| {
-        let name = root.get("root").and_then(Value::as_str).unwrap_or("?");
-        let flag = |key: &str| root.get(key).and_then(Value::as_bool) == Some(true);
-        let behind = if root.get("indexed").and_then(Value::as_bool) != Some(true) {
-            format!(
-                "the ridx index of {name} is not built yet (a first index of a large workspace \
-                 takes a minute or two)"
-            )
-        } else if flag("building") {
-            format!("the ridx index of {name} is being rebuilt")
-        } else if flag("pendingChanges") {
-            format!("the ridx index of {name} does not cover the latest changes yet")
-        } else {
-            return None;
-        };
-        // The error of the run being replaced says why the next one may fail the same way
-        // (a build script that cannot run on this node, a dependency it cannot fetch).
-        Some(match root.get("error").and_then(Value::as_str) {
-            Some(error) => format!("{behind}; its last build failed: {error}"),
-            None => behind,
-        })
-    })
-}
-
-/// Navigation a loaded index may answer while a rebuild runs, with a note that the answer is not
-/// final (#2101): where a name is declared and what it is. A position it gives is checked
-/// against the current source by whoever uses it. Uses (references, implementations, callers)
-/// are what refactorings write their edits from, and an edit tool applies before it reads a
-/// note, so those wait for an index that covers every change, as before.
-pub fn may_answer_from_loaded_index(method: &str) -> bool {
-    matches!(
-        method,
-        "textDocument/definition"
-            | "textDocument/declaration"
-            | "textDocument/typeDefinition"
-            | "textDocument/hover"
-            | "textDocument/documentSymbol"
-            | "workspace/symbol"
-    )
-}
-
-/// The note for an answer from a loaded index that does not cover the latest changes yet: every
-/// root has an index (`indexed`), none failed, and at least one is rebuilding or has changes not
-/// indexed. It names how many files changed and the first of them (`changedFiles`,
-/// `changedFileCount`, `buildingForMs`, ridx 0.3.18), so the caller can tell whether the answer
-/// touches them. A root not built yet gives no note: there is nothing to answer from.
-pub fn loaded_index_busy(
-    status: &Value,
-    waited: std::time::Duration,
-) -> Option<prod_code_protocol::readiness::Busy> {
-    let roots = status.get("roots")?.as_array()?;
-    if roots.is_empty()
-        || roots
-            .iter()
-            .any(|root| root.get("indexed").and_then(Value::as_bool) != Some(true))
-    {
-        return None;
-    }
-    let flag = |root: &Value, key: &str| root.get(key).and_then(Value::as_bool) == Some(true);
-    let behind = roots
-        .iter()
-        .find(|root| flag(root, "building") || flag(root, "pendingChanges"))?;
-    let name = behind.get("root").and_then(Value::as_str).unwrap_or("");
-    let changed: Vec<String> = behind
-        .get("changedFiles")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(|file| {
-            let relative = file.strip_prefix(name).unwrap_or(file);
-            relative.trim_start_matches('/').to_string()
-        })
-        .collect();
-    let count = behind
-        .get("changedFileCount")
-        .and_then(Value::as_u64)
-        .unwrap_or(changed.len() as u64);
-    let message = (count > 0).then(|| {
-        let shown: Vec<&str> = changed.iter().take(3).map(String::as_str).collect();
-        let listed = match (shown.is_empty(), count as usize > shown.len()) {
-            (true, _) => String::new(),
-            (false, true) => format!(": {}, ...", shown.join(", ")),
-            (false, false) => format!(": {}", shown.join(", ")),
-        };
-        format!("answered from the loaded index; {count} changed file(s) not in it yet{listed}")
-    });
-    let for_ms = behind
-        .get("buildingForMs")
-        .and_then(Value::as_u64)
-        .unwrap_or(waited.as_millis() as u64);
-    Some(prod_code_protocol::readiness::Busy {
-        title: if flag(behind, "building") {
-            "rebuilding its index".to_string()
-        } else {
-            "taking up changes".to_string()
-        },
-        message: message.or_else(|| Some("answered from the loaded index".to_string())),
-        percentage: None,
-        for_ms,
-        unreported: false,
-    })
-}
-
-/// How long a question waits for a ridx index to catch up before it is answered with how far
-/// the index got. Shorter than the share a client gives one lookup of a batch (about 20 s), so
-/// the caller reads why instead of its own bare timeout (#2090-#2093).
-pub const RIDX_GATE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// What a `ridx/safeDelete` refusal whose code alone does not say what to do means, and what to
-/// do about it.
-fn refusal_explained(reason: &str) -> Option<&'static str> {
-    Some(match reason {
-        "unlocatedUses" => {
-            "the index holds a use of the item whose file it cannot place, so the item may \
-             still be used; find it with code_references or a text search, or rebuild the \
-             index (remove target/ridx) and try again"
-        }
-        "staleIndex" => {
-            "the index does not cover the current sources yet (a saved change, a file it did \
-             not read, or another cfg); try again once it is reindexed"
-        }
-        "unsavedUses" => "another open buffer has unsaved edits; save them and try again",
-        "externallyUsed" => {
-            "the item is exported to the linker or is a proc macro, so code outside the \
-             workspace may use it"
-        }
-        "containsImpl" => "the module holds an impl that code elsewhere may need",
-        _ => return None,
-    })
-}
-
-/// The edit of a `ridx/safeDelete` answer, or why nothing may be deleted: the refusal's reason
-/// (`used`, `traitItem`, `moduleFile`, `notAnItem`, `unknownSymbol`, `unlocatedUses`, ...) with
-/// the uses left, and what a reason whose code alone says too little means.
-pub fn safe_delete_outcome(answer: &Value) -> Result<Value> {
-    if let Some(err) = answer.get("error") {
-        anyhow::bail!(
-            "ridx/safeDelete failed: {}",
-            err.get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("request failed")
-        );
-    }
-    let result = answer.get("result").unwrap_or(&Value::Null);
-    if let Some(edit) = result.get("edit").filter(|e| e.is_object()) {
-        return Ok(edit.clone());
-    }
-    if result.get("refused").and_then(Value::as_bool) == Some(true) {
-        let reason = result
-            .get("reason")
-            .and_then(Value::as_str)
-            .unwrap_or("refused");
-        let uses: Vec<String> = result
-            .get("remainingUses")
-            .and_then(Value::as_array)
-            .map(|uses| {
-                uses.iter()
-                    .filter_map(|l| {
-                        let uri = l.get("uri")?.as_str()?;
-                        let start = l.pointer("/range/start")?;
-                        Some(format!(
-                            "{uri}:{}:{}",
-                            start.get("line")?.as_u64()? + 1,
-                            start.get("character")?.as_u64()? + 1
-                        ))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let why = refusal_explained(reason)
-            .map(|why| format!(": {why}"))
-            .unwrap_or_default();
-        if uses.is_empty() {
-            anyhow::bail!("not deleted ({reason}){why}");
-        }
-        let then = if why.is_empty() { ":" } else { ";" };
-        anyhow::bail!(
-            "not deleted ({reason}){why}{then} {} use(s) left: {}",
-            uses.len(),
-            uses.join(", ")
-        );
-    }
-    Err(anyhow!(
-        "ridx/safeDelete answered neither an edit nor a refusal: {result}"
-    ))
-}
-
 /// The Rust Intelligence method that answers a rust-analyzer extension the tools send, when
 /// the server declares it: same request, same result.
 pub fn ridx_alias(capabilities: &Value, method: &str) -> Option<&'static str> {
@@ -282,28 +98,6 @@ fn level(capabilities: &Value, pointer: &str) -> u64 {
         .and_then(Value::as_u64)
         .unwrap_or(0)
 }
-
-/// Why an index answer of a `ridx/status` result cannot become final by waiting: a root whose
-/// last build failed, or a status without its `roots`. A root not built yet is not a failure:
-/// [`index_building`] waits for it.
-pub fn index_failure(status: &Value) -> Option<String> {
-    let Some(roots) = status.get("roots").and_then(Value::as_array) else {
-        return Some("ridx/status lists no roots".to_string());
-    };
-    roots.iter().find_map(|root| {
-        let name = root.get("root").and_then(Value::as_str).unwrap_or("?");
-        // The error is the last finished run's, kept while a new run builds and after a change
-        // it has not started on: that run is being replaced, and [`index_building`] waits.
-        let flag = |key: &str| root.get(key).and_then(Value::as_bool) == Some(true);
-        if flag("building") || flag("pendingChanges") {
-            return None;
-        }
-        root.get("error")
-            .and_then(Value::as_str)
-            .map(|error| format!("the ridx index of {name} failed: {error}"))
-    })
-}
-
 impl GenericLspEngine {
     async fn caps_satisfy(&self, test: fn(&Value) -> bool) -> bool {
         self.capabilities.read().await.as_ref().is_some_and(test)
@@ -399,7 +193,15 @@ impl GenericLspEngine {
         }
         let status = self.ridx_status(self.config.request_timeout).await?;
         if let Some(reason) = index_failure(&status).or_else(|| index_building(&status)) {
-            anyhow::bail!("{reason}; nothing is deleted until it is indexed");
+            // An idle root is indexed only once something starts it; a deletion is never
+            // written meanwhile, so the caller asks again when the build is done.
+            let started = match self.start_idle_indexes(&status).await {
+                Ok(roots) if !roots.is_empty() => "; its build was started just now, ask again \
+                     in a minute"
+                    .to_string(),
+                _ => String::new(),
+            };
+            anyhow::bail!("{reason}{started}; nothing is deleted until it is indexed");
         }
         let request = serde_json::json!({
             "textDocument": params.get("textDocument").cloned().unwrap_or(Value::Null),
@@ -471,6 +273,7 @@ impl GenericLspEngine {
         };
         let mut last = "the ridx index did not prove current".to_string();
         let mut last_status: Option<Value> = None;
+        let mut started = false;
         // The wait is over: a read-only question is answered from the loaded index, marked not
         // final, when there is one; anything else is refused with how far the index got.
         let at_deadline = |last: String, last_status: Option<Value>| match last_status
@@ -492,6 +295,14 @@ impl GenericLspEngine {
             if let Some(reason) = index_failure(&status) {
                 return Err(anyhow!("{reason}; its index answers are not final"));
             }
+            // A root no build is running for never becomes indexed by waiting: the first
+            // question for it starts the build, once per question.
+            if !started && !start::idle_unbuilt_roots(&status).is_empty() {
+                started = true;
+                if let Err(error) = self.start_idle_indexes(&status).await {
+                    tracing::warn!("could not start the ridx index of an idle root: {error:#}");
+                }
+            }
             let Some(behind) = index_building(&status) else {
                 return Ok(None);
             };
@@ -500,195 +311,5 @@ impl GenericLspEngine {
             let left = deadline.saturating_duration_since(tokio::time::Instant::now());
             tokio::time::sleep(left.min(std::time::Duration::from_millis(100))).await;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn ridx(methods: Value) -> Value {
-        json!({"experimental": {"ridx": {"methods": methods, "requestOptions": {"minVersion": 1}}}})
-    }
-
-    /// #2101: only a loaded index answers while a rebuild runs; a root without one gives no
-    /// note, an idle current one needs none, and uses are never answered stale.
-    #[test]
-    fn a_loaded_index_answers_navigation_only_while_it_is_rebuilt() {
-        let wait = std::time::Duration::from_secs(10);
-        let root = |indexed: bool, building: bool| json!({"root": "/w", "indexed": indexed, "building": building});
-        assert!(loaded_index_busy(&json!({"roots": [root(false, true)]}), wait).is_none());
-        assert!(
-            loaded_index_busy(
-                &json!({"roots": [root(true, true), root(false, false)]}),
-                wait
-            )
-            .is_none()
-        );
-        assert!(loaded_index_busy(&json!({"roots": [root(true, false)]}), wait).is_none());
-        assert!(loaded_index_busy(&json!({"roots": []}), wait).is_none());
-        let busy = loaded_index_busy(&json!({"roots": [root(true, true)]}), wait).unwrap();
-        assert_eq!(busy.title, "rebuilding its index");
-        assert_eq!(busy.for_ms, 10_000);
-        assert_eq!(
-            busy.message.as_deref(),
-            Some("answered from the loaded index")
-        );
-        assert!(!busy.unreported);
-        assert!(may_answer_from_loaded_index("textDocument/definition"));
-        assert!(may_answer_from_loaded_index("workspace/symbol"));
-        for method in [
-            "textDocument/references",
-            "textDocument/implementation",
-            "callHierarchy/incomingCalls",
-            "textDocument/rename",
-            "ridx/safeDelete",
-        ] {
-            assert!(!may_answer_from_loaded_index(method), "{method}");
-        }
-    }
-
-    #[test]
-    fn only_a_declared_min_version_option_is_used() {
-        assert!(declares_min_version(&ridx(json!({"ridx/status": 1}))));
-        for caps in [
-            json!({}),
-            json!({"experimental": {"ridx": {"methods": {"ridx/status": 1}}}}),
-            json!({"experimental": {"ridx": {"requestOptions": {"minVersion": 0}}}}),
-            json!({"experimental": {"other": {"requestOptions": {"minVersion": 1}}}}),
-        ] {
-            assert!(!declares_min_version(&caps), "{caps}");
-        }
-    }
-
-    #[test]
-    fn compiler_pulls_need_their_own_declaration_besides_min_version() {
-        // 0.3.10 and 0.3.11: minVersion gates on the index, not on the compile.
-        assert!(!declares_compiler_pulls(&ridx(json!({"ridx/status": 1}))));
-        assert!(declares_compiler_pulls(&ridx(
-            json!({"ridx/status": 1, "textDocument/diagnostic": 1})
-        )));
-        let no_min_version =
-            json!({"experimental": {"ridx": {"methods": {"textDocument/diagnostic": 1}}}});
-        assert!(!declares_compiler_pulls(&no_min_version));
-        assert!(is_ridx(&no_min_version) && !is_ridx(&json!({})));
-    }
-
-    #[test]
-    fn a_safe_delete_answer_is_an_edit_or_its_refusal_with_the_uses_left() {
-        assert!(declares_safe_delete(&ridx(json!({"ridx/safeDelete": 1}))));
-        assert!(!declares_safe_delete(&ridx(json!({"ridx/status": 1}))));
-        assert!(!declares_fresh_safe_delete(&ridx(
-            json!({"ridx/safeDelete": 1})
-        )));
-        assert!(declares_fresh_safe_delete(&ridx(
-            json!({"ridx/safeDelete": 2})
-        )));
-        let building = json!({"roots": [{"root": "/w", "indexed": true, "building": true}]});
-        assert_eq!(
-            index_building(&building).as_deref(),
-            Some("the ridx index of /w is being rebuilt")
-        );
-        let idle = json!({"roots": [{"root": "/w", "indexed": true, "building": false}]});
-        assert_eq!(index_building(&idle), None);
-        let edit = json!({"changes": {"file:///w/src/util.rs": []}});
-        assert_eq!(
-            safe_delete_outcome(&json!({"result": {"edit": edit}})).unwrap(),
-            edit
-        );
-        let used = json!({"result": {"refused": true, "reason": "used", "remainingUses": [
-            {"uri": "file:///w/src/lib.rs", "range": {"start": {"line": 4, "character": 9},
-                                                      "end": {"line": 4, "character": 15}}}]}});
-        assert_eq!(
-            format!("{}", safe_delete_outcome(&used).unwrap_err()),
-            "not deleted (used): 1 use(s) left: file:///w/src/lib.rs:5:10"
-        );
-        let trait_item =
-            json!({"result": {"refused": true, "reason": "traitItem", "remainingUses": []}});
-        assert_eq!(
-            format!("{}", safe_delete_outcome(&trait_item).unwrap_err()),
-            "not deleted (traitItem)"
-        );
-        // 0.3.12: a use the index holds but cannot place keeps the item, with what to do.
-        let unlocated =
-            json!({"result": {"refused": true, "reason": "unlocatedUses", "remainingUses": []}});
-        let text = format!("{}", safe_delete_outcome(&unlocated).unwrap_err());
-        assert!(text.starts_with("not deleted (unlocatedUses): "), "{text}");
-        assert!(text.contains("code_references"), "{text}");
-        for odd in [
-            json!({"result": {}}),
-            json!({"result": null}),
-            json!({"error": {"message": "x"}}),
-        ] {
-            assert!(safe_delete_outcome(&odd).is_err(), "{odd}");
-        }
-    }
-
-    #[test]
-    fn rust_analyzer_extensions_go_to_the_declared_ridx_methods() {
-        let caps = ridx(json!({"ridx/syntaxTree": 1, "ridx/expandMacro": 1}));
-        assert_eq!(
-            ridx_alias(&caps, "rust-analyzer/viewSyntaxTree"),
-            Some("ridx/syntaxTree")
-        );
-        assert_eq!(
-            ridx_alias(&caps, "rust-analyzer/expandMacro"),
-            Some("ridx/expandMacro")
-        );
-        assert_eq!(ridx_alias(&caps, "textDocument/hover"), None);
-        let undeclared = ridx(json!({"ridx/status": 1}));
-        assert_eq!(
-            ridx_alias(&undeclared, "rust-analyzer/viewSyntaxTree"),
-            None
-        );
-    }
-
-    #[test]
-    fn a_failed_or_missing_index_is_not_final() {
-        let ok = json!({"roots": [{"root": "/w", "indexed": true, "error": null}]});
-        assert_eq!(index_failure(&ok), None);
-        let failed = json!({"roots": [{"root": "/w", "indexed": true, "error": "no driver"}]});
-        assert_eq!(
-            index_failure(&failed).as_deref(),
-            Some("the ridx index of /w failed: no driver")
-        );
-        // Not built yet, or not taken up yet: waited for, not a failure.
-        let unbuilt = json!({"roots": [{"root": "/w", "indexed": false, "error": null}]});
-        assert_eq!(index_failure(&unbuilt), None);
-        let text = index_building(&unbuilt).unwrap();
-        assert!(
-            text.starts_with("the ridx index of /w is not built yet"),
-            "{text}"
-        );
-        assert_eq!(index_failure(&json!({"roots": []})), None);
-        assert!(index_building(&json!({"roots": []})).is_some());
-        assert_eq!(index_building(&ok), None);
-        assert!(index_failure(&json!({})).is_some());
-    }
-
-    /// ridx keeps the last finished run's `error` while a new run builds, and after a change it
-    /// has not started on: that error belongs to a run already being replaced, and is waited
-    /// for. Refusing on it at once answered "is not asked" right after an edit fixed the build.
-    #[test]
-    fn an_error_of_a_run_being_replaced_is_waited_for() {
-        for flag in ["building", "pendingChanges"] {
-            let status = json!({"roots": [{
-                "root": "/w", "indexed": true, "error": "mismatched types", flag: true
-            }]});
-            assert_eq!(index_failure(&status), None, "{flag}");
-            // The caller still reads why the run before failed (#2092: a build script that
-            // cannot start on the node fails every run the same way).
-            let text = index_building(&status).unwrap();
-            assert!(
-                text.ends_with("; its last build failed: mismatched types"),
-                "{flag}: {text}"
-            );
-        }
-        let settled = json!({"roots": [{
-            "root": "/w", "indexed": true, "error": "mismatched types",
-            "building": false, "pendingChanges": false
-        }]});
-        assert!(index_failure(&settled).is_some());
     }
 }
