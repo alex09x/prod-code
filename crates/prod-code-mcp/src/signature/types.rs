@@ -72,6 +72,9 @@ pub struct SignatureChange {
     /// Why the call sites were rewritten from the analyzer's references instead of by the
     /// structural rewrite (it did not answer in time, or failed); `None` when it answered.
     pub fallback: Option<String>,
+    /// Why the planned edits were not type-checked (the check did not finish in time); `None`
+    /// when it ran. A preview shows them marked; a write is refused.
+    pub unchecked: Option<String>,
 }
 
 /// What a signature change does besides the parameters: the return type and the visibility.

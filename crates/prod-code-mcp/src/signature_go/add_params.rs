@@ -312,5 +312,6 @@ pub(crate) async fn add_parameters(
         asyncness: None,
         not_async: Vec::new(),
         fallback: None,
+        unchecked: None,
     })
 }

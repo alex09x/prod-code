@@ -23,6 +23,7 @@ use crate::signature::plan::{call_site_rule, format_list, plan, reorders_to_itse
 use crate::signature::references::{locate_declaration, references, whole_file_edit};
 use crate::signature::rewrite::{apply_fallback_rewrites, attribute};
 use crate::signature::types::{Modifiers, Param, Plan, SignatureChange};
+use crate::signature::unchecked::validate_bounded;
 use crate::signature::util::{display, error_lines, normalize, read_caller};
 
 /// Changes the parameter list of the function at `file:line:col`.
@@ -348,8 +349,11 @@ pub async fn change_with(
         files.dedup();
         files
     };
-    let reports = crate::diagnostics::validate_texts(remote, root, &edits, &callers).await?;
-    let diagnostics = error_lines(&reports);
+    // Bounded: a check that does not finish leaves a preview marked, and refuses a write.
+    let (diagnostics, unchecked) = match validate_bounded(remote, root, &edits, &callers).await? {
+        Ok(reports) => (error_lines(&reports), None),
+        Err(why) => (Vec::new(), Some(why)),
+    };
 
     let edit = apply.then(|| whole_file_edit(&rewritten));
     let mut change = SignatureChange {
@@ -372,6 +376,7 @@ pub async fn change_with(
         asyncness: asyncness_change,
         not_async,
         fallback,
+        unchecked,
     };
     if let Some(edit) = edit {
         change.ensure_writable(force)?;

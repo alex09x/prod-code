@@ -362,6 +362,7 @@ pub(crate) fn reorder_or_remove_parameters<'a>(
             asyncness: None,
             not_async: Vec::new(),
             fallback: None,
+            unchecked: None,
         })
     })
 }

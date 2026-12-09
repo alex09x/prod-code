@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **A Rust `code_change_signature` Preview Answers Within a Budget Instead of Timing Out**: adding a parameter to a function with many parameters and several callers ran for 150 s and returned nothing, because two steps had no time limit. The structural call-site rewrite now has a 30 s budget; when it is late or fails, the calls are rewritten from the analyzer's references and the result says so. The type check of the whole overlay (declaration plus every caller) has a 45 s budget; when it does not finish, a preview returns the planned declaration and call-site edits marked `NOT TYPE-CHECKED`, as a normal result. `apply: true` and `verify: compile` refuse to write such a change and say that validation did not finish, unless `force` is set. Both budgets can be changed with `PROD_CODE_SIGNATURE_STRUCTURAL_BUDGET_MS` and `PROD_CODE_SIGNATURE_VALIDATION_BUDGET_MS` (milliseconds).
+
 ## v0.3.73 — 2026-12-06
 
 ### Fixed

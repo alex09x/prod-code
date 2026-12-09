@@ -248,5 +248,6 @@ pub async fn change_with(
         asyncness: modifiers.asyncness.map(|a| (!a, a)),
         not_async: Vec::new(),
         fallback: None,
+        unchecked: None,
     })
 }

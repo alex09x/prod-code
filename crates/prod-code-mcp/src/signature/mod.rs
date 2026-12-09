@@ -23,6 +23,7 @@ pub mod render;
 pub mod rewrite;
 mod token_proof;
 pub mod types;
+pub mod unchecked;
 pub mod util;
 
 #[cfg(test)]

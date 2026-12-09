@@ -42,6 +42,7 @@ impl SignatureChange {
                 listed.join("\n  ")
             );
         }
+        self.ensure_checked(force)?;
         anyhow::ensure!(
             self.not_async.is_empty() || force,
             "{} call(s) would `.await` from a function that is not `async`; nothing was \
@@ -49,6 +50,19 @@ impl SignatureChange {
             self.not_async.len(),
             self.not_async.join("\n  ")
         );
+        Ok(())
+    }
+
+    /// Refuses to write a change whose type check did not finish, unless `force`, which already
+    /// writes a change the check found errors in. The compile gate stops here too.
+    pub fn ensure_checked(&self, force: bool) -> Result<()> {
+        if let Some(why) = &self.unchecked {
+            anyhow::ensure!(
+                force,
+                "validation did not finish: {why}; nothing was written. Preview the change \
+                 instead, or pass `force: true` to write it without the type check"
+            );
+        }
         Ok(())
     }
 
@@ -133,7 +147,12 @@ impl SignatureChange {
                 out.push_str(&format!("  {r}\n"));
             }
         }
-        if self.diagnostics.is_empty() {
+        if let Some(why) = &self.unchecked {
+            out.push_str(&format!(
+                "\nNOT TYPE-CHECKED: {why}. These edits are the planned ones; they were not \
+                 checked against the compiler's view of the workspace.\n"
+            ));
+        } else if self.diagnostics.is_empty() {
             out.push_str("\nthe proposal passes validation: 0 errors\n");
         } else {
             out.push_str("\nthe proposal fails validation:\n");

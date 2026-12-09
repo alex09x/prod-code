@@ -103,6 +103,11 @@ pub(crate) async fn handle_change_signature(
     if apply {
         change.ensure_writable(force)?;
     }
+    // The compile gate writes on the compiler's word, so a change whose own check did not finish
+    // is refused here as an `apply` is.
+    if verify {
+        change.ensure_checked(force)?;
+    }
     let gate = if verify {
         let files = change.rewritten.clone();
         let mut gate = compile_gate(
