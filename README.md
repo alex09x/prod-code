@@ -10,9 +10,10 @@
 
 <p align="center">
   <b>The analyzer, the builds and the tests run on a LAN node. The laptop edits.</b><br>
-  Your checkout is mirrored to a gateway that keeps a warm analyzer for it (rust-analyzer in
-  process; gopls, clangd, TypeScript, pyright, sourcekit-lsp as children) and runs commands
-  there. Agents reach it as MCP tools, editors as a drop-in language server.
+  Your checkout is mirrored to a gateway that keeps a warm analyzer for it and runs commands
+  there. Rust is served by Rust Intelligence (ridx) by default, with in-process rust-analyzer as
+  the alternative; gopls, clangd, TypeScript, pyright and sourcekit-lsp run as child servers.
+  Agents reach it as MCP tools, editors as a drop-in language server.
 </p>
 
 <p align="center">
@@ -99,7 +100,7 @@ flowchart TD
 
         subgraph GatewayInternals["Gateway Architecture (per node)"]
             Router["Placement & Gossip Router"] --> Workspaces["Per-Worktree Mirrors\n(<repo>--wt-<hash>)"]
-            Workspaces --> PrimarySalsa["Primary Salsa DB\n(rust-analyzer in-proc; child LSPs)"]
+            Workspaces --> PrimarySalsa["Primary Salsa DB\n(Rust Intelligence (ridx); child LSPs)"]
             Workspaces --> ShadowValidation["Validation Engines\n(private or shared by engine)"]
     Workspaces --> RemoteExec["Remote Builds, Lints & Tests\n(mitts, go, pytest, swift, etc.)"]
             GatewayInternals --> Telemetry["Prometheus Scrape (:9401)\n& Pushgateway (:9091)"]
@@ -226,10 +227,11 @@ prod-code-server --config /etc/prod-code/gateway.toml
 
 ## In an editor
 
-`prod-code lsp` is an editor's language server. The language's own server (rust-analyzer,
-gopls, clangd, basedpyright, the TypeScript server, sourcekit-lsp) runs on the node, started
-for the editor's session in the node's copy of the checkout, and the bridge carries the
-protocol both ways:
+`prod-code lsp` is an editor's language server. The language's own server runs on the node:
+Rust Intelligence (ridx) for Rust, and gopls, clangd, basedpyright, the TypeScript server and
+sourcekit-lsp for the others. It starts for
+the editor's session in the node's copy of the checkout, and the bridge carries the protocol
+both ways:
 
 - The editor's settings, rust-analyzer's check on save and the server's protocol extensions
   work as they do with a local server.
@@ -514,7 +516,7 @@ $ prod-code cluster
 
 | | Rust | Go | C/C++ | TypeScript/JavaScript | Python | Swift |
 |---|---|---|---|---|---|---|
-| engine | rust-analyzer in-process | gopls | clangd | TypeScript 7 native LSP | basedpyright | sourcekit-lsp (macOS node) |
+| engine | Rust Intelligence (ridx) | gopls | clangd | TypeScript 7 native LSP | basedpyright | sourcekit-lsp (macOS node) |
 | hover / def / refs / symbols / callers / callees / impls | yes | yes | yes | yes | yes | yes |
 | rename | yes (+ module files) | yes | yes | yes | yes | yes |
 | server code actions | yes | server-dependent | server-dependent | server-dependent | server-dependent | server-dependent |
@@ -839,26 +841,25 @@ hosted CI).
 
 ## Citation
 
-If you use `prod-code` in academic work or research, please cite the archived release (v0.3.49):
+If you use `prod-code` in academic work or research, please cite the archived release v0.3.73:
 
 ```bibtex
-@software{panasenko_2026_23905176,
+@software{panasenko_2026_25025279,
   author       = {Panasenko, Alexander},
-  title        = {prod-code — Remote Code Intelligence for Fleets of
-                   Coding Agents
-                  },
-  month        = nov,
+  title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
+  month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {0.3.49},
-  doi          = {10.5281/zenodo.23905176},
-  url          = {https://doi.org/10.5281/zenodo.23905176},
+  version      = {0.3.73},
+  doi          = {10.5281/zenodo.25025279},
+  url          = {https://doi.org/10.5281/zenodo.25025279},
 }
 ```
 
-See [CITATION.cff](CITATION.cff) for complete citation metadata.
-The [historical v0.3.18 archive](https://doi.org/10.5281/zenodo.23028285) remains unchanged;
-the [concept DOI](https://doi.org/10.5281/zenodo.23028284) represents all archived versions.
+See [CITATION.cff](CITATION.cff) for complete citation metadata. The
+[concept DOI](https://doi.org/10.5281/zenodo.23028284) represents all archived versions.
+Earlier archives stay citable as historical versions: [v0.3.18](https://doi.org/10.5281/zenodo.23028285)
+and [v0.3.49](https://doi.org/10.5281/zenodo.23905176).
 
 ## License
 

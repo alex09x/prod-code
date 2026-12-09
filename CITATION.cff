@@ -8,9 +8,9 @@ authors:
     email: alex@prod.codes
 repository-code: "https://github.com/alex09x/prod-code"
 url: "https://prod.codes"
-version: 0.3.49
-date-released: "2026-11-02"
-doi: 10.5281/zenodo.23905176
+version: 0.3.73
+date-released: "2026-12-06"
+doi: 10.5281/zenodo.25025279
 license:
   - MIT
   - Apache-2.0
@@ -24,6 +24,9 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.23905176
     description: "The version DOI for archived release v0.3.49."
+  - type: doi
+    value: 10.5281/zenodo.25025279
+    description: "The version DOI for archived release v0.3.73."
 preferred-citation:
   type: software
   title: "prod-code — Remote Code Intelligence for Fleets of Coding Agents"
@@ -32,10 +35,10 @@ preferred-citation:
       given-names: Alexander
       orcid: "https://orcid.org/0009-0003-3569-6490"
       email: alex@prod.codes
-  version: 0.3.49
-  date-released: "2026-11-02"
-  doi: 10.5281/zenodo.23905176
-  url: "https://doi.org/10.5281/zenodo.23905176"
+  version: 0.3.73
+  date-released: "2026-12-06"
+  doi: 10.5281/zenodo.25025279
+  url: "https://doi.org/10.5281/zenodo.25025279"
   publisher:
     name: Zenodo
   license:
