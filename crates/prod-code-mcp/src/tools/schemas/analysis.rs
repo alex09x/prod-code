@@ -42,24 +42,24 @@ pub fn analysis_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_diagnostics".to_string(),
-            description: "Analyzer diagnostics for one file, computed in memory without a build: syntax errors, unresolved names, type mismatches, unused items. Milliseconds, not a cargo/tsc run."
+            description: "Analyzer diagnostics for one file, computed in memory without a build: syntax errors, unresolved names, type mismatches, unused items. Milliseconds, not a cargo/tsc run. Reads the configured checkout, or the sibling Git worktree named by `workspace`; an absolute `path` inside a sibling worktree selects that worktree when `workspace` is not given."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "File path (relative to workspace or absolute)" }
+                    "path": { "type": "string", "description": "File path (relative to the selected workspace, or absolute; an absolute path inside a sibling worktree selects that worktree)" }
                 },
                 "required": ["path"]
             }),
         },
         McpTool {
             name: "code_validate_edit".to_string(),
-            description: "Check a proposed new content for a file BEFORE writing it: the analyzer sees the proposed text as the document and reports errors and warnings. Nothing is written anywhere. Use it to catch hallucinated APIs, type errors and unresolved imports before touching the checkout. `stream_chunks` enables on-the-fly incremental validation during agent code generation, intercepting hallucinations before turn conclusion (Roadmap 7.7). For Rust the analyzer runs no borrow checker; `compile: true` or `borrow_check: true` has the compiler and borrow checker judge the text too."
+            description: "Check a proposed new content for a file BEFORE writing it: the analyzer sees the proposed text as the document and reports errors and warnings. Nothing is written anywhere. Use it to catch hallucinated APIs, type errors and unresolved imports before touching the checkout. `stream_chunks` enables on-the-fly incremental validation during agent code generation, intercepting hallucinations before turn conclusion (Roadmap 7.7). For Rust the analyzer runs no borrow checker; `compile: true` or `borrow_check: true` has the compiler and borrow checker judge the text too. Validates against the configured checkout, or the sibling Git worktree named by `workspace`; an absolute `path` to an existing file inside a sibling worktree selects that worktree when `workspace` is not given."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "File path (relative to workspace or absolute); may be a new file" },
+                    "path": { "type": "string", "description": "File path (relative to the selected workspace, or absolute; may be a new file in the selected workspace)" },
                     "new_text": { "type": "string", "description": "The complete proposed content of the file" },
                     "chunk": {
                         "type": "string",

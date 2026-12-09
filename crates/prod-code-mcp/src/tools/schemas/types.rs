@@ -71,6 +71,10 @@ pub const WORKSPACE_SELECTABLE: &[&str] = &[
     "code_supertypes",
     "code_type_at",
     "code_assists",
+    // Diagnostics and validation read one checkout's file, so the caller must be able to say
+    // which; an absolute path inside a sibling worktree selects it too.
+    "code_diagnostics",
+    "code_validate_edit",
     // The report is of one checkout's diff, so the caller must be able to say which (#1939).
     "code_impact",
 ];

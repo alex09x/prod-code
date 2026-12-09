@@ -171,7 +171,7 @@ fn explicit_workspace_root(configured: &Path, raw: &str) -> Result<PathBuf> {
 
 fn implicit_workspace_hint(tool_name: &str, args: &serde_json::Value) -> Option<(String, String)> {
     let keys: &[&str] = match tool_name {
-        "code_test" => PATH_HINT_KEYS,
+        "code_test" | "code_diagnostics" | "code_validate_edit" => PATH_HINT_KEYS,
         "code_exec" => &["cwd"],
         _ => return None,
     };

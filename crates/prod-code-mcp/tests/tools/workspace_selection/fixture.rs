@@ -211,7 +211,11 @@ async fn serve_dual_worktree(
                     .unwrap_or(serde_json::Value::Null);
                 let is_sibling = active_root == sibling;
                 let root = if is_sibling { &sibling } else { &primary };
-                let result = lsp_answer_for_worktree(root, is_sibling, method, &params);
+                let result = if method == "textDocument/diagnostic" {
+                    super::diagnostics::diagnostics_from_file_content(&params)
+                } else {
+                    lsp_answer_for_worktree(root, is_sibling, method, &params)
+                };
                 let reply = serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result });
                 framed
                     .send(WireMessage::LspPayload(reply.to_string()))
