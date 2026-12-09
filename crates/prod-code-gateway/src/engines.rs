@@ -91,8 +91,23 @@ fn the_rust_label_names_the_configured_server_and_keeps_the_engine_word() {
 }
 
 pub(crate) fn available_engines() -> Vec<String> {
-    let rust = rust_engine_label(prod_code_engine_generic::RustServer::configured());
-    let mut engines = vec![rust.to_string()];
+    available_engines_for(
+        prod_code_engine_generic::RustServer::configured(),
+        prod_code_engine_generic::ridx_binary().as_deref(),
+    )
+}
+
+/// [`available_engines`] for a configured Rust `server` and the `ridx` this node resolves
+/// (`None`: nowhere). A node that cannot start its Rust server leaves Rust out, so peers
+/// place it elsewhere.
+fn available_engines_for(
+    server: prod_code_engine_generic::RustServer,
+    ridx: Option<&std::path::Path>,
+) -> Vec<String> {
+    let mut engines = Vec::new();
+    if server.launchable_with(ridx) {
+        engines.push(rust_engine_label(server).to_string());
+    }
     // gopls is useless without the go tool it drives ("no views" for every file).
     if prod_code_engine_generic::which_bin("gopls").is_ok()
         && prod_code_engine_generic::which_bin("go").is_ok()
@@ -154,6 +169,45 @@ pub(crate) fn available_engines() -> Vec<String> {
     }
     engines.push("generic-lsp".to_string());
     engines
+}
+
+#[cfg(test)]
+#[test]
+fn a_node_without_a_launchable_ridx_does_not_list_rust() {
+    use prod_code_engine_generic::RustServer;
+    let rust = |engines: &[String]| engines.iter().any(|e| e.split(' ').next() == Some("rust"));
+    let found = std::path::Path::new("/x/ridx");
+    assert!(!rust(&available_engines_for(RustServer::Ridx, None)));
+    assert!(
+        available_engines_for(RustServer::Ridx, Some(found)).contains(&"rust (ridx)".to_string())
+    );
+    assert!(
+        available_engines_for(RustServer::RustAnalyzer, None)
+            .contains(&"rust (ra_ap_ide)".to_string())
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn a_status_without_rust_is_not_chosen_for_rust_while_another_node_lists_it() {
+    use crate::gossip::cluster_supports_engine;
+    use prod_code_engine_generic::RustServer;
+    let status = |engines: Vec<String>| prod_code_protocol::StatusResponse {
+        detected_engines: engines,
+        ..Default::default()
+    };
+    let broken = status(available_engines_for(RustServer::Ridx, None));
+    let healthy = status(available_engines_for(
+        RustServer::Ridx,
+        Some(std::path::Path::new("/x/ridx")),
+    ));
+    let nodes = [("broken", &broken), ("healthy", &healthy)];
+    let chosen: Vec<_> = nodes
+        .iter()
+        .filter(|(_, s)| cluster_supports_engine(s, "rust"))
+        .map(|(n, _)| *n)
+        .collect();
+    assert_eq!(chosen, ["healthy"]);
 }
 
 pub fn prefer_rustup_toolchain() {

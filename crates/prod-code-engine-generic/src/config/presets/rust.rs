@@ -67,6 +67,19 @@ pub fn ridx_binary() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+impl RustServer {
+    /// Whether this server can be started given where `ridx` was found (`None`: nowhere). The
+    /// in-process rust-analyzer needs no binary.
+    pub fn launchable_with(self, ridx: Option<&Path>) -> bool {
+        self == Self::RustAnalyzer || ridx.is_some()
+    }
+
+    /// [`Self::launchable_with`] for the `ridx` this node resolves (see [`ridx_binary`]).
+    pub fn launchable(self) -> bool {
+        self.launchable_with(ridx_binary().as_deref())
+    }
+}
+
 impl GenericLspConfig {
     /// `ridx lsp`. Readiness is its `ridx-index-*` work-done progress: `end` is sent once the
     /// new index is loaded (Rust Intelligence docs/integration.md §2). `ridx-driver` is found
