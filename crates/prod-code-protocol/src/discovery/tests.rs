@@ -21,7 +21,7 @@ use std::net::IpAddr;
 fn format_and_parse_round_trips() {
     let ws = vec![
         ("prod-code".into(), "rust".into(), 2),
-        ("CodeHaus".into(), "go".into(), 1),
+        ("example-workspace".into(), "go".into(), 1),
     ];
     let line = format_node_line(
         "192.0.2.168:9400",
@@ -48,7 +48,7 @@ fn format_and_parse_round_trips() {
     assert_eq!(node.workspaces[0].name, "prod-code");
     assert_eq!(node.workspaces[0].engine, "rust");
     assert_eq!(node.workspaces[0].sessions, 2);
-    assert_eq!(node.workspaces[1].name, "CodeHaus");
+    assert_eq!(node.workspaces[1].name, "example-workspace");
 }
 
 #[test]
