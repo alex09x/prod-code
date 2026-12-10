@@ -229,20 +229,20 @@ mod workspace_confinement_regressions {
     fn code_source_may_read_a_path_outside_the_selected_workspace() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
-        let registry = "/home/someone/.cargo/registry/src/index.crates.io-1/tokio-1/src/lib.rs";
+        let registry = "/opt/example/.cargo/registry/src/index.crates.io-1/tokio-1/src/lib.rs";
         let args = serde_json::json!({ "path": registry });
         validate_workspace_paths(&root, "code_source", &args, true)
             .expect("an external dependency path is not refused by the selected workspace");
         // Nor is a search of a dependency's directory, which the node confines itself (#2021).
         let directory = serde_json::json!({
-            "path": "/home/someone/.cargo/registry/src/index.crates.io-1/tokio-1/src",
+            "path": "/opt/example/.cargo/registry/src/index.crates.io-1/tokio-1/src",
             "pattern": "spawn"
         });
         validate_workspace_paths(&root, "code_grep", &directory, true)
             .expect("a search of an external dependency directory reaches the node's own check");
         // A directory that is no dependency's, such as another checkout, is not searched.
         let elsewhere =
-            serde_json::json!({ "path": "/home/someone/second-checkout/src", "pattern": "spawn" });
+            serde_json::json!({ "path": "/opt/example/second-checkout/src", "pattern": "spawn" });
         let err = validate_workspace_paths(&root, "code_grep", &elsewhere, true).unwrap_err();
         assert!(
             format!("{err:#}").contains("outside the selected workspace"),
@@ -259,7 +259,7 @@ mod workspace_confinement_regressions {
             );
         }
 
-        let escaping = serde_json::json!({ "path": "/home/someone/../../etc/passwd" });
+        let escaping = serde_json::json!({ "path": "/opt/example/../../etc/passwd" });
         for tool in ["code_source", "code_grep"] {
             let err = validate_workspace_paths(&root, tool, &escaping, true).unwrap_err();
             assert!(format!("{err:#}").contains(".."), "{tool}: {err:#}");

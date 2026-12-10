@@ -152,7 +152,7 @@ fn only_an_absolute_path_outside_the_workspace_is_looked_for_on_the_node() {
     let root = Path::new("/work/checkout");
     assert!(names_node_path(
         root,
-        Path::new("/home/build/.cargo/registry/src/index/demo-1.0.0/src")
+        Path::new("/opt/example/.cargo/registry/src/index/demo-1.0.0/src")
     ));
     // A missing path inside the workspace is a mistyped one, answered locally.
     assert!(!names_node_path(root, Path::new("/work/checkout/src/gone")));
