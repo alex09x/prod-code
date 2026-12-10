@@ -111,7 +111,7 @@ fn test_engine_detection() {
 #[tokio::test]
 async fn test_apply_sync_create_and_delete() {
     let storage_temp = tempfile::tempdir().unwrap();
-    let client_root = "/Users/testuser/Projects/my-app";
+    let client_root = "/data/testuser/Projects/my-app";
 
     let req = SyncRequest {
         client_workspace_root: client_root.to_string(),

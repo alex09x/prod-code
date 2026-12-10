@@ -121,7 +121,7 @@ fn test_swift_module_cache_env_and_path() {
 
 #[test]
 fn test_relocate_swiftpm_workspace_state_component_boundaries() {
-    let from_root = "/Users/developer/prod-code";
+    let from_root = "/opt/developer/prod-code";
     let to_root = "/tmp/ram-disk/prod-code-worktree-1";
 
     let sample_json = r#"{
@@ -132,12 +132,12 @@ fn test_relocate_swiftpm_workspace_state_component_boundaries() {
         "packageRef": {
           "identity": "myswiftpkg",
           "kind": "localSourceControl",
-          "location": "/Users/developer/prod-code/packages/myswiftpkg",
+          "location": "/opt/developer/prod-code/packages/myswiftpkg",
           "name": "MySwiftPkg"
         },
         "state": {
           "name": "localSourceControl",
-          "path": "/Users/developer/prod-code/.build/checkouts/myswiftpkg"
+          "path": "/opt/developer/prod-code/.build/checkouts/myswiftpkg"
         },
         "subpath": "myswiftpkg"
       },
@@ -145,12 +145,12 @@ fn test_relocate_swiftpm_workspace_state_component_boundaries() {
         "packageRef": {
           "identity": "external-dep",
           "kind": "localSourceControl",
-          "location": "/Users/developer/prod-code-external-deps/external-dep",
+          "location": "/opt/developer/prod-code-external-deps/external-dep",
           "name": "ExternalDep"
         },
         "state": {
           "name": "localSourceControl",
-          "path": "/Users/developer/prod-code-sibling/external-dep"
+          "path": "/opt/developer/prod-code-sibling/external-dep"
         },
         "subpath": "external-dep"
       }
@@ -166,8 +166,8 @@ fn test_relocate_swiftpm_workspace_state_component_boundaries() {
     assert!(relocated.contains("/tmp/ram-disk/prod-code-worktree-1/.build/checkouts/myswiftpkg"));
 
     // Sibling paths starting with prefix substrings MUST NOT be changed
-    assert!(relocated.contains("/Users/developer/prod-code-external-deps/external-dep"));
-    assert!(relocated.contains("/Users/developer/prod-code-sibling/external-dep"));
+    assert!(relocated.contains("/opt/developer/prod-code-external-deps/external-dep"));
+    assert!(relocated.contains("/opt/developer/prod-code-sibling/external-dep"));
     assert!(!relocated.contains("/tmp/ram-disk/prod-code-worktree-1-external-deps"));
     assert!(!relocated.contains("/tmp/ram-disk/prod-code-worktree-1-sibling"));
 }

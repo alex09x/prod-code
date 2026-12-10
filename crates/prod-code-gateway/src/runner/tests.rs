@@ -22,10 +22,10 @@ fn test_external_volume_path_detection() {
     assert!(is_external_volume_path(Path::new("/volumes/external/repo")));
     assert!(is_external_volume_path(Path::new("volumes/external/repo")));
 
-    assert!(!is_external_volume_path(Path::new("/Users/alex/storage")));
+    assert!(!is_external_volume_path(Path::new("/srv/data/storage")));
     assert!(!is_external_volume_path(Path::new("/tmp/test")));
     assert!(!is_external_volume_path(Path::new("/var/folders/xyz")));
-    assert!(!is_external_volume_path(Path::new("/home/user/Volumes")));
+    assert!(!is_external_volume_path(Path::new("/srv/data/Volumes")));
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn test_format_volume_access_error_alias() {
 
 #[test]
 fn test_diagnostic_not_formatted_for_internal_volume() {
-    let path = Path::new("/Users/alex/projects/my-repo");
+    let path = Path::new("/srv/data/projects/my-repo");
     let err = std::io::Error::from_raw_os_error(1);
 
     assert_eq!(format_volume_access_diagnostic(path, &err), None);
@@ -116,7 +116,7 @@ fn test_format_spawn_error_on_external_volume() {
 
 #[test]
 fn test_format_spawn_error_on_internal_volume() {
-    let run_dir = Path::new("/Users/alex/workspace");
+    let run_dir = Path::new("/srv/data/workspace");
     let err = std::io::Error::from_raw_os_error(1);
 
     let msg = format_spawn_error(run_dir, "cargo", &err);

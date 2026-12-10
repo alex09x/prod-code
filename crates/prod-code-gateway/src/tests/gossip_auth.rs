@@ -90,7 +90,7 @@ async fn incompatible_protocol_offers_are_refused_before_session_or_workspace_si
         let storage = tempfile::tempdir().unwrap();
         let storage_root = storage.path().join("workspaces");
         let state = Arc::new(ServerState::new(storage_root.clone()));
-        let client_root = format!("/home/dev/{name}");
+        let client_root = format!("/work/dev/{name}");
         let server_root = workspace::server_workspace_path(&storage_root, &client_root, None);
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

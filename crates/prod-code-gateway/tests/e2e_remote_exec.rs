@@ -379,7 +379,7 @@ async fn test_polyglot_remote_exec_rust_check_flow() {
     let mut framed = Framed::new(stream, ProdCodeCodec::new());
 
     let req = RemoteExecRequest {
-        client_workspace_root: "/Users/test/my-test-workspace".into(),
+        client_workspace_root: "/proj/test/my-test-workspace".into(),
         base_workspace_name: Some("my-test-workspace".into()),
         language: RemoteExecLanguage::Rust,
         command: RemoteExecCommand::Check,
@@ -438,7 +438,7 @@ async fn test_polyglot_remote_exec_go_test_flow() {
     let mut framed = Framed::new(stream, ProdCodeCodec::new());
 
     let req = RemoteExecRequest {
-        client_workspace_root: "/Users/test/my-test-workspace".into(),
+        client_workspace_root: "/proj/test/my-test-workspace".into(),
         base_workspace_name: Some("my-test-workspace".into()),
         language: RemoteExecLanguage::Go,
         command: RemoteExecCommand::Test,
@@ -494,7 +494,7 @@ async fn test_polyglot_remote_exec_unsynced_workspace_error() {
     let mut framed = Framed::new(stream, ProdCodeCodec::new());
 
     let req = RemoteExecRequest {
-        client_workspace_root: "/Users/test/nonexistent-workspace".into(),
+        client_workspace_root: "/proj/test/nonexistent-workspace".into(),
         base_workspace_name: Some("nonexistent-workspace".into()),
         language: RemoteExecLanguage::Rust,
         command: RemoteExecCommand::Check,
@@ -531,7 +531,7 @@ async fn test_polyglot_remote_exec_rust_test_flow() {
     let mut framed = Framed::new(stream, ProdCodeCodec::new());
 
     let req = RemoteExecRequest {
-        client_workspace_root: "/Users/test/my-test-workspace".into(),
+        client_workspace_root: "/proj/test/my-test-workspace".into(),
         base_workspace_name: Some("my-test-workspace".into()),
         language: RemoteExecLanguage::Rust,
         command: RemoteExecCommand::Test,
@@ -605,7 +605,7 @@ async fn test_polyglot_remote_exec_timeout_overflow_rejected() {
     let mut framed = Framed::new(stream, ProdCodeCodec::new());
 
     let req = RemoteExecRequest {
-        client_workspace_root: "/Users/test/my-test-workspace".into(),
+        client_workspace_root: "/proj/test/my-test-workspace".into(),
         base_workspace_name: Some("my-test-workspace".into()),
         language: RemoteExecLanguage::Rust,
         command: RemoteExecCommand::Check,
@@ -645,7 +645,7 @@ async fn test_polyglot_remote_exec_go_raw_test_flow() {
     let mut framed = Framed::new(stream, ProdCodeCodec::new());
 
     let req = RemoteExecRequest {
-        client_workspace_root: "/Users/test/my-test-workspace".into(),
+        client_workspace_root: "/proj/test/my-test-workspace".into(),
         base_workspace_name: Some("my-test-workspace".into()),
         language: RemoteExecLanguage::Go,
         command: RemoteExecCommand::Test,
