@@ -253,6 +253,7 @@ async fn serve_mock(socket: TcpStream, script: Script) -> anyhow::Result<()> {
                         host: Default::default(),
                         version: None,
                         git_commit: None,
+                        workspace_indexes: Vec::new(),
                     }))
                     .await?;
             }

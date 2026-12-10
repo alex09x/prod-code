@@ -17,6 +17,8 @@ pub(crate) mod rename_helper;
 #[cfg(test)]
 mod ridx_idle_tests;
 #[cfg(test)]
+mod ridx_index_state_tests;
+#[cfg(test)]
 pub(crate) mod test_support;
 
 pub(crate) use actions::*;

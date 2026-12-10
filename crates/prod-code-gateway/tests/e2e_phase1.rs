@@ -85,6 +85,7 @@ async fn handle_test_client(
                     host: Default::default(),
                     version: None,
                     git_commit: None,
+                    workspace_indexes: Vec::new(),
                 };
                 framed.send(WireMessage::StatusResponse(status)).await?;
             }

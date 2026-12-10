@@ -110,6 +110,7 @@ impl Fixture {
             redirects: false,
             edits: Arc::default(),
             cancels: Arc::default(),
+            workspace_manager: None,
         });
         let (tx, rx) = rapidfire::mpsc::bounded(32);
         Session {

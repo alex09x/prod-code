@@ -41,6 +41,7 @@ async fn gateway(exit: i32) -> (SocketAddr, tokio::task::JoinHandle<ExecRequest>
                             host: HostResources::default(),
                             version: None,
                             git_commit: None,
+                            workspace_indexes: Vec::new(),
                         }))
                         .await
                         .unwrap();

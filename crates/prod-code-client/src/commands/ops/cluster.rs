@@ -100,6 +100,9 @@ pub async fn run_status_probe(
                     println!("  • {line}");
                 }
                 println!("Loaded Workspaces: {}", resp.loaded_workspaces);
+                for line in resp.index_lines() {
+                    println!("  • {line}");
+                }
                 println!(
                     "Queries Handled:   {} (in-flight: {})",
                     resp.total_queries, resp.active_queries

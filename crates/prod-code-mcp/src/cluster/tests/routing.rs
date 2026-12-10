@@ -203,6 +203,7 @@ fn engine_support_matches_labelled_entries() {
         host: Default::default(),
         version: None,
         git_commit: None,
+        workspace_indexes: Vec::new(),
     };
     assert!(supports_engine(&status, "rust"));
     assert!(supports_engine(&status, "swift"));

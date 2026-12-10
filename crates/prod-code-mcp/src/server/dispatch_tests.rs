@@ -46,6 +46,7 @@ fn status() -> StatusResponse {
         host: Default::default(),
         version: None,
         git_commit: None,
+        workspace_indexes: Vec::new(),
     }
 }
 

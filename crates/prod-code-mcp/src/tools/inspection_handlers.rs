@@ -259,7 +259,7 @@ pub(crate) async fn handle_status(remote: SocketAddr) -> Result<McpToolCallResul
                              • Memory RSS: {mem:.2} MB{host}\n\
                              • Active Sessions: {}\n\
                              • Running Commands: {}{}\n\
-                             • Loaded Workspaces: {}\n\
+                             • Loaded Workspaces: {}{}\n\
                              • Queries Handled: {} (in-flight: {})\n\
                              • Engines: {}\n\
                              • Status: {health}",
@@ -271,6 +271,10 @@ pub(crate) async fn handle_status(remote: SocketAddr) -> Result<McpToolCallResul
                         .map(|line| format!("\n    - {line}"))
                         .collect::<String>(),
                     resp.loaded_workspaces,
+                    resp.index_lines()
+                        .iter()
+                        .map(|line| format!("\n    - {line}"))
+                        .collect::<String>(),
                     resp.total_queries,
                     resp.active_queries,
                     resp.detected_engines.join(", ")

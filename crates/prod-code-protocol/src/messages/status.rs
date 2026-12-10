@@ -140,6 +140,10 @@ pub struct StatusResponse {
     /// The gateway's git commit hash, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_commit: Option<String>,
+    /// The semantic index state of each loaded workspace. Absent from older gateways, and
+    /// empty when none is loaded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspace_indexes: Vec<super::index_state::WorkspaceIndex>,
 }
 
 impl StatusResponse {
@@ -162,6 +166,14 @@ impl StatusResponse {
                     c.running_seconds % 60
                 )
             })
+            .collect()
+    }
+
+    /// One line per loaded workspace with its index state (`shop: built`), by directory name.
+    pub fn index_lines(&self) -> Vec<String> {
+        self.workspace_indexes
+            .iter()
+            .map(super::index_state::WorkspaceIndex::describe)
             .collect()
     }
 

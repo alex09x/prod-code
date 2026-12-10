@@ -30,6 +30,7 @@ pub(crate) fn peer(addr: &str, platform: &str, engines: &[&str], load_per_cpu: f
             host: Default::default(),
             version: None,
             git_commit: None,
+            workspace_indexes: Vec::new(),
         },
         workspaces: Vec::new(),
         last_seen_secs: 0,

@@ -63,6 +63,7 @@ pub(crate) async fn node_with(
                             host: host.clone(),
                             version: None,
                             git_commit: None,
+                            workspace_indexes: Vec::new(),
                         };
                         let _ = framed.send(WireMessage::StatusResponse(status)).await;
                     } else {
@@ -108,6 +109,7 @@ pub(crate) async fn seed_node_with_peers(peers: Vec<SocketAddr>) -> SocketAddr {
                                             host: HostResources::default(),
                                             version: None,
                                             git_commit: None,
+                                            workspace_indexes: Vec::new(),
                                         },
                                         last_seen_secs: 0,
                                         workspaces: vec![],
@@ -134,6 +136,7 @@ pub(crate) async fn seed_node_with_peers(peers: Vec<SocketAddr>) -> SocketAddr {
                                 host: HostResources::default(),
                                 version: None,
                                 git_commit: None,
+                                workspace_indexes: Vec::new(),
                             };
                             let _ = framed.send(WireMessage::StatusResponse(status)).await;
                         }

@@ -381,6 +381,7 @@ async fn serve(socket: TcpStream, answer: Answer, calls: Arc<AtomicUsize>) -> an
                             host: prod_code_protocol::HostResources::default(),
                             version: None,
                             git_commit: None,
+                            workspace_indexes: Vec::new(),
                         },
                     ))
                     .await?;

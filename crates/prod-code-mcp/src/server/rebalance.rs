@@ -213,6 +213,7 @@ mod tests {
                             host: HostResources::default(),
                             version: Some("0.3.30".to_string()),
                             git_commit: None,
+                            workspace_indexes: Vec::new(),
                         }))
                         .await;
                 }

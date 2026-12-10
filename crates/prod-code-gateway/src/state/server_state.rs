@@ -240,6 +240,7 @@ impl ServerState {
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
             git_commit: Some(prod_code_protocol::git_commit().to_string())
                 .filter(|c| c != "unknown"),
+            workspace_indexes: self.workspace_manager.index_states().await,
         }
     }
 

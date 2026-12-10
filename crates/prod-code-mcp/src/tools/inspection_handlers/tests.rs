@@ -217,6 +217,34 @@ async fn status_describes_reported_pressure_and_running_commands() {
     );
 }
 
+/// Each loaded workspace is listed with its index state, a worktree whose root has no build
+/// running as idle, and no path beyond the directory name appears.
+#[tokio::test]
+async fn status_lists_each_loaded_workspace_with_its_index_state() {
+    use prod_code_protocol::{IndexPhase, WorkspaceIndex};
+    let result = text(
+        status_reply(Some(WireMessage::StatusResponse(
+            prod_code_protocol::StatusResponse {
+                loaded_workspaces: 3,
+                workspace_indexes: vec![
+                    WorkspaceIndex::new("shop", IndexPhase::Built),
+                    WorkspaceIndex::new("shop--wt-1a2b", IndexPhase::Idle),
+                    WorkspaceIndex::failed("shop--wt-9", "no build in /srv/ws/shop--wt-9/x.rs"),
+                ],
+                ..Default::default()
+            },
+        )))
+        .await,
+    );
+    assert!(
+        result.contains(
+            "• Loaded Workspaces: 3\n    - shop: built\n    - shop--wt-1a2b: idle, no build running\n    - shop--wt-9: failed: no build in x.rs\n• Queries Handled"
+        ),
+        "{result}"
+    );
+    assert!(!result.contains("/srv"), "{result}");
+}
+
 #[tokio::test]
 async fn local_inspection_handlers_forward_options_and_render_results() {
     let ws = Workspace::new(&[("sample.rs", "fn value() {\n    run();\n}\n")]);

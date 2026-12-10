@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::engine::GenericLspEngine;
 
+mod index_state;
 mod safe_delete;
 mod start;
 mod status;

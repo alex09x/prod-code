@@ -79,6 +79,23 @@ pub struct SharedWorkspace {
 pub(crate) type LoadingChanges = Arc<std::sync::Mutex<Option<std::collections::BTreeSet<PathBuf>>>>;
 
 impl SharedWorkspace {
+    /// The semantic index state of this workspace by directory name: `unknown` unless a ridx
+    /// engine runs it and answers within its short wait.
+    pub async fn index_state(&self) -> prod_code_protocol::WorkspaceIndex {
+        let name = self
+            .root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        match &self.generic_engine {
+            Some(engine) => engine.ridx_index_state(&name).await,
+            None => prod_code_protocol::WorkspaceIndex::new(
+                name,
+                prod_code_protocol::IndexPhase::Unknown,
+            ),
+        }
+    }
+
     pub fn new(
         root: PathBuf,
         engine: String,

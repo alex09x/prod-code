@@ -90,6 +90,7 @@ impl Node {
                                     host: Default::default(),
                                     version: None,
                                     git_commit: None,
+                                    workspace_indexes: Vec::new(),
                                 })
                             }
                             WireMessage::SyncProbeRequest(req) => {

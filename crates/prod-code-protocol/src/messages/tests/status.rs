@@ -45,6 +45,38 @@ fn a_status_lists_its_running_commands_longest_first() {
     assert_eq!(lines[1], "shop  0m 5s  cargo check");
 }
 
+/// A status from an older gateway has no index states and still decodes; one with them
+/// round-trips, and a failed one carries no path.
+#[test]
+fn a_status_without_index_states_decodes_and_one_with_them_round_trips() {
+    use super::super::index_state::{IndexPhase, WorkspaceIndex};
+    let old = r#"{"server_pid":1,"uptime_seconds":2,"active_sessions":0,"loaded_workspaces":0,"detected_engines":[]}"#;
+    let status: StatusResponse = serde_json::from_str(old).expect("an older gateway's status");
+    assert!(status.workspace_indexes.is_empty());
+    let text = serde_json::to_string(&status).unwrap();
+    assert!(!text.contains("workspace_indexes"), "{text}");
+
+    let status = StatusResponse {
+        workspace_indexes: vec![
+            WorkspaceIndex::new("shop", IndexPhase::Built),
+            WorkspaceIndex::new("shop--wt-1a2b", IndexPhase::Idle),
+            WorkspaceIndex::failed("shop--wt-9", "cannot run /home/me/shop/build.rs: exit 1"),
+        ],
+        ..status
+    };
+    let back: StatusResponse =
+        serde_json::from_str(&serde_json::to_string(&status).unwrap()).unwrap();
+    assert_eq!(back, status);
+    let lines: Vec<String> = back
+        .workspace_indexes
+        .iter()
+        .map(|w| w.describe())
+        .collect();
+    assert_eq!(lines[0], "shop: built");
+    assert_eq!(lines[1], "shop--wt-1a2b: idle, no build running");
+    assert_eq!(lines[2], "shop--wt-9: failed: cannot run build.rs: exit 1");
+}
+
 /// A host past 85% of its memory or under 10% of its disk is under pressure, and says which;
 /// one that reports neither, as an older gateway does, is not (#396).
 #[test]
@@ -122,6 +154,7 @@ fn congestion_score_reflects_load_memory_disk_and_density() {
         },
         version: None,
         git_commit: None,
+        workspace_indexes: Vec::new(),
     };
     assert!((idle.congestion_score() - 0.02).abs() < 1e-6);
 
@@ -190,4 +223,42 @@ fn congestion_score_reflects_load_memory_disk_and_density() {
     // 0.50 (load) + 0.40 (mem) + 0.40 (disk) = 1.30
     assert!((unmeasured.congestion_score() - 1.30).abs() < 1e-4);
     assert!(unmeasured.congestion_score() > idle.congestion_score());
+}
+
+/// A path with spaces in a failure text must not leak any of its directories.
+#[test]
+fn an_error_path_with_spaces_is_reduced_to_its_file_name() {
+    use super::super::index_state::short_error;
+    assert_eq!(
+        short_error("cannot read /home/alice/My Project/file.rs"),
+        "cannot read file.rs"
+    );
+    assert_eq!(
+        short_error("cannot read /home/alice/My Project/file.rs: exit 1"),
+        "cannot read file.rs: exit 1"
+    );
+    let none = short_error("no index under /home/alice/My Project");
+    assert!(!none.contains("alice") && !none.contains("home"), "{none}");
+    let many = short_error("cannot read /home/alice/My Private Project/file.rs");
+    assert_eq!(many, "cannot read file.rs");
+    let many = short_error("cannot read /home/alice/My Private Project/file.rs: exit 1");
+    assert_eq!(many, "cannot read file.rs: exit 1");
+    assert_eq!(
+        short_error("cannot run /home/me/shop/build.rs: exit 1"),
+        "cannot run build.rs: exit 1"
+    );
+}
+
+/// An unpunctuated path must not swallow the error text that follows it.
+#[test]
+fn an_unpunctuated_path_keeps_the_error_after_it() {
+    use super::super::index_state::short_error;
+    assert_eq!(
+        short_error("failed /tmp/index permission denied"),
+        "failed index permission denied"
+    );
+    assert_eq!(
+        short_error("cannot open /home/alice/shop/db: no such file"),
+        "cannot open db: no such file"
+    );
 }

@@ -258,6 +258,7 @@ pub async fn handle_handshake(
         redirects: req.capabilities.as_ref().is_some_and(|c| c.redirects),
         edits: Arc::default(),
         cancels: Arc::default(),
+        workspace_manager: Some(Arc::clone(&state.workspace_manager)),
     });
 
     let session_res =

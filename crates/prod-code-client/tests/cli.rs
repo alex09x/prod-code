@@ -230,6 +230,7 @@ async fn handle_client(
                                 host: Default::default(),
                                 version: None,
                                 git_commit: None,
+                                workspace_indexes: Vec::new(),
                             },
                             last_seen_secs: 0,
                             workspaces,
@@ -323,6 +324,7 @@ async fn handle_client(
                         },
                         version: None,
                         git_commit: None,
+                        workspace_indexes: Vec::new(),
                     }))
                     .await?;
             }

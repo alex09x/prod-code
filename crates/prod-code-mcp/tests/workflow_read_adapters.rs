@@ -97,6 +97,7 @@ fn make_status(pid: u32, engine: &str) -> StatusResponse {
         host: HostResources::default(),
         version: None,
         git_commit: None,
+        workspace_indexes: Vec::new(),
     }
 }
 

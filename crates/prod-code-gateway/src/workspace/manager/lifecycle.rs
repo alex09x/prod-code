@@ -272,6 +272,26 @@ impl WorkspaceManager {
             .collect()
     }
 
+    /// The semantic index state of each loaded workspace, by directory name. Every engine is
+    /// asked at once and none holds the answer back past its own short wait: a stuck or
+    /// non-ridx engine reads `unknown`.
+    pub async fn index_states(&self) -> Vec<prod_code_protocol::WorkspaceIndex> {
+        let loaded: Vec<Arc<SharedWorkspace>> = {
+            let guard = self.workspaces.read().await;
+            guard
+                .values()
+                .filter_map(|state| match state {
+                    LoadState::Ready(ws) => Some(Arc::clone(ws)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut states =
+            futures_util::future::join_all(loaded.iter().map(|ws| ws.index_state())).await;
+        states.sort_by(|a, b| a.workspace.cmp(&b.workspace));
+        states
+    }
+
     /// Number of currently loaded workspaces.
     pub async fn loaded_count(&self) -> usize {
         let guard = self.workspaces.read().await;

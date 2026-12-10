@@ -33,6 +33,9 @@ pub struct SessionMeta {
     pub edits: Arc<std::sync::Mutex<std::collections::HashMap<PathBuf, u64>>>,
     /// The editor requests still to be answered, for `$/cancelRequest`.
     pub cancels: Arc<RequestCancels>,
+    /// The gateway's workspaces, for the status a session answers; without it the status
+    /// covers the session's own workspace only.
+    pub workspace_manager: Option<Arc<crate::workspace::WorkspaceManager>>,
 }
 
 /// The requests of one session that its client may still cancel, by JSON-RPC id.

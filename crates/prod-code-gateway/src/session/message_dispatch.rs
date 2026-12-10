@@ -195,12 +195,16 @@ pub async fn on_client_message(
             return Flow::Stop;
         }
         Some(Ok(WireMessage::StatusRequest)) => {
+            let (loaded_workspaces, workspace_indexes) = match &meta.workspace_manager {
+                Some(manager) => (manager.loaded_count().await, manager.index_states().await),
+                None => (1, vec![view.workspace.index_state().await]),
+            };
             let _ = out_tx
                 .send(WireMessage::StatusResponse(StatusResponse {
                     server_pid: std::process::id(),
                     uptime_seconds: 0,
                     active_sessions: 1,
-                    loaded_workspaces: 1,
+                    loaded_workspaces,
                     detected_engines: vec![view.workspace.engine.clone()],
                     memory_rss_bytes: memory::get_process_rss_bytes(),
                     total_queries: TOTAL_QUERIES.load(Ordering::Relaxed),
@@ -213,6 +217,7 @@ pub async fn on_client_message(
                     version: Some(env!("CARGO_PKG_VERSION").to_string()),
                     git_commit: Some(prod_code_protocol::git_commit().to_string())
                         .filter(|c| c != "unknown"),
+                    workspace_indexes,
                 }))
                 .await;
         }
