@@ -132,11 +132,15 @@ impl Gap {
                 format!("the lines the change to {file} touches are unknown: {error}")
             }
             Gap::Symbols { file, error } => {
+                let error = crate::cluster::rust_unavailable::explain_text(error);
                 format!("the functions of {file} could not be listed: {error}")
             }
             Gap::Callers { symbol, error } => format!(
-                "the callers of {} ({}:{}) are unknown: {error}",
-                symbol.name, symbol.file, symbol.line
+                "the callers of {} ({}:{}) are unknown: {}",
+                symbol.name,
+                symbol.file,
+                symbol.line,
+                crate::cluster::rust_unavailable::explain_text(error)
             ),
             Gap::Depth { symbol, depth } => format!(
                 "the walk stopped at depth {depth} while {} ({}:{}) still had callers",

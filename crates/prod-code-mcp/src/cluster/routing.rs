@@ -245,6 +245,13 @@ pub(crate) async fn route_in_policy(
         allow_unlisted,
     )
     .await
+    .map_err(|error| {
+        if engine == "rust" {
+            super::rust_unavailable::explain(error)
+        } else {
+            error
+        }
+    })
     .with_context(|| format!("`{path}` is in a {engine} project"))
 }
 

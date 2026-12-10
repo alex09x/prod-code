@@ -13,3 +13,4 @@ mod helpers;
 mod placement;
 mod route_regressions;
 mod routing;
+mod rust_unavailable;

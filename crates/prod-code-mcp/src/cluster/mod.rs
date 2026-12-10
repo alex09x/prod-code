@@ -25,6 +25,7 @@ pub mod pin_wire;
 pub mod placement;
 pub mod rebalance;
 pub mod routing;
+pub mod rust_unavailable;
 pub mod selection;
 
 #[cfg(test)]

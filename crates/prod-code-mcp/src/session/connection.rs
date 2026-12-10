@@ -71,6 +71,7 @@ impl LspSession {
             .map_err(|_| {
                 timeout_error("opening the session (connect, sync or engine load)", budget)
             })?
+            .map_err(crate::cluster::rust_unavailable::explain)
     }
 
     async fn open_inner(
