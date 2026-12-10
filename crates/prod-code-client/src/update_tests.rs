@@ -364,8 +364,8 @@ fn target_version_package_managed_and_asset_parser_helpers() {
         ))
         .is_some()
     );
-    assert!(is_package_managed(Path::new("/Users/alex/.cargo/bin/prod-code")).is_none());
-    assert!(is_package_managed(Path::new("/home/user/.local/bin/prod-code")).is_none());
+    assert!(is_package_managed(Path::new("/srv/example/.cargo/bin/prod-code")).is_none());
+    assert!(is_package_managed(Path::new("/srv/example/.local/bin/prod-code")).is_none());
 
     let json_val = json!({
         "tag_name": "v0.3.19",
