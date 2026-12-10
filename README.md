@@ -261,7 +261,7 @@ Tools use the node that holds the workspace. The tables describe current source;
 [CHANGELOG.md](CHANGELOG.md) for the version that contains a change.
 
 For a Git worktree, run the CLI from that worktree to select it. In an existing MCP
-session, supported navigation and grep calls can select another worktree of the same
+session, supported navigation, grep, diagnostics and validate-edit calls can select another worktree of the same
 repository with `workspace: "/absolute/path/to/worktree"`. Relative paths in the call
 resolve against that worktree. Omitting `workspace` uses the MCP session's configured
 workspace. For these calls, use filesystem paths without `..` components; file URIs are
@@ -362,7 +362,7 @@ tool before applying it.
 
 | tool | what it does |
 |---|---|
-| `code_status` · `code_sync` | gateway health, registered engines, loaded workspaces, and running builds/tests; manual delta sync push or pull |
+| `code_status` · `code_sync` | gateway health, registered engines, loaded workspaces with the Rust index state of each (`building`, `built`, `idle`, `failed`), and running builds/tests; manual delta sync push or pull |
 | `code_report_issue` | report a bug or missing feature directly to GitHub with sanitized diagnostics and automated issue deduplication |
 
 Every position tool also takes `symbol` instead of a file and a position, so an agent never
