@@ -59,7 +59,7 @@ fn workspace_names_with_spaces_and_delimiters_are_safely_preserved() {
         ("русский проект".into(), "python".into(), 0),
     ];
     let line = format_node_line(
-        "10.0.0.1:9400",
+        "192.0.2.1:9400",
         "rust,go,python",
         500,
         0.1,
@@ -180,9 +180,9 @@ fn probe_validation_with_token() {
 
 #[test]
 fn parse_minimal_legacy_line() {
-    let line = "PROD_CODE_NODE 10.0.0.1:9400 rust 0 0.0";
+    let line = "PROD_CODE_NODE 192.0.2.1:9400 rust 0 0.0";
     let node = parse_node_line(line).unwrap();
-    assert_eq!(node.addr, "10.0.0.1:9400".parse().unwrap());
+    assert_eq!(node.addr, "192.0.2.1:9400".parse().unwrap());
     assert_eq!(node.engines, vec!["rust"]);
     assert_eq!(node.cpus, 0);
     assert_eq!(node.mem_total_mb, 0);
