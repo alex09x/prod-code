@@ -238,12 +238,12 @@ impl PathTranslator {
         map_path(server_path, &self.server, &self.client).unwrap_or_else(|| server_path.to_string())
     }
 
-    /// Translate a local client URI (`file:///Users/...`) to a remote server URI (`file:///srv/...`).
+    /// Translate a local client URI (`file:///work/client/...`) to a remote server URI (`file:///srv/...`).
     pub fn to_server_uri(&self, client_uri: &str) -> String {
         map_uri(client_uri, &self.client, &self.server).unwrap_or_else(|| client_uri.to_string())
     }
 
-    /// Translate a remote server URI (`file:///srv/...`) back to a local client URI (`file:///Users/...`).
+    /// Translate a remote server URI (`file:///srv/...`) back to a local client URI (`file:///work/client/...`).
     pub fn to_client_uri(&self, server_uri: &str) -> String {
         map_uri(server_uri, &self.server, &self.client).unwrap_or_else(|| server_uri.to_string())
     }

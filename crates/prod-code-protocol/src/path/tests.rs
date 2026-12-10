@@ -14,22 +14,15 @@ use std::path::Path;
 
 #[test]
 fn test_path_and_uri_translation() {
-    let translator = PathTranslator::new(
-        "/Users/dev/Documents/workspace/my-app",
-        "/srv/prod-code/workspaces/my-app",
-    );
+    let translator = PathTranslator::new("/work/client/my-app", "/srv/prod-code/workspaces/my-app");
 
-    let server_path =
-        translator.to_server_path("/Users/dev/Documents/workspace/my-app/src/main.rs");
+    let server_path = translator.to_server_path("/work/client/my-app/src/main.rs");
     assert_eq!(server_path, "/srv/prod-code/workspaces/my-app/src/main.rs");
 
     let client_path = translator.to_client_path("/srv/prod-code/workspaces/my-app/src/main.rs");
-    assert_eq!(
-        client_path,
-        "/Users/dev/Documents/workspace/my-app/src/main.rs"
-    );
+    assert_eq!(client_path, "/work/client/my-app/src/main.rs");
 
-    let client_uri = "file:///Users/dev/Documents/workspace/my-app/src/lib.rs";
+    let client_uri = "file:///work/client/my-app/src/lib.rs";
     let server_uri = translator.to_server_uri(client_uri);
     assert_eq!(
         server_uri,
@@ -42,15 +35,12 @@ fn test_path_and_uri_translation() {
 
 #[test]
 fn test_lsp_json_translation() {
-    let translator = PathTranslator::new(
-        "/Users/dev/Documents/workspace/my-app",
-        "/srv/prod-code/workspaces/my-app",
-    );
+    let translator = PathTranslator::new("/work/client/my-app", "/srv/prod-code/workspaces/my-app");
 
-    let client_lsp = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///Users/dev/Documents/workspace/my-app/src/main.rs","text":"fn main() {}"}}}"#;
+    let client_lsp = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///work/client/my-app/src/main.rs","text":"fn main() {}"}}}"#;
     let server_lsp = translator.translate_lsp_to_server(client_lsp);
     assert!(server_lsp.contains("file:///srv/prod-code/workspaces/my-app/src/main.rs"));
-    assert!(!server_lsp.contains("/Users/dev"));
+    assert!(!server_lsp.contains("/work/client"));
 
     let restored_lsp = translator.translate_lsp_to_client(&server_lsp);
     assert_eq!(json(&restored_lsp), json(client_lsp));
@@ -64,7 +54,7 @@ fn a_payload_with_nothing_to_map_passes_through_byte_for_byte() {
 
 #[test]
 fn a_payload_that_is_not_json_is_not_rewritten() {
-    let raw = r#"{"uri":"file:///Users/dev/app/src/lib.rs","text":"/Users/dev/app""#;
+    let raw = r#"{"uri":"file:///work/client/app/src/lib.rs","text":"/work/client/app""#;
     let t = app();
     assert_eq!(t.translate_lsp_to_server(raw), raw);
     assert!(t.try_translate_lsp_to_server(raw).is_err());
@@ -88,22 +78,26 @@ fn workspace_edit_keys_resource_operations_and_command_arguments_are_mapped() {
     } });
     let back = json(&app().translate_lsp_to_client(&edit.to_string()));
     let r = &back["result"];
-    assert!(r["changes"].get("file:///Users/dev/app/src/a.rs").is_some());
+    assert!(
+        r["changes"]
+            .get("file:///work/client/app/src/a.rs")
+            .is_some()
+    );
     assert_eq!(r["changes"].as_object().unwrap().len(), 1);
     let dc = &r["documentChanges"];
-    assert_eq!(dc[0]["oldUri"], "file:///Users/dev/app/src/old.rs");
-    assert_eq!(dc[0]["newUri"], "file:///Users/dev/app/src/new.rs");
-    assert_eq!(dc[1]["uri"], "file:///Users/dev/app/src/fresh.rs");
+    assert_eq!(dc[0]["oldUri"], "file:///work/client/app/src/old.rs");
+    assert_eq!(dc[0]["newUri"], "file:///work/client/app/src/new.rs");
+    assert_eq!(dc[1]["uri"], "file:///work/client/app/src/fresh.rs");
     assert_eq!(
         dc[2]["textDocument"]["uri"],
-        "file:///Users/dev/app/src/b.rs"
+        "file:///work/client/app/src/b.rs"
     );
     assert_eq!(dc[2]["edits"][0]["newText"], "file:///srv/ws/app/src/b.rs");
     let args = &r["command"]["arguments"];
-    assert_eq!(args[0], "file:///Users/dev/app/src/main.rs");
-    assert_eq!(args[1]["cwd"], "/Users/dev/app");
-    assert_eq!(args[1]["workspaceRoot"], "/Users/dev/app/");
-    assert_eq!(args[1]["cargoArgs"][1], "/Users/dev/app/Cargo.toml");
+    assert_eq!(args[0], "file:///work/client/app/src/main.rs");
+    assert_eq!(args[1]["cwd"], "/work/client/app");
+    assert_eq!(args[1]["workspaceRoot"], "/work/client/app/");
+    assert_eq!(args[1]["cargoArgs"][1], "/work/client/app/Cargo.toml");
     assert_eq!(r["command"]["title"], "Run /srv/ws/app");
 }
 
@@ -111,7 +105,7 @@ fn workspace_edit_keys_resource_operations_and_command_arguments_are_mapped() {
 fn external_sources_and_other_schemes_are_left_alone() {
     let t = app();
     for uri in [
-        "file:///home/dev/.cargo/registry/src/index/serde-1.0.0/src/lib.rs",
+        "file:///opt/dev/.cargo/registry/src/index/serde-1.0.0/src/lib.rs",
         "file:///srv/ws/app2/src/lib.rs",
         "untitled:Untitled-1",
         "https://docs.rs/serde",
@@ -139,15 +133,15 @@ fn external_sources_and_other_schemes_are_left_alone() {
 
 #[test]
 fn roots_with_trailing_separators_map_like_those_without() {
-    let t = PathTranslator::new("/Users/dev/app/", "/srv/ws/app//");
+    let t = PathTranslator::new("/work/client/app/", "/srv/ws/app//");
     assert_eq!(
-        t.to_server_path("/Users/dev/app/src/x.rs"),
+        t.to_server_path("/work/client/app/src/x.rs"),
         "/srv/ws/app/src/x.rs"
     );
-    assert_eq!(t.to_server_path("/Users/dev/app"), "/srv/ws/app");
-    assert_eq!(t.to_server_path("/Users/dev/app2"), "/Users/dev/app2");
+    assert_eq!(t.to_server_path("/work/client/app"), "/srv/ws/app");
+    assert_eq!(t.to_server_path("/work/client/app2"), "/work/client/app2");
     assert_eq!(
-        t.to_server_uri("file:///Users/dev/app/"),
+        t.to_server_uri("file:///work/client/app/"),
         "file:///srv/ws/app/"
     );
     let root = PathTranslator::new("/", "/srv/ws/app");
@@ -172,14 +166,14 @@ fn roots_with_trailing_separators_map_like_those_without() {
 
 #[test]
 fn special_characters_in_the_root_round_trip_as_uris() {
-    let client = "/Users/dev/my app #1/100%41 ü";
+    let client = "/work/client/my app #1/100%41 ü";
     let server = "/srv/ws/my app #1";
     let t = PathTranslator::new(client, server);
     let file = Path::new(client).join("src/ä b#%.rs");
     let client_uri = file_uri(&file);
     assert_eq!(
         client_uri,
-        "file:///Users/dev/my%20app%20%231/100%2541%20%C3%BC/src/%C3%A4%20b%23%25.rs"
+        "file:///work/client/my%20app%20%231/100%2541%20%C3%BC/src/%C3%A4%20b%23%25.rs"
     );
     let server_uri = t.to_server_uri(&client_uri);
     assert_eq!(
@@ -190,14 +184,14 @@ fn special_characters_in_the_root_round_trip_as_uris() {
     assert_eq!(file_uri_path(&client_uri).unwrap(), file);
 
     // A peer that encodes the root another way still names the same directory.
-    let odd = "file:///Users/dev/my%20app%20%231/100%2541%20u%CC%88/x.rs";
+    let odd = "file:///work/client/my%20app%20%231/100%2541%20u%CC%88/x.rs";
     assert_eq!(t.to_server_uri(odd), odd, "a different name, not the root");
-    let lower = "file:///Users/dev/my%20app%20%231/100%2541%20%c3%bc/x.rs";
+    let lower = "file:///work/client/my%20app%20%231/100%2541%20%c3%bc/x.rs";
     assert_eq!(
         t.to_server_uri(lower),
         "file:///srv/ws/my%20app%20%231/x.rs"
     );
-    let host = "file://localhost/Users/dev/my%20app%20%231/100%2541%20%C3%BC/x.rs";
+    let host = "file://localhost/work/client/my%20app%20%231/100%2541%20%C3%BC/x.rs";
     assert_eq!(t.to_server_uri(host), "file:///srv/ws/my%20app%20%231/x.rs");
 }
 
@@ -218,7 +212,7 @@ fn uris_decode_once_and_plain_paths_not_at_all() {
 }
 
 fn app() -> PathTranslator {
-    PathTranslator::new("/Users/dev/app", "/srv/ws/app")
+    PathTranslator::new("/work/client/app", "/srv/ws/app")
 }
 
 fn json(text: &str) -> serde_json::Value {
@@ -228,9 +222,9 @@ fn json(text: &str) -> serde_json::Value {
 #[test]
 fn source_text_of_did_open_and_did_change_is_not_rewritten() {
     let source =
-        "const ROOT: &str = \"/Users/dev/app\";\n// see file:///Users/dev/app/src/lib.rs\n";
+        "const ROOT: &str = \"/work/client/app\";\n// see file:///work/client/app/src/lib.rs\n";
     let open = serde_json::json!({ "jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
-        "textDocument": { "uri": "file:///Users/dev/app/src/lib.rs", "languageId": "rust", "version": 1, "text": source }
+        "textDocument": { "uri": "file:///work/client/app/src/lib.rs", "languageId": "rust", "version": 1, "text": source }
     } });
     let sent = json(&app().translate_lsp_to_server(&open.to_string()));
     assert_eq!(sent["params"]["textDocument"]["text"], source);
@@ -240,7 +234,7 @@ fn source_text_of_did_open_and_did_change_is_not_rewritten() {
     );
 
     let change = serde_json::json!({ "jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
-        "textDocument": { "uri": "file:///Users/dev/app/src/lib.rs", "version": 2 },
+        "textDocument": { "uri": "file:///work/client/app/src/lib.rs", "version": 2 },
         "contentChanges": [ { "text": source } ]
     } });
     let sent = json(&app().translate_lsp_to_server(&change.to_string()));
@@ -256,7 +250,7 @@ fn edit_text_and_documentation_from_the_server_are_not_rewritten() {
     let back = json(&app().translate_lsp_to_client(&edit.to_string()));
     let changes = back["result"]["changes"].as_object().unwrap();
     let (uri, edits) = changes.iter().next().unwrap();
-    assert_eq!(uri, "file:///Users/dev/app/src/lib.rs");
+    assert_eq!(uri, "file:///work/client/app/src/lib.rs");
     assert_eq!(edits[0]["newText"], "\"/srv/ws/app/data\"");
 
     let hover = serde_json::json!({ "jsonrpc": "2.0", "id": 4, "result": {
@@ -273,22 +267,22 @@ fn edit_text_and_documentation_from_the_server_are_not_rewritten() {
 fn a_sibling_root_sharing_the_prefix_is_not_mapped() {
     let t = app();
     assert_eq!(
-        t.to_server_path("/Users/dev/app2/src/main.rs"),
-        "/Users/dev/app2/src/main.rs"
+        t.to_server_path("/work/client/app2/src/main.rs"),
+        "/work/client/app2/src/main.rs"
     );
     assert_eq!(
-        t.to_server_uri("file:///Users/dev/app-old/src/main.rs"),
-        "file:///Users/dev/app-old/src/main.rs"
+        t.to_server_uri("file:///work/client/app-old/src/main.rs"),
+        "file:///work/client/app-old/src/main.rs"
     );
-    assert_eq!(t.to_server_path("/Users/dev/app"), "/srv/ws/app");
+    assert_eq!(t.to_server_path("/work/client/app"), "/srv/ws/app");
     let refs = serde_json::json!({ "jsonrpc": "2.0", "id": 5, "method": "textDocument/references", "params": {
-        "textDocument": { "uri": "file:///Users/dev/app2/src/lib.rs" },
+        "textDocument": { "uri": "file:///work/client/app2/src/lib.rs" },
         "position": { "line": 0, "character": 0 }
     } });
     let sent = json(&t.translate_lsp_to_server(&refs.to_string()));
     assert_eq!(
         sent["params"]["textDocument"]["uri"],
-        "file:///Users/dev/app2/src/lib.rs"
+        "file:///work/client/app2/src/lib.rs"
     );
 }
 
@@ -305,10 +299,13 @@ fn inlay_label_locations_are_mapped_while_label_text_stays_verbatim() {
     assert_eq!(label["value"], "/srv/ws/app/type");
     assert_eq!(label["tooltip"]["value"], "file:///srv/ws/app/type");
     assert_eq!(label["command"]["title"], "/srv/ws/app/title");
-    assert_eq!(label["location"]["uri"], "file:///Users/dev/app/src/lib.rs");
+    assert_eq!(
+        label["location"]["uri"],
+        "file:///work/client/app/src/lib.rs"
+    );
     assert_eq!(
         label["command"]["arguments"][0],
-        "file:///Users/dev/app/src/lib.rs"
+        "file:///work/client/app/src/lib.rs"
     );
 }
 
@@ -358,8 +355,8 @@ fn a_windows_drive_root_maps_to_the_server_and_back() {
         "file:///C:/other/x.rs"
     );
     assert_eq!(
-        t.to_client_uri("file:///home/u/.cargo/registry/x.rs"),
-        "file:///home/u/.cargo/registry/x.rs"
+        t.to_client_uri("file:///opt/u/.cargo/registry/x.rs"),
+        "file:///opt/u/.cargo/registry/x.rs"
     );
 
     // Inside an LSP message, as the session translates them.
