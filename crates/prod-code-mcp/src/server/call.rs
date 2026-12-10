@@ -38,6 +38,11 @@ where
     D: Fn(SocketAddr, PathBuf) -> F,
     F: std::future::Future<Output = Option<SocketAddr>>,
 {
+    if tool_name == "code_drop" {
+        // A drop needs no checkout: the configured folder may be the deleted one, and no pin
+        // limits where a copy is handed back.
+        return crate::drop_copy::tool::handle_drop(*remote, workspace_root, &arguments).await;
+    }
     let selector = if tool_name == "code_workflow" {
         "code_definition"
     } else {

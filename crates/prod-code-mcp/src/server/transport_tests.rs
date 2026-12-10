@@ -181,6 +181,7 @@ fn the_catalog_marks_exactly_the_tools_the_server_treats_as_read_only() {
         "code_check",
         "code_test",
         "code_report_issue",
+        "code_drop",
         "code_workflow",
     ] {
         let tools = super::dispatch::list_tool_values().unwrap();

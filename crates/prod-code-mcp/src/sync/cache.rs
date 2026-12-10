@@ -45,7 +45,7 @@ fn path_hash(canonical: &Path) -> u32 {
 }
 
 /// The node copy name of a plain (non-worktree) checkout at the canonical path `canonical`.
-fn plain_checkout_name(canonical: &Path) -> String {
+pub(crate) fn plain_checkout_name(canonical: &Path) -> String {
     format!("{}--{:08x}", folder_name(canonical), path_hash(canonical))
 }
 

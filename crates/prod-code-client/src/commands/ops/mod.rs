@@ -9,6 +9,7 @@
  */
 
 pub mod cluster;
+pub mod drop_copy;
 pub mod forget_peer;
 pub mod metrics;
 pub mod report;
@@ -16,6 +17,7 @@ pub mod resolve;
 pub mod sync;
 
 pub use cluster::*;
+pub use drop_copy::{drop_seeds, run_drop};
 pub use forget_peer::*;
 pub use metrics::*;
 pub use report::*;

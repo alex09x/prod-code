@@ -21,6 +21,7 @@ pub mod dead_code;
 pub mod dependencies;
 pub mod diagnostics;
 pub mod dossier;
+pub mod drop_copy;
 pub mod duplicates;
 pub mod encapsulate_field;
 pub mod exec;

@@ -12,7 +12,9 @@ pub mod args;
 pub mod argv;
 pub mod candidate;
 pub mod commands;
+pub mod drop_args;
 
 pub use args::*;
 pub use candidate::*;
 pub use commands::*;
+pub use drop_args::DropArgs;

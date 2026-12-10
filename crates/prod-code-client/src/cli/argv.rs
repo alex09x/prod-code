@@ -59,6 +59,34 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> (super::Cli, bool) {
     (cli, pinned)
 }
 
+/// The command line when it is `prod-code drop ...`, which is parsed on its own so it needs
+/// nothing from the main command tree; the main options come back as a [`super::Cli`], and
+/// whether `-r`/`--remote` was typed.
+pub fn parse_drop(args: &[String]) -> Option<(super::Cli, bool, super::DropArgs)> {
+    use clap::{CommandFactory, FromArgMatches};
+    let command = command_index(args)?;
+    if args[command] != "drop" {
+        return None;
+    }
+    let rest = args[1..command].iter().chain(&args[command + 1..]);
+    let argv = std::iter::once("prod-code drop".to_string()).chain(rest.cloned());
+    let mut matches = super::DropArgs::command().get_matches_from(argv);
+    let typed = matches.value_source("remote") == Some(clap::parser::ValueSource::CommandLine);
+    let drop = super::DropArgs::from_arg_matches_mut(&mut matches).unwrap_or_else(|e| e.exit());
+    Some((drop.cli(), typed, drop))
+}
+
+/// The command line of either kind: `drop` with its own arguments, or the main command tree.
+pub fn parse_any(args: Vec<String>) -> (super::Cli, bool, Option<super::DropArgs>) {
+    match parse_drop(&args) {
+        Some((cli, typed, drop)) => (cli, typed, Some(drop)),
+        None => {
+            let (cli, typed) = parse(args);
+            (cli, typed, None)
+        }
+    }
+}
+
 /// Whether this command line runs an editor's language server: `prod-code lsp`, or
 /// `prod-code` with no subcommand, which is `lsp` too. Both learn why a server could not start
 /// from the answer to `initialize` (#1519).

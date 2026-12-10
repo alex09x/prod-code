@@ -363,6 +363,7 @@ tool before applying it.
 | tool | what it does |
 |---|---|
 | `code_status` · `code_sync` | gateway health, registered engines, loaded workspaces with the Rust index state of each (`building`, `built`, `idle`, `failed`), and running builds/tests; manual delta sync push or pull |
+| `code_drop` | hand back a checkout's copy on every node (`path`, `key` or the configured checkout; `wait_secs`); see [Dropping a checkout's copy](#dropping-a-checkouts-copy-on-the-nodes) |
 | `code_report_issue` | report a bug or missing feature directly to GitHub with sanitized diagnostics and automated issue deduplication |
 
 Every position tool also takes `symbol` instead of a file and a position, so an agent never
@@ -382,7 +383,7 @@ replace-conditional-with-polymorphism | prune | loop-to-iterator | invert-boolea
 def | refs | callers | callees | impls | supertypes | symbols | outline | validate | diagnostics |
 check | lint | test | benchmarks | exec | impact | diagnose | rename | assists | assist | safe-delete |
 dead-code | dependencies | duplicates | structural-search | propose-expression | shadow-run | source |
-status | cluster | resolve | sync | pull | update | package | cert | metrics`. The position commands take
+status | cluster | resolve | sync | pull | drop | update | package | cert | metrics`. The position commands take
 `--symbol NAME` instead of a file and a position, `prod-code symbols <name>` finds a declaration by
 name, and `prod-code validate FILE --from NEW --with OTHER=NEW2` checks a multi-file change in one overlay.
 
@@ -511,6 +512,42 @@ $ prod-code cluster
 192.0.2.18:9400   UP   load 0.22/cpu (11 cpus)   workspaces 1   rss 210 MB  [darwin/arm64 MacBook Pro]
                   engines: swift
 ```
+
+### Dropping a checkout's copy on the nodes
+
+Every checkout a node has served leaves a copy there, `<folder>--<hash>`, with its `target/` and
+indexes. When the checkout is deleted or abandoned, hand the copy back:
+
+```sh
+prod-code drop                           # this checkout
+prod-code drop --path ~/work/old-app     # a checkout path; it may already be deleted
+prod-code drop old-app--0123abcd         # a copy key, as the nodes name it
+prod-code drop --path ~/work/old-app --wait 60
+```
+
+The MCP tool is `code_drop` with `path`, `key` and `wait_secs`; with no argument it drops the
+configured checkout's copy.
+
+- **Every node is asked**, concurrently: the configured seeds and the cluster they lead to. One
+  seed is enough, typed with `--remote` or configured (`PROD_CODE_REMOTE`); the nodes its gossip
+  names are asked as well.
+  One line per node: `removed, <size> freed`, `no such copy`, `busy`, `unreachable`, or `does not
+  support drop (update the gateway)` for a gateway older than the command, which answers nothing
+  within 10 seconds (plus any `--wait`) and does not hold up the others. A checkout pinned to one node is still
+  dropped on all of them: the pin limits where work runs, not where its copy is removed.
+- **Nothing is synced, placed or handshaken first**, and a node that never held the copy gets
+  none. The command works when the local folder is gone: the name of a deleted path is
+  computed from its nearest existing parent's canonical path plus the rest, so it equals the
+  one the live checkout had, also behind a symlinked parent directory.
+- **Busy copies are left alone.** A copy a session or a running command uses answers `busy`
+  at once and the command exits with status 1; `--wait SECS` (`wait_secs`) waits up to that many
+  seconds for the command to end first. The command also exits 1 when every node was
+  unreachable. No copy anywhere is not an error: it says so and exits 0.
+- **Worktree copies are not touched.** `<folder>--wt-*` copies are left alone, and a worktree path
+  is refused.
+- A single argument is a copy key when it looks like one (`<folder>--<8 hex digits>`), otherwise
+  it must be an existing checkout path; anything else is refused before the network is touched.
+  Use `--path` for a path that no longer exists.
 
 ## What each language gets
 

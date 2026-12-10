@@ -49,7 +49,7 @@ async fn run_cli() -> Result<()> {
     // subcommand, and until this timer existed none of it was measured: the query timer
     // starts after it. See the report on stderr under `PROD_CODE_TIMING=1`.
     let mut startup = QueryTiming::labelled("startup");
-    let (cli, remote_typed) = cli::argv::parse(env::args());
+    let (cli, remote_typed, drop) = cli::argv::parse_any(env::args().collect());
     startup.mark("parse_args");
 
     // The workspace's configuration, its node pin included, is read before any endpoint is
@@ -76,6 +76,15 @@ async fn run_cli() -> Result<()> {
     } else {
         prod_code_mcp::cluster::parse_remotes(&remote_spec)?
     };
+    // Handing back a copy needs no node for this checkout, which may be gone, and a pin limits
+    // where work runs, not where a copy is removed: every node the seeds lead to is asked, typed
+    // with `--remote` or not, before anything else.
+    if let Some(drop) = &drop {
+        startup.report();
+        let all = drop_seeds(&seeds, pinned.then_some(remote_spec.as_str()));
+        let (target, path) = (drop.target.as_deref(), drop.path.as_deref());
+        return run_drop(target, path, drop.wait, &all, cwd_root.as_deref()).await;
+    }
     let remotes = if pinned {
         seeds.clone()
     } else {

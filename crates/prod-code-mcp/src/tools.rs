@@ -282,6 +282,7 @@ pub(crate) async fn dispatch_tool_with(
         "code_hover" | "code_type_at" => Box::pin(handle_hover(remote, root, &args)).await,
 
         "code_status" => handle_status(remote).await,
+        "code_drop" => crate::drop_copy::tool::handle_drop(remote, root, &args).await,
         "code_report_issue" => {
             let text = |key: &str| args.get(key).and_then(|v| v.as_str()).unwrap_or("");
             let flag = |key: &str| args.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
