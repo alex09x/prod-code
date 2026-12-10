@@ -243,8 +243,8 @@ async fn janitor_loop(
                 &state.workspace_manager,
             )
             .await;
-            for path in pruned {
-                state.search_indexes.forget(&path);
+            for copy in pruned {
+                state.search_indexes.forget(&copy.path);
             }
         }
         if prune_below_free_percent > 0 {

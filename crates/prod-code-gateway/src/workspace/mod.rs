@@ -17,6 +17,7 @@ pub(crate) mod manager;
 pub(crate) mod paths;
 pub(crate) mod probes;
 pub(crate) mod prune;
+pub(crate) mod prune_report;
 pub(crate) mod session;
 pub(crate) mod shared;
 pub(crate) mod stale;
@@ -39,6 +40,7 @@ pub use prune::{
     LAST_USED_MARKER, free_and_total_bytes, free_share, prune_stale_main_workspace_dirs,
     prune_stale_worktree_dirs, prune_worktree_dirs_for_space, touch_last_used, touch_last_used_at,
 };
+pub use prune_report::PrunedCopy;
 pub use session::{
     DirectEditLeaseHandle, SessionView, WorkspaceLease, WorktreeEntry, WorktreeOwner,
     migrate_direct_edits_to_overlays,

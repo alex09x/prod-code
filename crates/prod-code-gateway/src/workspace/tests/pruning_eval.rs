@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::workspace::manager::WorkspaceManager;
@@ -17,7 +17,12 @@ use crate::workspace::prune::{
     LAST_USED_MARKER, free_share, prune_stale_main_workspace_dirs, prune_stale_worktree_dirs,
     prune_worktree_dirs_for_space, touch_last_used, touch_last_used_at,
 };
+use crate::workspace::prune_report::PrunedCopy;
 use crate::workspace::types::unix_now;
+
+fn paths(removed: &[PrunedCopy]) -> Vec<PathBuf> {
+    removed.iter().map(|c| c.path.clone()).collect()
+}
 
 /// A copy's name never begins with `.` or `_`, which Go tools skip as hidden (#391).
 #[test]
@@ -182,7 +187,7 @@ async fn test_prune_stale_main_workspace_dirs() {
     )
     .await;
 
-    assert_eq!(removed, vec![old_main.clone()]);
+    assert_eq!(paths(&removed), vec![old_main.clone()]);
     assert!(!old_main.exists());
     assert!(recent_main.exists());
     assert!(hidden.exists());
@@ -248,7 +253,7 @@ async fn test_prune_stale_main_workspace_protected_by_active_worktree() {
         &manager,
     )
     .await;
-    assert_eq!(main_removed, vec![main.clone()]);
+    assert_eq!(paths(&main_removed), vec![main.clone()]);
     assert!(!main.exists());
 }
 
@@ -287,7 +292,7 @@ async fn a_worktree_protects_only_the_base_copy_it_was_recorded_with() {
     )
     .await;
 
-    assert_eq!(removed, vec![base_b.clone()]);
+    assert_eq!(paths(&removed), vec![base_b.clone()]);
     assert!(base_a.exists(), "a live worktree keeps its base");
     assert!(!base_b.exists());
     assert!(worktree_a.exists());

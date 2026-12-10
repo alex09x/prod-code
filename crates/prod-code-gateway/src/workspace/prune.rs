@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::manager::WorkspaceManager;
+use super::prune_report::{PrunedCopy, dir_size_bytes, log_sweep_summary};
 use super::types::unix_now;
 use super::usage::{claim_for_removal, in_use_under, remove_leftover_tombstones};
 
@@ -219,13 +220,14 @@ pub async fn prune_stale_worktree_dirs(
 }
 
 /// Removes main (non-worktree) workspace directories that have not been used for `max_age`,
-/// are not loaded, and have no active or loaded worktree copies. Returns the removed paths.
+/// are not loaded, and have no active or loaded worktree copies. Returns each removed copy with
+/// the bytes it returned.
 pub async fn prune_stale_main_workspace_dirs(
     storage_root: &Path,
     max_age: Duration,
     worktree_max_age: Duration,
     manager: &WorkspaceManager,
-) -> Vec<PathBuf> {
+) -> Vec<PrunedCopy> {
     let mut removed = Vec::new();
     let Ok(entries) = std::fs::read_dir(storage_root) else {
         return removed;
@@ -292,6 +294,8 @@ pub async fn prune_stale_main_workspace_dirs(
         else {
             continue;
         };
+        // The copy is already moved aside and nobody can enter it: measure it before it goes.
+        let bytes = dir_size_bytes(&tombstone);
         match std::fs::remove_dir_all(&tombstone) {
             Ok(()) => {
                 crate::sync::config_meta::remove_workspace(path);
@@ -299,15 +303,20 @@ pub async fn prune_stale_main_workspace_dirs(
                     workspace = %path.display(),
                     idle_hours = idle.as_secs() / 3600,
                     idle_secs = idle.as_secs(),
+                    bytes_returned = bytes,
                     "🧹 pruned stale main workspace"
                 );
-                removed.push(path.clone());
+                removed.push(PrunedCopy {
+                    path: path.clone(),
+                    bytes,
+                });
             }
             Err(e) => {
                 tracing::warn!(error = %e, workspace = %path.display(), "failed to prune main workspace")
             }
         }
     }
+    log_sweep_summary(&removed);
     removed
 }
 
