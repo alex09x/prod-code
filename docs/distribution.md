@@ -112,7 +112,7 @@ The one-liner curl installer:
 ```bash
 curl -fsSL https://prod.codes/install.sh | sh
 ```
-The file `scripts/packaging/install.sh` is copied to `/Users/alex09x/Documents/workspace/prod.codes/public/install.sh`, served statically over Cloudflare with global CDN caching.
+The file `scripts/packaging/install.sh` is copied to `public/install.sh` in the prod.codes site checkout, served statically over Cloudflare with global CDN caching.
 
 ---
 

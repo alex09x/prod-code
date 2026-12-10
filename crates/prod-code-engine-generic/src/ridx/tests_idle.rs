@@ -120,12 +120,12 @@ fn only_the_root_that_was_started_reads_as_just_started() {
 
 #[test]
 fn a_message_names_the_root_without_its_directory() {
-    let root = "/Users/someone/work/project";
+    let root = "/srv/someone/work/project";
     let status = json!({"roots": [{"root": root, "indexed": false, "building": false}]});
     let text = super::status::index_behind(&status, &[]).unwrap();
     assert!(text.contains("of project "), "{text}");
     assert!(
-        !text.contains("someone") && !text.contains("/Users"),
+        !text.contains("someone") && !text.contains("/srv"),
         "{text}"
     );
     let failed = json!({"roots": [{"root": root, "error": "no driver"}]});
