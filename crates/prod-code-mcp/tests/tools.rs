@@ -6941,7 +6941,8 @@ async fn code_sync_uses_worktree_identity_and_remote_workspace() {
     );
     let identity = prod_code_mcp::sync::workspace_identity(&worktree);
     assert!(identity.name.starts_with("origin-repository--wt-"));
-    assert_eq!(identity.base.as_deref(), Some("origin-repository"));
+    let origin_name = prod_code_mcp::sync::workspace_identity(&origin).name;
+    assert_eq!(identity.base.as_deref(), Some(origin_name.as_str()));
 
     let script = Script::default();
     let probes = script.sync_probe_requests.clone();
@@ -6953,7 +6954,7 @@ async fn code_sync_uses_worktree_identity_and_remote_workspace() {
     let probe_requests = probes.lock().unwrap();
     assert_eq!(probe_requests.len(), 1);
     assert_eq!(probe_requests[0].0.as_deref(), Some(identity.name.as_str()));
-    assert_eq!(probe_requests[0].1.as_deref(), Some("origin-repository"));
+    assert_eq!(probe_requests[0].1.as_deref(), Some(origin_name.as_str()));
     assert!(probe_requests[0].2.contains(&"Cargo.toml".to_string()));
     assert!(probe_requests[0].2.contains(&"src/lib.rs".to_string()));
     drop(probe_requests);

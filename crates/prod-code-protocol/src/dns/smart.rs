@@ -52,6 +52,22 @@ pub fn extract_project_name(domain: &str) -> Option<String> {
     None
 }
 
+/// Whether the node copy `name` belongs to a checkout whose folder is `project` (both
+/// lowercase): the bare folder name of an older client, a plain checkout's
+/// `<project>--<8 hex of its path>`, or a worktree's `<project>--wt-<hash>`.
+pub(crate) fn is_copy_of_project(name: &str, project: &str) -> bool {
+    if name == project {
+        return true;
+    }
+    let Some(rest) = name
+        .strip_prefix(project)
+        .and_then(|r| r.strip_prefix("--"))
+    else {
+        return false;
+    };
+    rest.starts_with("wt-") || (rest.len() == 8 && rest.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// Maps a project name to its designated server node using warm workspace inspection
 /// and deterministic rendezvous hashing (Phase 5.2).
 pub fn resolve_project_node<'a>(
@@ -73,14 +89,13 @@ pub fn resolve_project_node<'a>(
         return Some(n);
     }
 
-    // 2. Prefer a node that has this project or one of its named worktree copies.
+    // 2. Prefer a node that has a copy of this project: a plain checkout `<project>--<8 hex>`
+    //    or a worktree `<project>--wt-<hash>`.
     let project_lower = proj_clean.to_ascii_lowercase();
-    let worktree_prefix = format!("{project_lower}--wt-");
     let prefix_node = nodes.iter().find(|n| {
-        n.workspaces.iter().any(|w| {
-            let name = w.name.to_ascii_lowercase();
-            name == project_lower || name.starts_with(&worktree_prefix)
-        })
+        n.workspaces
+            .iter()
+            .any(|w| is_copy_of_project(&w.name.to_ascii_lowercase(), &project_lower))
     });
     if let Some(n) = prefix_node {
         return Some(n);

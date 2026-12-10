@@ -773,7 +773,8 @@ async fn cli_rebalance_contacts_each_active_workspace_holder_after_a_non_holder_
         MockGateway::start(|_, _| serde_json::Value::Null).await,
         MockGateway::start(|_, _| serde_json::Value::Null).await,
     ];
-    let workspace_name = ws.root().file_name().unwrap().to_string_lossy().to_string();
+    let identity = prod_code_mcp::sync::workspace_identity(&ws.root());
+    let workspace_name = identity.base.unwrap_or(identity.name);
     let addresses = gateways
         .iter()
         .map(|gateway| gateway.addr)

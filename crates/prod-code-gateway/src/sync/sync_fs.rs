@@ -243,6 +243,9 @@ pub async fn apply_sync_probe(
         }
     }
     let _ = std::fs::create_dir_all(&target);
+    if let Some(base) = req.seed_from.as_deref() {
+        workspace::base_link::record(&target, base);
+    }
 
     let root = target.clone();
     let stamps = req.files;

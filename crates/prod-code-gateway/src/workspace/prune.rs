@@ -260,13 +260,11 @@ pub async fn prune_stale_main_workspace_dirs(
 
         // Base repository protection:
         // Check if any worktree of this base repo is currently loaded or still active on disk.
-        let wt_prefix = format!("{name}--wt-");
+        // Worktree copies are matched by the base the client recorded for them, not by name:
+        // `<folder>--wt-*` is shared by every repository with that folder name.
         let mut has_active_worktree = false;
         for other in &all_paths {
-            let Some(other_name) = other.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if other.is_dir() && other_name.starts_with(&wt_prefix) {
+            if other != path && other.is_dir() && super::base_link::is_worktree_of(other, path) {
                 // If the worktree is loaded in memory, the base repo must not be pruned
                 if manager.is_loaded(other).await {
                     has_active_worktree = true;

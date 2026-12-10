@@ -121,9 +121,10 @@ fn resolve_file_path_preserves_external_toolchain_and_maps_remote_mirror() {
         std::path::PathBuf::from(external)
     );
 
-    let mirror = "/srv/prod-code/workspaces/my-repo/src/lib.rs";
+    let name = crate::sync::workspace_identity(&root).name;
+    let mirror = format!("/srv/prod-code/workspaces/{name}/src/lib.rs");
     assert_eq!(
-        crate::tools::compile_gate::resolve_file_path(&root, mirror),
+        crate::tools::compile_gate::resolve_file_path(&root, &mirror),
         root.join("src/lib.rs")
     );
 }

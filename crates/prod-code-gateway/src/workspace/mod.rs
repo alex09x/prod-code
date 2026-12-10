@@ -10,6 +10,7 @@
 
 //! Workspace management: multi-tenant shared workspaces, leader-follower coalescing, and worktree views.
 
+pub(crate) mod base_link;
 pub(crate) mod exec_created;
 pub(crate) mod loader;
 pub(crate) mod manager;

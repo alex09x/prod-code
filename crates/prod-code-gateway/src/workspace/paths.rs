@@ -17,9 +17,12 @@ pub fn split_worktree_base(workspace_root: &Path) -> Option<PathBuf> {
             continue;
         };
 
-        // 1. Server worktree naming: `<base>--wt-<hash>`
-        if let Some((base_name, _)) = name.split_once("--wt-")
-            && !base_name.is_empty()
+        // 1. Server worktree copy `<origin folder>--wt-<hash>`: its base is the copy the client
+        //    recorded for it; a copy from before bases were recorded falls back to the older
+        //    naming, where the base was the bare `<origin folder>`.
+        if let Some((legacy_base, _)) = name.split_once("--wt-")
+            && let Some(base_name) = super::base_link::recorded(ancestor)
+                .or_else(|| (!legacy_base.is_empty()).then(|| legacy_base.to_string()))
         {
             let base_parent = ancestor.parent()?;
             let base_dir = base_parent.join(base_name);

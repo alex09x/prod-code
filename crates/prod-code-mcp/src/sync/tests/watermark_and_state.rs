@@ -182,7 +182,8 @@ fn test_workspace_identity_isolates_worktrees() {
     }
 
     let main = workspace_identity(&origin);
-    assert_eq!(main.name, "my-repo");
+    assert!(main.name.starts_with("my-repo--"), "{}", main.name);
+    assert!(!main.name.contains("--wt-"), "{}", main.name);
     assert_eq!(main.base, None);
 
     let a = workspace_identity(&wt_a);
@@ -190,8 +191,40 @@ fn test_workspace_identity_isolates_worktrees() {
     assert!(a.name.starts_with("my-repo--wt-"), "{}", a.name);
     assert!(b.name.starts_with("my-repo--wt-"), "{}", b.name);
     assert_ne!(a.name, b.name);
-    assert_eq!(a.base.as_deref(), Some("my-repo"));
+    // A worktree seeds from the origin checkout's own copy.
+    assert_eq!(a.base.as_deref(), Some(main.name.as_str()));
+    assert_eq!(b.base.as_deref(), Some(main.name.as_str()));
     assert_eq!(workspace_identity(&wt_a), a);
+}
+
+/// Two plain checkouts that share their last folder name must not share a node copy (`a/tree`
+/// and `b/tree`); one path keeps one name, also when reached through a symlink.
+#[test]
+fn test_workspace_identity_separates_same_named_checkouts() {
+    let temp = tempfile::tempdir().unwrap();
+    let a = temp.path().join("a/tree");
+    let b = temp.path().join("b/tree");
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+
+    let id_a = workspace_identity(&a);
+    let id_b = workspace_identity(&b);
+    assert_ne!(id_a.name, id_b.name);
+    for id in [&id_a, &id_b] {
+        assert_eq!(id.base, None);
+        let (folder, hash) = id.name.rsplit_once("--").unwrap();
+        assert_eq!(folder, "tree");
+        assert_eq!(hash.len(), 8, "{}", id.name);
+        assert!(hash.chars().all(|c| c.is_ascii_hexdigit()), "{}", id.name);
+    }
+    assert_eq!(workspace_identity(&a), id_a);
+
+    #[cfg(unix)]
+    {
+        let link = temp.path().join("link-to-a");
+        std::os::unix::fs::symlink(&a, &link).unwrap();
+        assert_eq!(workspace_identity(&link), id_a);
+    }
 }
 
 #[test]

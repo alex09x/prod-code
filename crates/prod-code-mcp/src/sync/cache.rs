@@ -13,42 +13,95 @@ use crate::sync::types::{SyncCache, WorkspaceIdentity};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// Derives the server workspace identity of `dir`.
+/// Derives the server workspace identity of `dir`: the name of its copy on a node.
+///
+/// A plain checkout is named `<folder>--<hash>`, the hash taken over its whole canonical path,
+/// so two checkouts that share a folder name never share a copy. A git worktree is named
+/// `<origin folder>--wt-<hash>` and its `base` is the origin checkout's own identity name.
 pub fn workspace_identity(dir: &Path) -> WorkspaceIdentity {
     let canonical = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let own_name = canonical
+    if let Some(origin) = worktree_origin(&canonical) {
+        let hash = path_hash(&canonical);
+        return WorkspaceIdentity {
+            name: format!("{}--wt-{hash:08x}", folder_name(&origin)),
+            base: Some(plain_checkout_name(&origin)),
+        };
+    }
+    WorkspaceIdentity {
+        name: plain_checkout_name(&canonical),
+        base: None,
+    }
+}
+
+fn folder_name(canonical: &Path) -> &str {
+    canonical
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("workspace")
-        .to_string();
+}
+
+fn path_hash(canonical: &Path) -> u32 {
+    stable_hash(canonical.to_string_lossy().as_bytes()) as u32
+}
+
+/// The node copy name of a plain (non-worktree) checkout at the canonical path `canonical`.
+fn plain_checkout_name(canonical: &Path) -> String {
+    format!("{}--{:08x}", folder_name(canonical), path_hash(canonical))
+}
+
+/// The canonical path of the checkout a worktree at `canonical` belongs to: the directory
+/// above the `.git` directory named in its `.git` file's `gitdir:` line.
+fn worktree_origin(canonical: &Path) -> Option<PathBuf> {
     let dot_git = canonical.join(".git");
-    if dot_git.is_file()
-        && let Ok(content) = std::fs::read_to_string(&dot_git)
-    {
-        for line in content.lines() {
-            let Some(gitdir) = line.trim().strip_prefix("gitdir:") else {
-                continue;
-            };
-            let gitdir_path = PathBuf::from(gitdir.trim());
-            let mut cur = gitdir_path.as_path();
-            while let Some(parent) = cur.parent() {
-                if cur.file_name().is_some_and(|n| n == ".git")
-                    && let Some(origin) = parent.file_name().and_then(|n| n.to_str())
-                {
-                    let hash = stable_hash(canonical.to_string_lossy().as_bytes()) as u32;
-                    return WorkspaceIdentity {
-                        name: format!("{origin}--wt-{hash:08x}"),
-                        base: Some(origin.to_string()),
-                    };
-                }
-                cur = parent;
+    if !dot_git.is_file() {
+        return None;
+    }
+    let content = std::fs::read_to_string(&dot_git).ok()?;
+    for line in content.lines() {
+        let Some(gitdir) = line.trim().strip_prefix("gitdir:") else {
+            continue;
+        };
+        let joined = canonical.join(gitdir.trim());
+        let gitdir_path = std::fs::canonicalize(&joined).unwrap_or(joined);
+        let mut cur = gitdir_path.as_path();
+        while let Some(parent) = cur.parent() {
+            if cur.file_name().is_some_and(|n| n == ".git") && parent.file_name().is_some() {
+                return Some(parent.to_path_buf());
             }
+            cur = parent;
         }
     }
-    WorkspaceIdentity {
-        name: own_name,
-        base: None,
+    None
+}
+
+/// The node copy names that belong to the repository of `dir`: its own identity name, the
+/// origin checkout's, and those of the origin's registered git worktrees whose `base` is that
+/// origin's identity. A copy of another repository with the same folder name is never listed.
+pub fn related_copy_names(dir: &Path) -> HashSet<String> {
+    let identity = workspace_identity(dir);
+    let canonical = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let origin = worktree_origin(&canonical).unwrap_or(canonical);
+    let origin_name = plain_checkout_name(&origin);
+    let mut names: HashSet<String> = identity.base.into_iter().collect();
+    names.insert(identity.name);
+    names.insert(origin_name.clone());
+    let Ok(entries) = std::fs::read_dir(origin.join(".git").join("worktrees")) else {
+        return names;
+    };
+    for entry in entries.flatten() {
+        // `gitdir` names the worktree's `.git` file; the worktree is the folder holding it.
+        let Ok(gitdir) = std::fs::read_to_string(entry.path().join("gitdir")) else {
+            continue;
+        };
+        let Some(worktree) = Path::new(gitdir.trim()).parent() else {
+            continue;
+        };
+        let other = workspace_identity(worktree);
+        if other.base.as_deref() == Some(origin_name.as_str()) {
+            names.insert(other.name);
+        }
     }
+    names
 }
 
 fn cache_dir() -> PathBuf {
@@ -130,11 +183,12 @@ pub fn save_sync_cache_for(root: &Path, node: &str, cache: &SyncCache) {
 pub(crate) static PROBED_NODES: std::sync::LazyLock<std::sync::Mutex<HashSet<(PathBuf, String)>>> =
     std::sync::LazyLock::new(Default::default);
 
-static SYNC_LOCKS: std::sync::LazyLock<
-    std::sync::Mutex<
-        std::collections::HashMap<(PathBuf, String), std::sync::Arc<tokio::sync::Mutex<()>>>,
-    >,
-> = std::sync::LazyLock::new(Default::default);
+/// One upload lock per (checkout, node).
+type SyncLocks =
+    std::collections::HashMap<(PathBuf, String), std::sync::Arc<tokio::sync::Mutex<()>>>;
+
+static SYNC_LOCKS: std::sync::LazyLock<std::sync::Mutex<SyncLocks>> =
+    std::sync::LazyLock::new(Default::default);
 
 pub(crate) fn workspace_sync_lock(
     root: &Path,

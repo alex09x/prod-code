@@ -100,6 +100,18 @@ fn test_split_worktree_base() {
     let non_existent_base = storage.join("other--wt-12345678");
     assert_eq!(split_worktree_base(&non_existent_base), None);
 
+    // Path-hashed copies: the base is the one recorded for the worktree, not the folder name,
+    // even when a same-named copy of another repository (or a bare-name orphan) is present.
+    let hashed_base = storage.join("tree--1a2b3c4d");
+    let other_repo = storage.join("tree--5e6f7a8b");
+    let orphan = storage.join("tree");
+    let hashed_wt = storage.join("tree--wt-0badf00d");
+    for dir in [&hashed_base, &other_repo, &orphan, &hashed_wt] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    crate::workspace::base_link::record(&hashed_wt, "tree--1a2b3c4d");
+    assert_eq!(split_worktree_base(&hashed_wt), Some(hashed_base.clone()));
+
     // Test standard git worktree with `.git` file pointing to base repo
     let git_base = storage.join("git-repo");
     let git_dir = git_base.join(".git");

@@ -10,7 +10,7 @@
 
 use super::smart::{
     extract_project_name, generate_srv_records, handle_dns_packet, is_code_internal_domain,
-    is_srv_service_domain, resolve_project_node, resolve_smart_domain,
+    is_copy_of_project, is_srv_service_domain, resolve_project_node, resolve_smart_domain,
 };
 use super::types::{DnsAnswer, DnsQueryType, DnsQuestion, DnsRecordData, DnsSrvRecord};
 use super::wire::{format_dns_response, parse_dns_query};
@@ -122,6 +122,33 @@ fn test_resolve_project_node_warm_preference() {
         resolve_project_node("shop", &nodes).unwrap().addr,
         worktree.addr
     );
+}
+
+#[test]
+fn a_project_resolves_to_the_node_holding_its_path_hashed_checkout_copy() {
+    // Plain checkouts are named `<folder>--<8 hex of the canonical path>`.
+    let unrelated = mock_node("192.0.2.10:9400", &[("shop--admin", "rust", 1)]);
+    let checkout = mock_node("192.0.2.20:9400", &[("shop--1a2b3c4d", "rust", 1)]);
+    let nodes = vec![unrelated, checkout.clone()];
+    assert_eq!(
+        resolve_project_node("shop", &nodes).unwrap().addr,
+        checkout.addr
+    );
+    assert_eq!(
+        resolve_project_node("SHOP", &nodes).unwrap().addr,
+        checkout.addr
+    );
+    // The full copy name still selects its own node.
+    assert_eq!(
+        resolve_project_node("shop--1a2b3c4d", &nodes).unwrap().addr,
+        checkout.addr
+    );
+    // A longer folder name, or a non-hash suffix, is another project's copy.
+    assert!(!is_copy_of_project("shopping--1a2b3c4d", "shop"));
+    assert!(!is_copy_of_project("shop--admin", "shop"));
+    assert!(!is_copy_of_project("shop--1a2b3c4", "shop"));
+    assert!(is_copy_of_project("shop--wt-9f8e", "shop"));
+    assert!(is_copy_of_project("shop", "shop"));
 }
 
 #[test]

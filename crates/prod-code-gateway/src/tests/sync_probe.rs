@@ -190,6 +190,11 @@ async fn test_sync_probe_seeds_and_reconciles() {
         origin.join("src/only_in_origin.rs").exists(),
         "origin copy untouched"
     );
+    // The worktree copy remembers its base, which its name alone cannot tell.
+    assert_eq!(
+        crate::workspace::base_link::recorded(std::path::Path::new(&resp.server_workspace_root)),
+        Some("repo".to_string())
+    );
 
     // A second probe on the now-populated directory does not seed again.
     let again = apply_sync_probe(

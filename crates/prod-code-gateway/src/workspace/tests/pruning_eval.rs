@@ -251,3 +251,44 @@ async fn test_prune_stale_main_workspace_protected_by_active_worktree() {
     assert_eq!(main_removed, vec![main.clone()]);
     assert!(!main.exists());
 }
+
+/// Two repositories share the folder name `tree`; their copies are `tree--<hash of path>` and
+/// every worktree of either is `tree--wt-<hash>`. Only the base a worktree was recorded with
+/// is protected by it.
+#[tokio::test]
+async fn a_worktree_protects_only_the_base_copy_it_was_recorded_with() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = temp.path();
+    let manager = WorkspaceManager::new();
+
+    let base_a = storage.join("tree--1a2b3c4d");
+    let base_b = storage.join("tree--5e6f7a8b");
+    let worktree_a = storage.join("tree--wt-0badf00d");
+    for dir in [&base_a, &base_b, &worktree_a] {
+        std::fs::create_dir_all(dir).unwrap();
+        touch_last_used(dir);
+    }
+    crate::workspace::base_link::record(&worktree_a, "tree--1a2b3c4d");
+    let two_days_ago = SystemTime::now() - Duration::from_secs(2 * 86_400);
+    for base in [&base_a, &base_b] {
+        std::fs::File::options()
+            .write(true)
+            .open(base.join(LAST_USED_MARKER))
+            .unwrap()
+            .set_modified(two_days_ago)
+            .unwrap();
+    }
+
+    let removed = prune_stale_main_workspace_dirs(
+        storage,
+        Duration::from_secs(86_400),
+        Duration::from_secs(3600),
+        &manager,
+    )
+    .await;
+
+    assert_eq!(removed, vec![base_b.clone()]);
+    assert!(base_a.exists(), "a live worktree keeps its base");
+    assert!(!base_b.exists());
+    assert!(worktree_a.exists());
+}

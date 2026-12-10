@@ -30,8 +30,8 @@ mod tests;
 
 pub use cache::{
     clear_sync_cache, clear_sync_cache_for, forget_synced_files, load_sync_cache,
-    load_sync_cache_for, resend_lost_files, save_sync_cache, save_sync_cache_for,
-    workspace_identity,
+    load_sync_cache_for, related_copy_names, resend_lost_files, save_sync_cache,
+    save_sync_cache_for, workspace_identity,
 };
 pub use engine::{
     engine_for_file, engine_project, expected_engine, is_in_dependency_dir, macos_only_cgo,

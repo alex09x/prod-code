@@ -184,12 +184,17 @@ fn external_dependency_source_with_same_suffix_is_not_mapped_to_workspace() {
     assert!(is_external(&root, ext_str));
 
     // A valid remote mirror path for this workspace does map to the workspace relative path
-    let mirror_path = "/mirror/prod-code-storage/workspaces/workspace/src/lib.rs";
+    let name = crate::sync::workspace_identity(&root).name;
+    let mirror_path = format!("/mirror/prod-code-storage/workspaces/{name}/src/lib.rs");
     assert_eq!(
-        workspace_relative_path(&root, mirror_path),
+        workspace_relative_path(&root, &mirror_path),
         Some(PathBuf::from("src/lib.rs"))
     );
-    assert!(!is_external(&root, mirror_path));
+    assert!(!is_external(&root, &mirror_path));
+
+    // The bare folder name is another checkout's copy, not this one's
+    let same_folder = "/mirror/prod-code-storage/workspaces/workspace/src/lib.rs";
+    assert_eq!(workspace_relative_path(&root, same_folder), None);
 
     // A mirror path for a different workspace sharing a suffix is not mapped to this workspace
     let other_ws = "/srv/workspaces/other-project/src/lib.rs";
@@ -280,4 +285,73 @@ async fn read_remote_file_and_pull_ignore_interleaved_lsp_notifications() {
     );
 
     server.await.unwrap();
+}
+
+/// A git repository at `root` with one commit and one file, `src/lib.rs`.
+fn git_repo(root: &Path) {
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &[
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "user.name=test",
+            "commit",
+            "-qm",
+            "init",
+        ],
+    ] {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+}
+
+fn add_worktree(repo: &Path, worktree: &Path) {
+    let ok = std::process::Command::new("git")
+        .args(["worktree", "add", "-q", "--detach"])
+        .arg(worktree)
+        .current_dir(repo)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(ok, "git worktree add");
+}
+
+#[test]
+fn a_mirror_path_of_a_same_named_repositorys_worktree_is_not_this_checkouts() {
+    let temp = tempfile::tempdir().unwrap();
+    let a = temp.path().join("a/tree");
+    let b = temp.path().join("b/tree");
+    git_repo(&a);
+    git_repo(&b);
+    let a_wt = temp.path().join("a-wt");
+    let b_wt = temp.path().join("b-wt");
+    add_worktree(&a, &a_wt);
+    add_worktree(&b, &b_wt);
+    let mirror = |root: &Path| {
+        let name = crate::sync::workspace_identity(root).name;
+        format!("/mirror/prod-code-storage/workspaces/{name}/src/lib.rs")
+    };
+    let lib = Some(PathBuf::from("src/lib.rs"));
+
+    // Both worktrees share the `tree--wt-` prefix; only A's own one is A's.
+    assert!(mirror(&b_wt).contains("/tree--wt-"));
+    assert_eq!(workspace_relative_path(&a, &mirror(&a_wt)), lib);
+    assert_eq!(workspace_relative_path(&a, &mirror(&b_wt)), None);
+    assert_eq!(workspace_relative_path(&a, &mirror(&b)), None);
+    // From a worktree: its origin's copy and its own map, the other repository's do not.
+    assert_eq!(workspace_relative_path(&a_wt, &mirror(&a)), lib);
+    assert_eq!(workspace_relative_path(&a_wt, &mirror(&a_wt)), lib);
+    assert_eq!(workspace_relative_path(&a_wt, &mirror(&b_wt)), None);
+    assert_eq!(workspace_relative_path(&a_wt, &mirror(&b)), None);
 }
