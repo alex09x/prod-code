@@ -18,6 +18,8 @@ pub mod lsp_managed;
 pub mod lsp_rust;
 pub mod message_dispatch;
 pub(crate) mod pin;
+#[cfg(test)]
+mod pin_copy_tests;
 pub mod position;
 pub mod redirect;
 pub mod server_req;

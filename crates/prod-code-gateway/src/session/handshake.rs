@@ -22,6 +22,7 @@ pub async fn handle_handshake(
     state: &Arc<ServerState>,
     mut framed: Framed<AnyStream, ProdCodeCodec>,
     addr: &str,
+    pinned: bool,
 ) -> Result<()> {
     let protocol_version = match negotiate_protocol_version(&req) {
         Ok(version) => version,
@@ -48,6 +49,7 @@ pub async fn handle_handshake(
     let server_workspace_str = server_workspace.to_string_lossy().to_string();
     // Held for the whole session: no pruner takes the copy while it runs (#1524).
     let _in_use = workspace::WorkspaceUse::enter(&server_workspace);
+    workspace::record_pin(&server_workspace, pinned);
 
     // A nested project of another language (engine_subpath) gets its own engine
     // rooted there; sync and path translation stay on the checkout root.

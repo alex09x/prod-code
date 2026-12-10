@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::manager::WorkspaceManager;
+use super::pin_marker::{is_pinned, log_skipped, removable};
 use super::prune_report::{PrunedCopy, dir_size_bytes, log_sweep_summary};
 use super::types::unix_now;
 use super::usage::{claim_for_removal, in_use_under, remove_leftover_tombstones};
@@ -121,6 +122,10 @@ pub async fn prune_worktree_dirs_for_space(
         {
             continue;
         }
+        if is_pinned(&path) {
+            log_skipped(&path);
+            continue;
+        }
         let idle = idle_for(&path, now);
         if idle >= SPACE_PRUNE_MIN_IDLE {
             candidates.push((idle, path));
@@ -136,9 +141,8 @@ pub async fn prune_worktree_dirs_for_space(
         if in_use(manager, &path).await {
             continue;
         }
-        let Some(tombstone) = claim_for_removal(&path, |p| {
-            idle_for(p, SystemTime::now()) >= SPACE_PRUNE_MIN_IDLE
-        }) else {
+        let Some(tombstone) = claim_for_removal(&path, |p| removable(p, SPACE_PRUNE_MIN_IDLE))
+        else {
             continue;
         };
         match std::fs::remove_dir_all(&tombstone) {
@@ -191,13 +195,15 @@ pub async fn prune_stale_worktree_dirs(
         if in_use(manager, &path).await {
             continue;
         }
+        if is_pinned(&path) {
+            log_skipped(&path);
+            continue;
+        }
         let idle = idle_for(&path, now);
         if idle < max_age {
             continue;
         }
-        let Some(tombstone) =
-            claim_for_removal(&path, |p| idle_for(p, SystemTime::now()) >= max_age)
-        else {
+        let Some(tombstone) = claim_for_removal(&path, |p| removable(p, max_age)) else {
             continue;
         };
         match std::fs::remove_dir_all(&tombstone) {
@@ -255,6 +261,10 @@ pub async fn prune_stale_main_workspace_dirs(
         if in_use(manager, path).await {
             continue;
         }
+        if is_pinned(path) {
+            log_skipped(path);
+            continue;
+        }
         let idle = idle_for(path, now);
         if idle < max_age {
             continue;
@@ -289,9 +299,7 @@ pub async fn prune_stale_main_workspace_dirs(
             continue;
         }
 
-        let Some(tombstone) =
-            claim_for_removal(path, |p| idle_for(p, SystemTime::now()) >= max_age)
-        else {
+        let Some(tombstone) = claim_for_removal(path, |p| removable(p, max_age)) else {
             continue;
         };
         // The copy is already moved aside and nobody can enter it: measure it before it goes.

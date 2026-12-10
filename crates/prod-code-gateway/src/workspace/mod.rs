@@ -15,6 +15,7 @@ pub(crate) mod exec_created;
 pub(crate) mod loader;
 pub(crate) mod manager;
 pub(crate) mod paths;
+pub(crate) mod pin_marker;
 pub(crate) mod probes;
 pub(crate) mod prune;
 pub(crate) mod prune_report;
@@ -36,6 +37,7 @@ pub use paths::{
     extract_workspace_identifier, resolve_server_workspace, sanitize_identifier,
     server_workspace_path, split_worktree_base, worktree_suffix,
 };
+pub use pin_marker::{PIN_MARKER, is_pinned, record_pin};
 pub use prune::{
     LAST_USED_MARKER, free_and_total_bytes, free_share, prune_stale_main_workspace_dirs,
     prune_stale_worktree_dirs, prune_worktree_dirs_for_space, touch_last_used, touch_last_used_at,

@@ -16,6 +16,7 @@ mod generic_eval;
 mod nested_engines_eval;
 mod pruning_bytes_eval;
 mod pruning_eval;
+mod pruning_pin_eval;
 mod pruning_users_eval;
 mod slow_loader_eval;
 mod worktree_eval;

@@ -328,6 +328,7 @@ fn is_writeback_cache(name: &std::ffi::OsStr) -> bool {
                 | ".gradle"
                 | ".prod-code-last-used"
                 | ".prod-code-stale"
+                | ".prod-code-pinned"
         )
     )
 }

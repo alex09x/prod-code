@@ -90,6 +90,13 @@ pub(crate) fn claim_for_removal(
     Some(tombstone)
 }
 
+/// Runs `f` while no copy is being claimed for removal or entered: a change to a copy made here
+/// either comes before a claim's checks or after its rename, never between them.
+pub(crate) fn while_claims_wait<R>(f: impl FnOnce() -> R) -> R {
+    let _users = users();
+    f()
+}
+
 /// Deletes the copies an earlier prune moved aside but did not finish deleting.
 pub(crate) fn remove_leftover_tombstones(storage_root: &Path) {
     let Ok(entries) = std::fs::read_dir(storage_root) else {

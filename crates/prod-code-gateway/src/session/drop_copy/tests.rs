@@ -173,6 +173,21 @@ async fn a_copy_in_use_is_busy_at_once_and_untouched_until_the_use_ends() {
     assert!(!copy.exists());
 }
 
+/// The pin marker only keeps the automatic cleanup away: an explicit drop removes the copy.
+#[tokio::test]
+async fn a_copy_carrying_the_pin_marker_is_still_removed_by_an_explicit_drop() {
+    let mut node = serve().await;
+    let copy = node.copy_with_target("app--0123abcd");
+    crate::workspace::record_pin(&copy, true);
+    assert!(crate::workspace::is_pinned(&copy));
+
+    let resp = node.drop_key("app--0123abcd", 0).await;
+
+    assert_eq!(resp.outcome, DropOutcome::Removed, "{resp:?}");
+    assert!(!copy.exists(), "the pinned copy is gone");
+    assert_eq!(node.recorded(), 0);
+}
+
 #[tokio::test]
 async fn a_wait_ends_when_the_use_does_and_answers_busy_when_the_time_is_up() {
     let mut node = serve().await;

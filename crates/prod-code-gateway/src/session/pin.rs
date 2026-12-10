@@ -48,6 +48,19 @@ pub(crate) fn hold_handshake(req: &mut HandshakeRequest) {
     }
 }
 
+/// Marks (or, on a connection without a pin, unmarks) the copy a request names, resolved the
+/// way the request resolves it. A copy that is not there yet is left alone: the request that
+/// creates it marks it afterwards.
+pub(crate) fn mark_copy(
+    storage_root: &std::path::Path,
+    client_root: &str,
+    base_name: Option<&str>,
+    pinned: bool,
+) {
+    let copy = workspace::server_workspace_path(storage_root, client_root, base_name);
+    workspace::record_pin(&copy, pinned);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

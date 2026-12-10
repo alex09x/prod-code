@@ -217,6 +217,8 @@ pub async fn handle_client(
                 // The search index is kept current by what the sync wrote, so a query never
                 // has to walk the tree.
                 state.search_indexes.invalidate(&workspace, touched);
+                // The sync may have created the copy: mark it now (the pin marker).
+                workspace::record_pin(&workspace, pinned);
                 framed.send(WireMessage::SyncResponse(resp)).await?;
             }
             WireMessage::SyncProbeRequest(req) => {
@@ -236,6 +238,7 @@ pub async fn handle_client(
                 if resp.files_deleted > 0 || resp.seeded {
                     state.search_indexes.forget(&workspace);
                 }
+                workspace::record_pin(&workspace, pinned);
                 let mut ev = metrics::Event::blank("sync");
                 ev.method = "sync_probe".to_string();
                 ev.duration_ms = start.elapsed().as_millis() as u64;
@@ -244,6 +247,9 @@ pub async fn handle_client(
                 framed.send(WireMessage::SyncProbeResponse(resp)).await?;
             }
             WireMessage::ExecRequest(req) => {
+                let base = req.base_workspace_name.as_deref();
+                let root = &req.client_workspace_root;
+                super::pin::mark_copy(&state.storage_root, root, base, pinned);
                 run_exec_with_ram(
                     &state.storage_root,
                     &state.metrics,
@@ -256,6 +262,9 @@ pub async fn handle_client(
                 .await?;
             }
             WireMessage::RemoteExecRequest(req) => {
+                let base = req.base_workspace_name.as_deref();
+                let root = &req.client_workspace_root;
+                super::pin::mark_copy(&state.storage_root, root, base, pinned);
                 run_remote_exec_with_ram(
                     &state.storage_root,
                     &state.metrics,
@@ -333,7 +342,7 @@ pub async fn handle_client(
                 if pinned {
                     super::pin::hold_handshake(&mut req);
                 }
-                return handle_handshake(req, &state, framed, &addr_str).await;
+                return handle_handshake(req, &state, framed, &addr_str, pinned).await;
             }
             WireMessage::Disconnect { reason } => {
                 tracing::debug!(%addr, reason, "Client disconnected cleanly");

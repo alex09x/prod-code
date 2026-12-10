@@ -7,6 +7,7 @@
 
 ### Changed
 - **The Idle-Copy Cleanup Logs the Space It Returns**: when the gateway removes a main workspace copy that went unused for `prune_workspace_secs`, the "pruned stale main workspace" line now carries the bytes the copy returned, and a sweep that removed anything ends with one line giving the number of copies and the total bytes returned. The settings (`prune_workspace_secs`, `--prune-workspace-secs`, `--prune-workspace-days`) and the rules for which copies are kept are unchanged.
+- **The Automatic Cleanup Keeps Copies of Checkouts Pinned to the Node**: a client whose workspace is pinned to a node (`[cluster] pin`) confirms the pin on its connection, and the gateway now writes a `.prod-code-pinned` marker in the copy that the connection's handshake, sync, sync probe, exec and remote exec name; a later connection to the same checkout without a pin removes it. The idle main-copy cleanup, the idle worktree-copy cleanup and the free-space cleanup of worktree copies skip a marked copy however long it has been idle (logged at debug level with the copy path). The marker is checked again at the moment a copy is claimed for removal, so a copy marked during a sweep is not deleted. An explicit drop still removes a marked copy.
 
 ## v0.3.74 — 2026-12-09
 

@@ -26,6 +26,7 @@ pub const BASELINE_IGNORES: &[&str] = &[
     ".venv",
     "DerivedData",
     ".prod-code-last-used",
+    ".prod-code-pinned",
     ".prod-code",
     ".DS_Store",
 ];
