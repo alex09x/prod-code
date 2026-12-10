@@ -91,6 +91,20 @@ impl RecentWorkspaces {
         self.save(&entries);
     }
 
+    /// Removes every entry rooted at or below `root`, whatever its engine: the copy was removed,
+    /// and a restart must not try to load it. Returns how many entries went; the file is written
+    /// only when some did.
+    pub fn forget(&self, root: &Path) -> usize {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let before = entries.len();
+        entries.retain(|e| !e.root.starts_with(root));
+        let removed = before - entries.len();
+        if removed > 0 {
+            self.save(&entries);
+        }
+        removed
+    }
+
     /// At most `count` workspaces used within `max_age` of `now_ms`, the newest first.
     pub fn newest(&self, count: usize, max_age: Duration, now_ms: u64) -> Vec<Recent> {
         let oldest = now_ms.saturating_sub(max_age.as_millis() as u64);

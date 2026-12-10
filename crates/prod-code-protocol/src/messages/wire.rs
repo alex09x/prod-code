@@ -14,6 +14,7 @@ use super::cluster::{
     AuthToken, ClusterResponse, ForgetPeerRequest, ForgetPeerResponse, MetricsRequest,
     MetricsResponse, NodeGossip, PlaceRequest, PlaceResponse, ReadFileRequest, ReadFileResponse,
 };
+use super::drop_copy::{DropWorkspaceRequest, DropWorkspaceResponse};
 use super::exec::{ExecChanges, ExecChunk, ExecExit, ExecRequest};
 use super::handshake::{HandshakeRequest, HandshakeResponse};
 use super::pin::{NodePinRequest, NodePinResponse};
@@ -106,6 +107,10 @@ pub enum WireMessage {
     /// (#1793). Older gateways cannot decode it and close the connection.
     NodePinRequest(NodePinRequest),
     NodePinResponse(NodePinResponse),
+    /// A client hands back the copy a node keeps for a checkout, by its key. Older gateways
+    /// cannot decode it and stay silent.
+    DropWorkspaceRequest(DropWorkspaceRequest),
+    DropWorkspaceResponse(DropWorkspaceResponse),
     /// Lightweight HTTP probe (e.g. GET /health or GET /status) received on gateway port.
     HttpProbe {
         method: String,

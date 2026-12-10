@@ -317,6 +317,18 @@ pub async fn handle_client(
                 pinned |= answer.accepted;
                 framed.send(WireMessage::NodePinResponse(answer)).await?;
             }
+            // Answered before any handshake, and without creating a directory.
+            WireMessage::DropWorkspaceRequest(req) => {
+                let resp = super::heartbeat::with_heartbeat(
+                    &mut framed,
+                    super::heartbeat::HEARTBEAT_EVERY,
+                    super::drop_copy::drop_copy(&req, &state),
+                )
+                .await?;
+                framed
+                    .send(WireMessage::DropWorkspaceResponse(resp))
+                    .await?;
+            }
             WireMessage::HandshakeRequest(mut req) => {
                 if pinned {
                     super::pin::hold_handshake(&mut req);

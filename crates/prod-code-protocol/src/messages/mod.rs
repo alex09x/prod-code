@@ -9,6 +9,7 @@
  */
 
 pub mod cluster;
+pub mod drop_copy;
 pub mod exec;
 pub mod handshake;
 pub mod index_state;
@@ -31,6 +32,7 @@ pub use cluster::{
     PlaceResponse, QueryMetric, ReadFileRequest, ReadFileResponse, client_host,
     detect_client_agent, platform,
 };
+pub use drop_copy::{DropOutcome, DropWorkspaceRequest, DropWorkspaceResponse};
 pub use exec::{ExecChanges, ExecChunk, ExecExit, ExecRequest, ExecUsage};
 pub use handshake::{
     ANALYZER_PANIC_CODE, ClientCapabilities, HandshakeRequest, HandshakeResponse, PURPOSE_EDITOR,

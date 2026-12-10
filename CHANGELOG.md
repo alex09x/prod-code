@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **A Gateway Drops a Checkout's Copy by Key**: a new `DropWorkspaceRequest` / `DropWorkspaceResponse` message, answered before any handshake, removes the main copy `<folder>--<hash>` with its metadata, search index and `recent-workspaces.json` entries, and answers `removed` (with the bytes freed), `not_found`, `busy` or `refused`. A copy in use answers `busy` at once, or after `wait_secs` seconds of waiting for the session or command to end; an idle loaded engine is unloaded first. A key that is not a single plain name or names a `--wt-` worktree copy is refused, a key with no copy creates nothing, and worktree copies recorded against the base are left alone.
+
 ## v0.3.74 — 2026-12-09
 
 ### Added

@@ -9,6 +9,7 @@
  */
 
 pub mod client_handler;
+pub(crate) mod drop_copy;
 pub mod handshake;
 pub(crate) mod heartbeat;
 pub mod loop_run;

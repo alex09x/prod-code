@@ -113,3 +113,24 @@ fn the_record_keeps_a_bounded_number() {
     assert_eq!(kept.len(), MAX_KEPT);
     assert_eq!(kept[0].root, Path::new(&format!("/w/{}", MAX_KEPT + 9)));
 }
+
+#[test]
+fn forgetting_a_root_drops_every_engine_below_it_and_only_those() {
+    let storage = tempfile::tempdir().unwrap();
+    let recent = RecentWorkspaces::open(storage.path());
+    recent.touch_at(Path::new("/w/a"), "rust", 1_000);
+    recent.touch_at(Path::new("/w/a"), "go", 2_000);
+    recent.touch_at(Path::new("/w/a/sub"), "go", 3_000);
+    recent.touch_at(Path::new("/w/ab"), "rust", 4_000);
+
+    assert_eq!(recent.forget(Path::new("/w/a")), 3);
+    assert_eq!(recent.forget(Path::new("/w/a")), 0);
+
+    let again = RecentWorkspaces::open(storage.path());
+    let roots: Vec<_> = again
+        .newest(10, DAY, 5_000)
+        .into_iter()
+        .map(|r| r.root.display().to_string())
+        .collect();
+    assert_eq!(roots, ["/w/ab"]);
+}
