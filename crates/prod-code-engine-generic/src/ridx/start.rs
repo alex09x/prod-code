@@ -46,6 +46,22 @@ pub fn idle_unbuilt_roots(status: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The roots of `started` that `status` still reports idle and unbuilt. A root that has since
+/// become building, indexed or failed is dropped: the start is then over and its own state
+/// speaks, so a later idle report is not described as a build just started.
+pub fn still_idle(started: &[String], status: &Value) -> Vec<String> {
+    let idle = idle_unbuilt_roots(status);
+    started
+        .iter()
+        .filter(|root| idle.contains(root))
+        .cloned()
+        .collect()
+}
+
+/// How long a root stays "just started" while it still reports idle: a build that did not show
+/// up by then was not started, and the message says no build is running.
+pub const START_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
 fn folder(root: &str) -> Option<Value> {
     let path = Path::new(root);
     let uri = Url::from_directory_path(path).ok()?;

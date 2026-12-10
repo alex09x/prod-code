@@ -27,7 +27,8 @@ mod tests_idle;
 
 pub use safe_delete::safe_delete_outcome;
 pub use status::{
-    RIDX_GATE_WAIT, index_building, index_failure, loaded_index_busy, may_answer_from_loaded_index,
+    RIDX_GATE_WAIT, index_behind, index_building, index_failure, loaded_index_busy,
+    may_answer_from_loaded_index,
 };
 
 /// `capabilities.experimental.ridx.requestOptions.minVersion`: requests may carry `minVersion`.
@@ -192,16 +193,20 @@ impl GenericLspEngine {
             );
         }
         let status = self.ridx_status(self.config.request_timeout).await?;
-        if let Some(reason) = index_failure(&status).or_else(|| index_building(&status)) {
+        if let Some(reason) = index_failure(&status) {
+            anyhow::bail!("{reason}; nothing is deleted until it is indexed");
+        }
+        if index_building(&status).is_some() {
             // An idle root is indexed only once something starts it; a deletion is never
             // written meanwhile, so the caller asks again when the build is done.
-            let started = match self.start_idle_indexes(&status).await {
-                Ok(roots) if !roots.is_empty() => "; its build was started just now, ask again \
-                     in a minute"
-                    .to_string(),
-                _ => String::new(),
+            let started = self.start_idle_indexes(&status).await.unwrap_or_default();
+            let reason = index_behind(&status, &started).unwrap_or_default();
+            let ask = if !started.is_empty() {
+                "; ask again in a minute"
+            } else {
+                ""
             };
-            anyhow::bail!("{reason}{started}; nothing is deleted until it is indexed");
+            anyhow::bail!("{reason}{ask}; nothing is deleted until it is indexed");
         }
         let request = serde_json::json!({
             "textDocument": params.get("textDocument").cloned().unwrap_or(Value::Null),
@@ -273,7 +278,9 @@ impl GenericLspEngine {
         };
         let mut last = "the ridx index did not prove current".to_string();
         let mut last_status: Option<Value> = None;
-        let mut started = false;
+        let mut attempted = false;
+        let mut started: Vec<String> = Vec::new();
+        let mut started_at = tokio::time::Instant::now();
         // The wait is over: a read-only question is answered from the loaded index, marked not
         // final, when there is one; anything else is refused with how far the index got.
         let at_deadline = |last: String, last_status: Option<Value>| match last_status
@@ -297,13 +304,22 @@ impl GenericLspEngine {
             }
             // A root no build is running for never becomes indexed by waiting: the first
             // question for it starts the build, once per question.
-            if !started && !start::idle_unbuilt_roots(&status).is_empty() {
-                started = true;
-                if let Err(error) = self.start_idle_indexes(&status).await {
+            if !attempted && !start::idle_unbuilt_roots(&status).is_empty() {
+                attempted = true;
+                let result = self.start_idle_indexes(&status).await;
+                if let Err(error) = &result {
                     tracing::warn!("could not start the ridx index of an idle root: {error:#}");
                 }
+                started = result.unwrap_or_default();
+                started_at = tokio::time::Instant::now();
             }
-            let Some(behind) = index_building(&status) else {
+            // The message follows the current state, not the start: a root that moved on, or
+            // that is still idle after the grace, is no longer "just started".
+            started = start::still_idle(&started, &status);
+            if started_at.elapsed() >= start::START_GRACE {
+                started.clear();
+            }
+            let Some(behind) = index_behind(&status, &started) else {
                 return Ok(None);
             };
             last = behind;

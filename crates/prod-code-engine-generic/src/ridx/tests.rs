@@ -93,7 +93,7 @@ fn a_safe_delete_answer_is_an_edit_or_its_refusal_with_the_uses_left() {
     let building = json!({"roots": [{"root": "/w", "indexed": true, "building": true}]});
     assert_eq!(
         index_building(&building).as_deref(),
-        Some("the ridx index of /w is being rebuilt")
+        Some("the ridx index of w is being rebuilt")
     );
     let idle = json!({"roots": [{"root": "/w", "indexed": true, "building": false}]});
     assert_eq!(index_building(&idle), None);
@@ -156,14 +156,14 @@ fn a_failed_or_missing_index_is_not_final() {
     let failed = json!({"roots": [{"root": "/w", "indexed": true, "error": "no driver"}]});
     assert_eq!(
         index_failure(&failed).as_deref(),
-        Some("the ridx index of /w failed: no driver")
+        Some("the ridx index of w failed: no driver")
     );
-    // Not built yet, or not taken up yet: waited for, not a failure.
+    // Not built and no build running: not a failure, and it says so (see tests_idle).
     let unbuilt = json!({"roots": [{"root": "/w", "indexed": false, "error": null}]});
     assert_eq!(index_failure(&unbuilt), None);
     let text = index_building(&unbuilt).unwrap();
     assert!(
-        text.starts_with("the ridx index of /w is not built yet"),
+        text.starts_with("the ridx index of w is not built and no build is running"),
         "{text}"
     );
     assert_eq!(index_failure(&json!({"roots": []})), None);

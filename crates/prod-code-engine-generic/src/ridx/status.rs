@@ -14,20 +14,28 @@ use serde_json::Value;
 /// Why an index answer may not cover the latest saved changes: a root still being rebuilt, or
 /// one with changes reported to ridx that its loaded index does not cover yet
 /// (`pendingChanges`, set as soon as ridx is told of a change, before a rebuild starts).
+///
+/// A root that is not indexed reads one of two ways: a build is running for it (waiting is
+/// right), or none is (nothing changes by waiting; the text says so and names the action).
 pub fn index_building(status: &Value) -> Option<String> {
+    index_behind(status, &[])
+}
+
+/// [`index_building`], for a caller that has just started the build of the roots named in
+/// `started`: such a root is described as starting, not as idle. Any other root is not.
+pub fn index_behind(status: &Value, started: &[String]) -> Option<String> {
     let roots = status.get("roots")?.as_array()?;
     if roots.is_empty() {
         // Before ridx has queued the workspace folders it was given.
         return Some("ridx has not taken up the workspace yet".to_string());
     }
     roots.iter().find_map(|root| {
-        let name = root.get("root").and_then(Value::as_str).unwrap_or("?");
+        let raw = root.get("root").and_then(Value::as_str).unwrap_or("?");
+        let name = root_label(raw);
+        let name = name.as_str();
         let flag = |key: &str| root.get(key).and_then(Value::as_bool) == Some(true);
         let behind = if root.get("indexed").and_then(Value::as_bool) != Some(true) {
-            format!(
-                "the ridx index of {name} is not built yet (a first index of a large workspace \
-                 takes a minute or two)"
-            )
+            unbuilt_state(root, name, started.iter().any(|s| s == raw))
         } else if flag("building") {
             format!("the ridx index of {name} is being rebuilt")
         } else if flag("pendingChanges") {
@@ -42,6 +50,42 @@ pub fn index_building(status: &Value) -> Option<String> {
             None => behind,
         })
     })
+}
+
+/// How a root is named in a message: its last path component, never the full path, so a root
+/// under a home directory does not put that path into an error a caller may publish.
+pub fn root_label(root: &str) -> String {
+    let trimmed = root.trim_end_matches(['/', '\\']);
+    match trimmed.rsplit(['/', '\\']).next() {
+        Some(last) if !last.is_empty() => last.to_string(),
+        _ => "workspace".to_string(),
+    }
+}
+
+/// A root with no index: building for the first time, just started, or idle.
+fn unbuilt_state(root: &Value, name: &str, just_started: bool) -> String {
+    let flag = |key: &str| root.get(key).and_then(Value::as_bool) == Some(true);
+    let wait = "a first index of a large workspace takes a minute or two";
+    if flag("building") {
+        let ran = root
+            .get("buildingForMs")
+            .and_then(Value::as_u64)
+            .map(|ms| format!(", running for {}s", ms / 1000))
+            .unwrap_or_default();
+        format!("the ridx index of {name} is being built for the first time{ran} ({wait})")
+    } else if flag("pendingChanges") {
+        format!(
+            "the first ridx index build of {name} is queued but not running yet; ask again in a \
+             moment, and if it stays so, retry once, then restart or reload the workspace"
+        )
+    } else if just_started {
+        format!("the ridx index build of {name} was just started ({wait})")
+    } else {
+        format!(
+            "the ridx index of {name} is not built and no build is running for it, so waiting \
+             will not help; retry once, then restart or reload the workspace"
+        )
+    }
 }
 
 /// Navigation a loaded index may answer while a rebuild runs, with a note that the answer is not
@@ -137,7 +181,7 @@ pub fn index_failure(status: &Value) -> Option<String> {
         return Some("ridx/status lists no roots".to_string());
     };
     roots.iter().find_map(|root| {
-        let name = root.get("root").and_then(Value::as_str).unwrap_or("?");
+        let name = root_label(root.get("root").and_then(Value::as_str).unwrap_or("?"));
         // The error is the last finished run's, kept while a new run builds and after a change
         // it has not started on: that run is being replaced, and [`index_building`] waits.
         let flag = |key: &str| root.get(key).and_then(Value::as_bool) == Some(true);

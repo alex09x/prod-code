@@ -131,6 +131,6 @@ async fn a_safe_delete_for_an_idle_root_starts_its_build() {
                         "position": {"line": 0, "character": 0}});
     let error = engine.ridx_safe_delete(&params).await.unwrap().unwrap_err();
     let text = format!("{error}");
-    assert!(text.contains("build was started"), "{text}");
+    assert!(text.contains("was just started"), "{text}");
     assert_eq!(folder_events(&engine).await.len(), 2);
 }
