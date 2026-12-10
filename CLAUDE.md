@@ -23,6 +23,9 @@ full version; this is the part that is not optional.
 - Every PR shows how to repeat the result: commands, output before, output after, node
   kind. Performance and correctness claims come with before/after numbers.
 - Merge only with recorded checks; squash-merge, delete the branch.
+- If a prod-code tool fails because prod-code is at fault, you must file it with
+  `code_report_issue` before you finish the task. A workaround does not end the work; the
+  fault still gets its own issue.
 
 ## Use prod-code on prod-code
 

@@ -38,6 +38,9 @@ build nodes and are recorded in the pull request. Hosted CI checks the completed
    branch. The squash commit message is the PR title plus its Problem/Change summary.
 6. **Ship the knowledge with the code**: update `ROADMAP.md` when a phase item lands,
    `CHANGELOG.md` for user-visible changes, and the CLI/MCP help texts.
+7. **File prod-code's own faults**: when a prod-code tool fails because prod-code is at fault,
+   you must file it with `code_report_issue` before you finish the task. A workaround does not
+   end the work; the fault still gets its own issue.
 
 Rust coverage on the Linux build node requires `llvm-tools-preview` for the selected Rust
 toolchain. The default 1.98.1 toolchain currently cannot install that component because its
