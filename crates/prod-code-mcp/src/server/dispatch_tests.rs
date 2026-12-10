@@ -129,6 +129,29 @@ async fn a_call_that_outlives_its_budget_is_answered_as_a_failed_tool() {
     assert!(text.contains("code_report_issue"), "{text}");
 }
 
+const FILING_DIRECTIVE: &str = "you must call `code_report_issue` before you finish your task";
+
+#[test]
+fn the_error_text_makes_filing_a_prod_code_fault_mandatory() {
+    let text = super::dispatch::tool_error_text(&anyhow::anyhow!("boom"));
+    assert!(text.contains(FILING_DIRECTIVE), "{text}");
+    assert!(text.contains("automatically sanitizes"), "{text}");
+    assert!(text.contains("rust-intelligence/issues"), "{text}");
+}
+
+#[tokio::test]
+async fn the_timeout_reply_carries_the_same_mandatory_filing_directive() {
+    let mut remote = node(false).await;
+    let root = PathBuf::from("/tmp");
+    let call = status_call(10, json!({ "timeout_millis": 50 }));
+    let response = handle_mcp_request_with(&mut remote, &root, call, |_, _| async { never() })
+        .await
+        .unwrap()
+        .unwrap();
+    let text = response["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains(FILING_DIRECTIVE), "{text}");
+}
+
 #[tokio::test]
 async fn an_unreachable_gateway_is_replaced_by_the_node_discovery_finds_and_the_call_retried() {
     let live = node(true).await;
