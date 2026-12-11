@@ -60,6 +60,23 @@ async fn stalled_node_holding(probed: Arc<tokio::sync::Notify>) -> (SocketAddr, 
     (addr, held)
 }
 
+/// Fails when a socket the node accepted was already closed by the probing side.
+fn assert_probe_still_waiting(held: &Held) {
+    let held = held.lock().unwrap();
+    assert!(!held.is_empty(), "the probe connected to the node");
+    for socket in held.iter() {
+        let mut buf = [0u8; 4096];
+        loop {
+            match socket.try_read(&mut buf) {
+                Ok(0) => panic!("the probe was already finished when the calls were answered"),
+                Ok(_) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(e) => panic!("unexpected read error: {e}"),
+            }
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn issue_1814_fast_calls_are_answered_while_a_rebalance_status_probe_stalls() {
     let ws = Workspace::new(&[("Cargo.toml", CARGO), ("src/lib.rs", LIB)]);
@@ -98,27 +115,13 @@ async fn issue_1814_fast_calls_are_answered_while_a_rebalance_status_probe_stall
             .await
             .expect("the stdio loop answers while the status probe stalls");
         ids.push(response["id"].as_i64().unwrap());
+        // Signal, not timing: checked right after each answer arrives, the probe is still
+        // waiting for its reply. A probe that had given up (or a loop that waited for its
+        // reply timeout) would have closed its connection to the node by now.
+        assert_probe_still_waiting(&held);
     }
     ids.sort();
     assert_eq!(ids, [1, 2]);
-    // Signal, not timing: the probe is still waiting for its reply when the answers have
-    // arrived. A probe that had given up (or a loop that waited for its reply timeout) would
-    // have closed its connection to the node by now.
-    {
-        let held = held.lock().unwrap();
-        assert!(!held.is_empty(), "the probe connected to the node");
-        for socket in held.iter() {
-            let mut buf = [0u8; 4096];
-            loop {
-                match socket.try_read(&mut buf) {
-                    Ok(0) => panic!("the probe was already finished when the calls were answered"),
-                    Ok(_) => continue,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                    Err(e) => panic!("unexpected read error: {e}"),
-                }
-            }
-        }
-    }
     drop(client);
     let stopped = tokio::time::timeout(Duration::from_secs(30), handle).await;
     assert!(
