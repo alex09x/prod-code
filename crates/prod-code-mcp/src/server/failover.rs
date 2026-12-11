@@ -34,7 +34,8 @@ pub fn is_retryable_connection_error(tool_name: &str, e: &anyhow::Error) -> bool
     {
         return false;
     }
-    msg.contains("failed to connect to remote gateway")
+    super::failover_pin::is_disk_refusal(e)
+        || msg.contains("failed to connect to remote gateway")
         || msg.contains("connection refused")
         || msg.contains("no route to host")
         || msg.contains("network is unreachable")
@@ -251,13 +252,24 @@ where
     };
 
     // Score: more available memory is better, lower load is better.
-    pool.iter()
-        .max_by(|a, b| {
-            let score_a = a.mem_avail_mb as f64 - a.load_per_cpu * 10000.0;
-            let score_b = b.mem_avail_mb as f64 - b.load_per_cpu * 10000.0;
-            score_a
-                .partial_cmp(&score_b)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|n| n.addr)
+    let score = |n: &&&prod_code_protocol::discovery::DiscoveredNode| {
+        n.mem_avail_mb as f64 - n.load_per_cpu * 10000.0
+    };
+    let mut ranked: Vec<_> = pool.iter().collect();
+    ranked.sort_by(|a, b| {
+        score(b)
+            .partial_cmp(&score(a))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    // A node short of disk space is passed over for the next best one while any other remains
+    // (a node whose status cannot be read is not held against it).
+    for n in &ranked {
+        let short_of_disk = node_status(n.addr)
+            .await
+            .is_ok_and(|status| status.host.pressure().is_some());
+        if !short_of_disk {
+            return Some(n.addr);
+        }
+    }
+    ranked.first().map(|n| n.addr)
 }

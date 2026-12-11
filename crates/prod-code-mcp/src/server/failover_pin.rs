@@ -17,15 +17,37 @@ use std::path::Path;
 
 use crate::cluster::NodePolicy;
 
+/// The stable marker a gateway puts in its refusal to start a command on a node short of disk
+/// space. The client matches the marker, never the prose around it.
+pub const DISK_REFUSAL_MARKER: &str = "[node-disk-low]";
+
+/// Whether `e` is a node's refusal, before the command started, for lack of disk space.
+pub fn is_disk_refusal(e: &anyhow::Error) -> bool {
+    let msg = format!("{e:#}");
+    !msg.to_lowercase().contains("result is unknown") && msg.contains(DISK_REFUSAL_MARKER)
+}
+
+/// `e`, a disk refusal by the node at `node`, with what the person can do about it, for a call
+/// no other node could take. The refusal's own text names the node and its free space.
+pub fn disk_refusal_guidance(node: SocketAddr, e: anyhow::Error) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{e:#}\n[prod-code] The node at {node} refused this call for lack of disk space and no \
+         other listed node could take it. Free space on that node, pin a different node, or add \
+         a node to the cluster."
+    )
+}
+
 /// Whether `e` shows the call never reached a gateway that could have started it: the
-/// connection or its pre-flight sync failed, or the node turned the session away for capacity.
-/// A reset, a closed connection or a timeout after the request was sent may have run it.
+/// connection or its pre-flight sync failed, or the node turned the session away for capacity
+/// or for disk space. A reset, a closed connection or a timeout after the request was sent may
+/// have run it.
 pub fn is_unstarted_connection_error(e: &anyhow::Error) -> bool {
     let msg = format!("{e:#}").to_lowercase();
     if msg.contains("result is unknown") || msg.contains("during exec") {
         return false;
     }
-    msg.contains("failed to connect to remote gateway")
+    is_disk_refusal(e)
+        || msg.contains("failed to connect to remote gateway")
         || msg.contains("failed to connect to gateway")
         || msg.contains("timed out connecting to gateway")
         || msg.contains("connection refused")

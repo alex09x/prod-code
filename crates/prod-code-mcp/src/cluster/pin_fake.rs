@@ -33,7 +33,17 @@ pub(crate) enum Kind {
     Current,
     /// Older than node pins: cannot decode the request and closes the connection.
     Old,
+    /// Refuses every command before it starts, for lack of disk space.
+    DiskFull,
+    /// Cannot start a command, for a reason that is not disk space.
+    CannotStart,
+    /// Starts the command, and the command fails.
+    CommandFails,
 }
+
+/// The refusal a node short of disk space gives, with its stable marker.
+pub(crate) const DISK_REFUSAL: &str = "refused: node full-node has only 3.0 GB free on /work \
+     (97% full) [node-disk-low] free space on the node or run on another node";
 
 pub(crate) struct FakeGateway {
     pub addr: SocketAddr,
@@ -114,11 +124,19 @@ async fn serve(socket: tokio::net::TcpStream, kind: Kind, seen: Arc<Mutex<Vec<St
                 stale_paths: vec![],
             }),
             WireMessage::ExecRequest(req) => WireMessage::ExecExit(ExecExit {
-                exit_code: Some(0),
+                exit_code: match kind {
+                    Kind::DiskFull | Kind::CannotStart => None,
+                    Kind::CommandFails => Some(101),
+                    _ => Some(0),
+                },
                 duration_ms: 1,
                 server_workspace_root: req.client_workspace_root,
                 timed_out: false,
-                error: None,
+                error: match kind {
+                    Kind::DiskFull => Some(DISK_REFUSAL.into()),
+                    Kind::CannotStart => Some("could not spawn the command".into()),
+                    _ => None,
+                },
                 usage: None,
                 platform: Some("linux x86_64".into()),
             }),

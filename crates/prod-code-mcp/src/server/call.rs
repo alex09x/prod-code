@@ -19,7 +19,9 @@ use tokio::time::Instant;
 
 use crate::cluster::NodePolicy;
 use crate::protocol::{McpContentItem, McpToolCallResult};
-use crate::server::failover_pin::{relocation_note, retry_permitted};
+use crate::server::failover_pin::{
+    disk_refusal_guidance, is_disk_refusal, relocation_note, retry_permitted,
+};
 use crate::tools::{execute_tool_at, navigation_deadline};
 
 /// Runs `tool_name` on `remote`; if its gateway could not be reached and `policy` permits,
@@ -107,8 +109,10 @@ where
         {
             e
         }
+        Err(e) if is_disk_refusal(&e) => return Err(disk_refusal_guidance(*remote, e)),
         Err(e) => return Err(e),
     };
+    let refused_for_disk = is_disk_refusal(&e);
     // Gateway unreachable before dispatch — try UDP discovery to find a live node.
     tracing::warn!(
         old_gateway = %remote,
@@ -125,12 +129,23 @@ where
             .flatten(),
         None => search.await,
     };
-    let Some(new_addr) = found.filter(|addr| policy.allows(*addr)) else {
-        return Err(e);
+    // A node that refused for disk space is never the one to run it again.
+    let Some(new_addr) =
+        found.filter(|addr| policy.allows(*addr) && !(refused_for_disk && *addr == old))
+    else {
+        return Err(if refused_for_disk {
+            disk_refusal_guidance(old, e)
+        } else {
+            e
+        });
     };
     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         tracing::warn!(old = %old, new = %new_addr, "no budget left to retry on another node");
-        return Err(e);
+        return Err(if refused_for_disk {
+            disk_refusal_guidance(old, e)
+        } else {
+            e
+        });
     }
     *remote = new_addr;
     if is_home && !policy.is_pinned() {
@@ -147,6 +162,14 @@ where
     let note = relocation_note(old, new_addr, &e);
     execute_tool_at(*remote, workspace_root, tool_name, arguments, received)
         .await
+        .map_err(|second| {
+            // One retry only: a second refusal says how to proceed instead of looping.
+            if is_disk_refusal(&second) {
+                disk_refusal_guidance(new_addr, second)
+            } else {
+                second
+            }
+        })
         .map(|mut result| {
             result.content.push(McpContentItem::Text { text: note });
             result

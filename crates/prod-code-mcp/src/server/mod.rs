@@ -25,6 +25,8 @@ mod stdin_unix;
 pub mod transport;
 
 #[cfg(test)]
+mod disk_refusal_tests;
+#[cfg(test)]
 mod dispatch_tests;
 #[cfg(test)]
 mod issue_1814_tests;
