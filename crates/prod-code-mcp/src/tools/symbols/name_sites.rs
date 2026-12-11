@@ -31,11 +31,14 @@ pub(super) enum Site {
 }
 
 /// One occurrence of a name: its 0-based line, its byte offset in that line and what it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Occurrence {
     pub(super) line: usize,
     pub(super) at: usize,
     pub(super) site: Site,
+    /// The name of the impl, trait, module or type a declaration is a member of, when the
+    /// reader can tell (Rust only); `None` for a free item and where it cannot say.
+    pub(super) owner: Option<String>,
     /// The symbol kinds a declaration there can carry (see [`super::declared_kinds`]); empty
     /// when its form does not say, and for every site that is not a declaration.
     pub(super) kinds: &'static [&'static str],
@@ -119,14 +122,51 @@ fn rust_occurrences(text: &str, name: &str) -> Vec<Occurrence> {
             }
             _ => declared_kinds::ANY,
         };
+        let owner = match (site, owner) {
+            (Site::Declaration, Some(_)) => parent.parent().and_then(|item| member_of(&item)),
+            _ => None,
+        };
         found.push(Occurrence {
             line,
             at,
             site,
             kinds,
+            owner,
         });
     }
     found
+}
+
+/// The name of the impl (its self type), trait, module, enum or struct the item `item` is a
+/// member of; `None` for an item at the top of the file or inside a function body.
+fn member_of(item: &ra_ap_syntax::SyntaxNode) -> Option<String> {
+    use ra_ap_syntax::SyntaxKind;
+    for node in item.ancestors().skip(1) {
+        match node.kind() {
+            SyntaxKind::FN | SyntaxKind::CLOSURE_EXPR | SyntaxKind::BLOCK_EXPR => return None,
+            SyntaxKind::IMPL => {
+                let self_type = node
+                    .children()
+                    .filter(|child| child.kind() == SyntaxKind::PATH_TYPE)
+                    .last()?;
+                let text = self_type.text().to_string();
+                let head = text.split('<').next().unwrap_or_default();
+                return head.rsplit("::").next().map(|n| n.trim().to_string());
+            }
+            SyntaxKind::TRAIT
+            | SyntaxKind::MODULE
+            | SyntaxKind::ENUM
+            | SyntaxKind::STRUCT
+            | SyntaxKind::UNION => {
+                return node
+                    .children()
+                    .find(|child| child.kind() == SyntaxKind::NAME)
+                    .map(|name| name.text().to_string());
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// What a token inside the token tree `tree` can be. `declared` says the declaration scan reads

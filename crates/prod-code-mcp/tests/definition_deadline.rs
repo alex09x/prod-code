@@ -177,6 +177,9 @@ fn text_of(result: &McpToolCallResult) -> String {
         .join("\n")
 }
 
+#[path = "definition_deadline/stale_symbol.rs"]
+mod definition_stale_symbol;
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn code_definition_returns_a_busy_response_inside_its_shared_budget() {
     let definition = prod_code_mcp::tools::list_tools()

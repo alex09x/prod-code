@@ -20,7 +20,7 @@ use super::sources::{
 };
 use super::types::SymbolHit;
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// The name of `hit` as source spells it: no owner, parameter list or generic arguments.
@@ -86,6 +86,20 @@ fn names_item(hit: &SymbolHit) -> bool {
     )
 }
 
+/// Whether the declaration at `place` can be the member `hit` names: false only when the index
+/// gives a container and the source says the declaration belongs to another owner.
+fn owned_by(hit: &SymbolHit, place: &Occurrence) -> bool {
+    match (hit.container.as_deref(), place.owner.as_deref()) {
+        (Some(container), Some(owner)) => {
+            container.split('<').next().and_then(|name| {
+                name.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .next_back()
+            }) == Some(owner)
+        }
+        _ => true,
+    }
+}
+
 /// Where `hit` is in the current `text`, as a 1-based (line, UTF-16 column), given the places
 /// `found` where the text declares, binds or imports its name. A hit whose line still declares
 /// the name as the kind of thing the hit is stays there, at its own column when that is one of
@@ -108,8 +122,9 @@ fn current_position(
     let line = (hit.line as usize).wrapping_sub(1);
     let names_hit = |place: &&Occurrence| match place.site {
         Site::Declaration => {
-            can_be(hit.kind, place.kinds)
-                || (scanned && scanned_as(hit.kind, text, &hit.path, place.line))
+            owned_by(hit, place)
+                && (can_be(hit.kind, place.kinds)
+                    || (scanned && scanned_as(hit.kind, text, &hit.path, place.line)))
         }
         Site::Binding => !names_item(hit),
         Site::Import | Site::Unjudged => true,
@@ -130,9 +145,9 @@ fn current_position(
         on_line.sort_by_key(|place| place.site != Site::Declaration);
         return Some((hit.line, column(on_line[0])?));
     }
-    let mut declared = found
-        .iter()
-        .filter(|place| place.site == Site::Declaration && can_be(hit.kind, place.kinds));
+    let mut declared = found.iter().filter(|place| {
+        place.site == Site::Declaration && can_be(hit.kind, place.kinds) && owned_by(hit, place)
+    });
     match (declared.next(), declared.next()) {
         (Some(only), None) => Some((only.line as u32 + 1, column(only)?)),
         _ => None,
@@ -173,12 +188,12 @@ pub(super) fn verify_unqualified(
         let Some((line, col)) = current_position(&hit, &text, found, scanned) else {
             continue;
         };
-        // A hit that moved may land on a declaration another hit already names.
-        if line != hit.line && kept.iter().any(|k| k.path == hit.path && k.line == line) {
-            continue;
-        }
         kept.push(SymbolHit { line, col, ..hit });
     }
+    // A hit that moved may land on a declaration another hit already names: one candidate per
+    // resolved declaration, whatever the order of the hits.
+    let mut seen = HashSet::new();
+    kept.retain(|k| seen.insert((k.path.clone(), k.line, k.col, k.kind)));
     anyhow::ensure!(
         !kept.is_empty(),
         "no verified symbol named `{symbol}`: the symbol index is behind the source (the indexed position no longer holds the declaration of `{symbol}` the index lists, and the file has no single current declaration of it to move to); wait for the project index to catch up, refresh it, or supply a current source position"

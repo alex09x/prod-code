@@ -90,7 +90,7 @@ pub(super) fn lexical_occurrences(text: &str, path: &Path, name: &str) -> Vec<Oc
                 Site::Unjudged
             } else if code_row.get(at..from) != Some(name) {
                 // Blanked out: a comment or a string. Only a quoted key is still a name.
-                if !is_quoted_key(row, at, from) {
+                if !is_quoted_key(row, code_row, at, from) {
                     continue;
                 }
                 Site::Unjudged
@@ -110,18 +110,49 @@ pub(super) fn lexical_occurrences(text: &str, path: &Path, name: &str) -> Vec<Oc
                 at,
                 site,
                 kinds,
+                owner: None,
             });
         }
     }
     found
 }
 
-/// `"name":` or `'name':`, the key of an object literal.
-fn is_quoted_key(row: &str, at: usize, end: usize) -> bool {
+/// `"name":` or `'name':`, the key of an object literal in live code. The colon after the
+/// closing quote must survive in `code_row` (comments and strings blanked), so a key written
+/// inside a comment or inside a longer string is not one.
+fn is_quoted_key(row: &str, code_row: &str, at: usize, end: usize) -> bool {
     let quote = row[..at].chars().next_back();
-    matches!(quote, Some('"' | '\''))
-        && row[end..].chars().next() == quote
-        && row[end + 1..].trim_start().starts_with(':')
+    if !(matches!(quote, Some('"' | '\'')) && row[end..].chars().next() == quote) {
+        return false;
+    }
+    let rest = &row[end + 1..];
+    let trimmed = rest.trim_start();
+    let colon = end + 1 + (rest.len() - trimmed.len());
+    trimmed.starts_with(':') && code_row.as_bytes().get(colon) == Some(&b':')
+}
+
+/// `after` without a leading list of type arguments (`<number>(1)` of `name<number>(1)`) when
+/// a call's parenthesis follows it; `after` itself otherwise.
+fn skip_type_arguments(after: &str) -> &str {
+    if !after.starts_with('<') {
+        return after;
+    }
+    let mut depth = 0usize;
+    for (pos, c) in after.char_indices() {
+        match c {
+            '<' => depth += 1,
+            '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    let rest = after[pos + 1..].trim_start();
+                    return if rest.starts_with('(') { rest } else { after };
+                }
+            }
+            c if c.is_alphanumeric() || " _,.[]|&:?{}='\"".contains(c) => {}
+            _ => break,
+        }
+    }
+    after
 }
 
 /// Whether the name at `at..end` of `rows[line]` (comments and strings blanked) is plainly
@@ -131,7 +162,10 @@ fn is_quoted_key(row: &str, at: usize, end: usize) -> bool {
 fn is_use(rows: &[&str], line: usize, at: usize, end: usize, language: Option<Language>) -> bool {
     let row = rows[line];
     let before = row[..at].trim_end();
-    let after = row[end..].trim_start();
+    let mut after = row[end..].trim_start();
+    if matches!(language, Some(Language::JavaScript | Language::TypeScript)) {
+        after = skip_type_arguments(after);
+    }
     let last_word = words(before).next_back().unwrap_or_default();
     let after_word = |list: &[&str]| list.contains(&last_word) && before.ends_with(last_word);
     if before.ends_with('=') || after_word(&["return"]) {

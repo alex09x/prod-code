@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "verify_hits_kind_tests.rs"]
 mod kinds;
+#[path = "verify_hits_owner_tests.rs"]
+mod owners;
 
 const STALE: &str = "index is behind the source";
 
