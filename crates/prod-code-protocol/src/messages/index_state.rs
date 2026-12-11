@@ -111,7 +111,7 @@ pub fn short_error(error: &str) -> String {
         if starts_absolute(core) {
             // An absolute path may contain spaces. Drop every following word up to and including
             // the next one that holds a separator, so no directory component after a space
-            // survives (`/home/a/My Private Project/file.rs`). The scan stops at a word that
+            // survives (`/work/a/My Private Project/file.rs`). The scan stops at a word that
             // closes the clause, and when no separator follows the text is kept as it is.
             let mut end = i;
             let mut j = i;

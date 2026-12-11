@@ -223,7 +223,7 @@ impl RemoteFiles {
 }
 
 /// Whether `raw` may name a file of a node's mirror, so that it is worth parsing (#1433). Each
-/// mirror is a directory named after its node, such as `192.168.2.168_9400`. When every such
+/// mirror is a directory named after its node, such as `192.0.2.10_9400`. When every such
 /// name is plain ASCII that no path, URI or JSON escape changes, a message without any of them
 /// names no mirrored file. A `\u` escape could spell one, and a name with other characters is
 /// not checked here: both are parsed.

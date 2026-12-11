@@ -136,28 +136,28 @@ mod tests {
     #[tokio::test]
     async fn a_forgotten_address_is_not_brought_back_by_other_nodes_gossip() {
         let (_temp, state) = state();
-        *state.advertise.write().await = "10.0.0.1:9400".into();
+        *state.advertise.write().await = "192.0.2.1:9400".into();
         state
-            .absorb_gossip(gossip("10.0.0.2:9400", &["10.0.0.9:9400"]))
+            .absorb_gossip(gossip("192.0.2.2:9400", &["192.0.2.9:9400"]))
             .await;
-        assert!(state.peers.read().await.contains("10.0.0.9:9400"));
+        assert!(state.peers.read().await.contains("192.0.2.9:9400"));
 
-        assert!(state.forget_peer("10.0.0.9:9400").await, "it was known");
-        assert!(!state.peers.read().await.contains("10.0.0.9:9400"));
-        assert!(!state.forget_peer("10.0.0.7:9400").await, "never heard of");
+        assert!(state.forget_peer("192.0.2.9:9400").await, "it was known");
+        assert!(!state.peers.read().await.contains("192.0.2.9:9400"));
+        assert!(!state.forget_peer("192.0.2.7:9400").await, "never heard of");
 
         state
-            .absorb_gossip(gossip("10.0.0.2:9400", &["10.0.0.9:9400"]))
+            .absorb_gossip(gossip("192.0.2.2:9400", &["192.0.2.9:9400"]))
             .await;
         assert!(
-            !state.peers.read().await.contains("10.0.0.9:9400"),
+            !state.peers.read().await.contains("192.0.2.9:9400"),
             "a third node naming it does not bring it back"
         );
 
-        state.absorb_gossip(gossip("10.0.0.9:9400", &[])).await;
-        assert!(state.peers.read().await.contains("10.0.0.9:9400"));
-        assert!(state.cluster.read().await.contains_key("10.0.0.9:9400"));
-        assert!(state.forgotten.read().await.get("10.0.0.9:9400").is_none());
+        state.absorb_gossip(gossip("192.0.2.9:9400", &[])).await;
+        assert!(state.peers.read().await.contains("192.0.2.9:9400"));
+        assert!(state.cluster.read().await.contains_key("192.0.2.9:9400"));
+        assert!(state.forgotten.read().await.get("192.0.2.9:9400").is_none());
     }
 
     /// A tombstone holds for a time, not for ever: once it ran out other nodes' gossip is believed
@@ -165,16 +165,16 @@ mod tests {
     #[tokio::test]
     async fn a_tombstone_runs_out() {
         let (_temp, state) = state();
-        *state.advertise.write().await = "10.0.0.1:9400".into();
+        *state.advertise.write().await = "192.0.2.1:9400".into();
         state
             .forgotten
             .write()
             .await
-            .insert("10.0.0.9:9400".into(), Instant::now());
+            .insert("192.0.2.9:9400".into(), Instant::now());
         state
-            .absorb_gossip(gossip("10.0.0.2:9400", &["10.0.0.9:9400"]))
+            .absorb_gossip(gossip("192.0.2.2:9400", &["192.0.2.9:9400"]))
             .await;
-        assert!(state.peers.read().await.contains("10.0.0.9:9400"));
+        assert!(state.peers.read().await.contains("192.0.2.9:9400"));
         assert!(
             state.forgotten.read().await.is_empty(),
             "the old entry is gone"

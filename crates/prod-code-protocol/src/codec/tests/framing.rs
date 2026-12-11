@@ -26,7 +26,7 @@ fn test_codec_roundtrip() {
         client_name: "test-client".to_string(),
         client_pid: 1234,
         auth_token: None,
-        client_workspace_root: "/home/user/project".to_string(),
+        client_workspace_root: "/work/client/project".to_string(),
         preferred_engine: None,
         base_workspace_name: None,
         engine_subpath: None,
@@ -73,7 +73,7 @@ fn test_codec_encode_ref_roundtrip() {
         client_name: "test-client".to_string(),
         client_pid: 1234,
         auth_token: None,
-        client_workspace_root: "/home/user/project".to_string(),
+        client_workspace_root: "/work/client/project".to_string(),
         preferred_engine: None,
         base_workspace_name: None,
         engine_subpath: None,
@@ -118,7 +118,7 @@ fn test_shadow_codec_roundtrip() {
     let mut codec = ProdCodeCodec::new();
     let mut buf = BytesMut::new();
     let req = WireMessage::ShadowRunRequest(ShadowRunRequest {
-        client_workspace_root: "/Users/dev/repo".to_string(),
+        client_workspace_root: "/work/client/repo".to_string(),
         base_workspace_name: Some("repo".to_string()),
         hypotheses: vec![ShadowHypothesis {
             name: "h1".to_string(),
@@ -174,7 +174,7 @@ fn test_sync_codec_roundtrip() {
     let mut buf = BytesMut::new();
 
     let req = WireMessage::SyncRequest(SyncRequest {
-        client_workspace_root: "/Users/dev/repo".to_string(),
+        client_workspace_root: "/work/client/repo".to_string(),
         symlinks: Some(vec![crate::messages::sync::SyncSymlink {
             relative_path: "swift/Sources/App/_bindings".into(),
             target: "../../../target/bindings".into(),
@@ -234,7 +234,7 @@ fn test_codec_preserves_preexisting_bytes_and_appends() {
         client_name: "test-client".to_string(),
         client_pid: 1234,
         auth_token: None,
-        client_workspace_root: "/home/user/project".to_string(),
+        client_workspace_root: "/work/client/project".to_string(),
         preferred_engine: None,
         base_workspace_name: None,
         engine_subpath: None,
@@ -270,7 +270,7 @@ fn test_codec_oversized_frame_aborts_early_and_does_not_retain_capacity() {
         client_name: "test-client".to_string(),
         client_pid: 1234,
         auth_token: None,
-        client_workspace_root: "/home/user/project".to_string(),
+        client_workspace_root: "/work/client/project".to_string(),
         preferred_engine: None,
         base_workspace_name: None,
         engine_subpath: None,
@@ -308,7 +308,7 @@ fn test_codec_nul_marker_roundtrip() {
         client_name: "test-client-nul".to_string(),
         client_pid: 5678,
         auth_token: None,
-        client_workspace_root: "/home/user/project-nul".to_string(),
+        client_workspace_root: "/work/client/project-nul".to_string(),
         preferred_engine: None,
         base_workspace_name: None,
         engine_subpath: None,
@@ -344,7 +344,7 @@ fn test_codec_decodes_trailing_nul_without_flag() {
         client_name: "compat-client".to_string(),
         client_pid: 9999,
         auth_token: None,
-        client_workspace_root: "/home/user/compat".to_string(),
+        client_workspace_root: "/work/client/compat".to_string(),
         preferred_engine: None,
         base_workspace_name: None,
         engine_subpath: None,

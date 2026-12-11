@@ -153,7 +153,10 @@ pub(crate) async fn resolve_symbol_ties(
                                         .await
                                         .unwrap_or_default();
                             }
-                            anyhow::bail!("{}", no_symbol_message(symbol, name, &others));
+                            anyhow::bail!(
+                                "{}",
+                                no_symbol_message(symbol, name, qualifiers, &others)
+                            );
                         }
                     }
                 }
@@ -187,7 +190,7 @@ pub(crate) async fn resolve_symbol_ties(
                             let unindexed = unindexed_declarations(remote, root, name).await;
                             anyhow::bail!(
                                 "{}{unindexed}",
-                                no_symbol_message(symbol, name, &others)
+                                no_symbol_message(symbol, name, &[], &others)
                             );
                         }
                     }

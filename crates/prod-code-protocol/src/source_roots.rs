@@ -89,17 +89,17 @@ mod tests {
     #[test]
     fn a_dependency_cache_is_told_from_another_directory() {
         for source in [
-            "/home/build/.cargo/registry/src/index.crates.io-1/demo-1.0.0/src",
-            "/Users/build/.rustup/toolchains/stable/lib/rustlib/src/rust/library/core",
-            "/home/build/go/pkg/mod/example.com/demo@v1.0.0",
+            "/srv/build/.cargo/registry/src/index.crates.io-1/demo-1.0.0/src",
+            "/srv/build/.rustup/toolchains/stable/lib/rustlib/src/rust/library/core",
+            "/srv/build/go/pkg/mod/example.com/demo@v1.0.0",
             "/srv/gopath/pkg/mod/example.com/demo@v1.0.0",
             "/usr/include/stdio.h",
         ] {
             assert!(names_source_location(Path::new(source)), "{source}");
         }
         for other in [
-            "/home/build/checkouts/second/src/lib.rs",
-            "/home/build/.cargo-notes/registry.txt",
+            "/srv/build/checkouts/second/src/lib.rs",
+            "/srv/build/.cargo-notes/registry.txt",
             "/usr/includes/stdio.h",
             "/tmp/pkg/models",
         ] {

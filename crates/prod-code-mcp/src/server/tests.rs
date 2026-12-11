@@ -215,12 +215,12 @@ async fn test_mcp_tools_call_reports_a_failed_tool_as_a_normal_response() {
 #[test]
 fn a_failed_tool_call_text_carries_the_whole_chain_of_causes() {
     let error = anyhow::anyhow!("the node closed the connection while pulling a.bin")
-        .context("cannot pull from node 10.0.0.1:9400")
+        .context("cannot pull from node 192.0.2.1:9400")
         .context("workspace sync on the open session failed");
     let text = super::dispatch::tool_error_text(&error);
     assert!(
         text.starts_with(
-            "workspace sync on the open session failed: cannot pull from node 10.0.0.1:9400: \
+            "workspace sync on the open session failed: cannot pull from node 192.0.2.1:9400: \
              the node closed the connection while pulling a.bin"
         ),
         "{text}"

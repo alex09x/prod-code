@@ -1503,7 +1503,7 @@ async fn test_tls_handshake_and_warm_request_overhead_benchmark() {
 fn test_forged_or_replayed_discovery_rejected() {
     let token = "cluster-secret-discovery-key";
     let nonce = generate_nonce().unwrap();
-    let sender_ip: IpAddr = "192.168.1.100".parse().unwrap();
+    let sender_ip: IpAddr = "192.0.2.100".parse().unwrap();
 
     // 1. Legitimate probe and reply with 128-bit challenge nonce
     let probe = format_probe_with_nonce(Some(token), Some(&nonce));
@@ -1512,7 +1512,7 @@ fn test_forged_or_replayed_discovery_rejected() {
 
     let workspaces = vec![("proj-a".to_string(), "rust".to_string(), 2)];
     let legitimate_reply = format_node_line_with_nonce(
-        "192.168.1.100:9400",
+        "192.0.2.100:9400",
         "rust,go",
         1024,
         0.05,
@@ -1566,7 +1566,7 @@ fn test_forged_or_replayed_discovery_rejected() {
     );
 
     // 4. Cross-host IP spoofing fails
-    let spoofed_ip: IpAddr = "10.0.0.1".parse().unwrap();
+    let spoofed_ip: IpAddr = "192.0.2.1".parse().unwrap();
     assert!(
         parse_node_line_with_auth_and_nonce(
             &legitimate_reply,
@@ -1579,7 +1579,7 @@ fn test_forged_or_replayed_discovery_rejected() {
     );
 
     // 5. Privacy: Minimal periodic multicast strips workspace names and detailed telemetry
-    let minimal_line = format_minimal_node_line("192.168.1.100:9400", "rust,go", Some(token));
+    let minimal_line = format_minimal_node_line("192.0.2.100:9400", "rust,go", Some(token));
     let minimal_node =
         parse_node_line_with_auth_and_nonce(&minimal_line, Some(token), Some(sender_ip), None)
             .expect("minimal announcement must parse");

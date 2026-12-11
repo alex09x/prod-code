@@ -56,7 +56,7 @@ leave Rust on Zed's rust-analyzer and point it at prod-code instead of the local
   "lsp": {
     "rust-analyzer": {
       "binary": {
-        "path": "/Users/<you>/.cargo/bin/prod-code",
+        "path": "<home>/.cargo/bin/prod-code",
         "arguments": ["lsp", "--language", "rust"]
       }
     }

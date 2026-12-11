@@ -162,7 +162,7 @@ For every target repository, execute this exact checkpoint lifecycle:
 1. Ensure the local checkout is clean: `git status --short` must return 0 uncommitted changes.
 2. Verify node health: `prod-code -r <node> status` (record memory RSS, uptime, ping RTT).
 3. Clean remote workspace on target node to ensure 100% cold baseline:
-   `ssh alex09x@<node> "rm -rf /home/alex09x/prod-code-storage/workspaces/<workspace_name>"`
+   `ssh alex09x@<node> "rm -rf <storage_root>/workspaces/<workspace_name>"`
 
 ### Step 1: Ingestion & Cold Sync Benchmark
 1. Run cold sync: `prod-code -r <node> sync`.

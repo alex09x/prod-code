@@ -25,6 +25,7 @@ mod module_members;
 pub mod nested_projects;
 mod nested_swift;
 mod reexport;
+mod refusal;
 mod relative;
 pub mod resolve;
 pub mod search;

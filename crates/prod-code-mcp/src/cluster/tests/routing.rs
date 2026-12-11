@@ -40,7 +40,7 @@ fn parses_auto_discovery_seeds() {
 
 #[test]
 fn rendezvous_is_stable_and_spreads() {
-    let nodes = parse_remotes("10.0.0.1:9400,10.0.0.2:9400,10.0.0.3:9400").unwrap();
+    let nodes = parse_remotes("192.0.2.1:9400,192.0.2.2:9400,192.0.2.3:9400").unwrap();
     let a = rendezvous_order(&nodes, "repo-a");
     assert_eq!(a, rendezvous_order(&nodes, "repo-a"));
     assert_eq!(a.len(), 3);
@@ -61,9 +61,9 @@ fn rendezvous_is_stable_and_spreads() {
 
 #[test]
 fn quietest_prefers_low_load_then_rendezvous_order() {
-    let a: SocketAddr = "10.0.0.1:9400".parse().unwrap();
-    let b: SocketAddr = "10.0.0.2:9400".parse().unwrap();
-    let c: SocketAddr = "10.0.0.3:9400".parse().unwrap();
+    let a: SocketAddr = "192.0.2.1:9400".parse().unwrap();
+    let b: SocketAddr = "192.0.2.2:9400".parse().unwrap();
+    let c: SocketAddr = "192.0.2.3:9400".parse().unwrap();
     assert_eq!(
         choose_quietest(&[(a, Some(0.8)), (b, Some(0.1)), (c, None)]),
         Some(b)

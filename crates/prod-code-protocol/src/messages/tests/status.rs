@@ -60,7 +60,7 @@ fn a_status_without_index_states_decodes_and_one_with_them_round_trips() {
         workspace_indexes: vec![
             WorkspaceIndex::new("shop", IndexPhase::Built),
             WorkspaceIndex::new("shop--wt-1a2b", IndexPhase::Idle),
-            WorkspaceIndex::failed("shop--wt-9", "cannot run /home/me/shop/build.rs: exit 1"),
+            WorkspaceIndex::failed("shop--wt-9", "cannot run /work/shop/build.rs: exit 1"),
         ],
         ..status
     };
@@ -230,21 +230,21 @@ fn congestion_score_reflects_load_memory_disk_and_density() {
 fn an_error_path_with_spaces_is_reduced_to_its_file_name() {
     use super::super::index_state::short_error;
     assert_eq!(
-        short_error("cannot read /home/alice/My Project/file.rs"),
+        short_error("cannot read /work/area/My Project/file.rs"),
         "cannot read file.rs"
     );
     assert_eq!(
-        short_error("cannot read /home/alice/My Project/file.rs: exit 1"),
+        short_error("cannot read /work/area/My Project/file.rs: exit 1"),
         "cannot read file.rs: exit 1"
     );
-    let none = short_error("no index under /home/alice/My Project");
-    assert!(!none.contains("alice") && !none.contains("home"), "{none}");
-    let many = short_error("cannot read /home/alice/My Private Project/file.rs");
+    let none = short_error("no index under /work/area/My Project");
+    assert!(!none.contains("area") && !none.contains("work"), "{none}");
+    let many = short_error("cannot read /work/area/My Private Project/file.rs");
     assert_eq!(many, "cannot read file.rs");
-    let many = short_error("cannot read /home/alice/My Private Project/file.rs: exit 1");
+    let many = short_error("cannot read /work/area/My Private Project/file.rs: exit 1");
     assert_eq!(many, "cannot read file.rs: exit 1");
     assert_eq!(
-        short_error("cannot run /home/me/shop/build.rs: exit 1"),
+        short_error("cannot run /work/shop/build.rs: exit 1"),
         "cannot run build.rs: exit 1"
     );
 }
@@ -258,7 +258,7 @@ fn an_unpunctuated_path_keeps_the_error_after_it() {
         "failed index permission denied"
     );
     assert_eq!(
-        short_error("cannot open /home/alice/shop/db: no such file"),
+        short_error("cannot open /work/shop/db: no such file"),
         "cannot open db: no such file"
     );
 }
