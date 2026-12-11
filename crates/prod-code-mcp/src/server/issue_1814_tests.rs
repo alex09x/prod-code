@@ -39,23 +39,32 @@ fn text(response: &serde_json::Value) -> String {
 /// does: each probe of the rebalance tick waits out its own reply timeout. Resolves `probed`
 /// when the first probe connects.
 async fn stalled_node(probed: Arc<tokio::sync::Notify>) -> SocketAddr {
+    stalled_node_holding(probed).await.0
+}
+
+type Held = Arc<std::sync::Mutex<Vec<tokio::net::TcpStream>>>;
+
+/// Like [`stalled_node`], and also hands out the accepted sockets so a test can see whether
+/// the probing side still waits on them.
+async fn stalled_node_holding(probed: Arc<tokio::sync::Notify>) -> (SocketAddr, Held) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    let held: Held = Arc::default();
+    let keep = held.clone();
     tokio::spawn(async move {
-        let mut held = Vec::new();
         while let Ok((socket, _)) = listener.accept().await {
+            keep.lock().unwrap().push(socket);
             probed.notify_one();
-            held.push(socket);
         }
     });
-    addr
+    (addr, held)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn issue_1814_fast_calls_are_answered_while_a_rebalance_status_probe_stalls() {
     let ws = Workspace::new(&[("Cargo.toml", CARGO), ("src/lib.rs", LIB)]);
     let probed = Arc::new(tokio::sync::Notify::new());
-    let node = stalled_node(probed.clone()).await;
+    let (node, held) = stalled_node_holding(probed.clone()).await;
     let mut reload = Reload::new(None);
     reload.rebalance_every = Duration::from_millis(20);
     let (client, server) = tokio::io::duplex(64 * 1024);
@@ -73,7 +82,8 @@ async fn issue_1814_fast_calls_are_answered_while_a_rebalance_status_probe_stall
         .await
         .expect("the rebalance tick asks the node for its status");
 
-    let sent = Instant::now();
+    // The node never answers its status request, so any response received below arrived
+    // while the probe was still stalled: that ordering is the proof, not an elapsed bound.
     send(&mut client, r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).await;
     // A call refused before it reaches any node: its answer comes from a tool task, so it
     // also shows that finished calls are delivered while the probe waits.
@@ -84,21 +94,33 @@ async fn issue_1814_fast_calls_are_answered_while_a_rebalance_status_probe_stall
     .await;
     let mut ids = Vec::new();
     for _ in 0..2 {
-        let response =
-            tokio::time::timeout(Duration::from_millis(1_500), next_response(&mut client))
-                .await
-                .expect("the stdio loop answers while the status probe stalls");
+        let response = tokio::time::timeout(Duration::from_secs(30), next_response(&mut client))
+            .await
+            .expect("the stdio loop answers while the status probe stalls");
         ids.push(response["id"].as_i64().unwrap());
     }
     ids.sort();
     assert_eq!(ids, [1, 2]);
-    let elapsed = sent.elapsed();
-    assert!(
-        elapsed < Duration::from_millis(600),
-        "fast calls waited {elapsed:?} behind the rebalance probe"
-    );
+    // Signal, not timing: the probe is still waiting for its reply when the answers have
+    // arrived. A probe that had given up (or a loop that waited for its reply timeout) would
+    // have closed its connection to the node by now.
+    {
+        let held = held.lock().unwrap();
+        assert!(!held.is_empty(), "the probe connected to the node");
+        for socket in held.iter() {
+            let mut buf = [0u8; 4096];
+            loop {
+                match socket.try_read(&mut buf) {
+                    Ok(0) => panic!("the probe was already finished when the calls were answered"),
+                    Ok(_) => continue,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(e) => panic!("unexpected read error: {e}"),
+                }
+            }
+        }
+    }
     drop(client);
-    let stopped = tokio::time::timeout(Duration::from_secs(2), handle).await;
+    let stopped = tokio::time::timeout(Duration::from_secs(30), handle).await;
     assert!(
         stopped.is_ok(),
         "the loop stops at the end of input without waiting for the probe"
@@ -123,7 +145,9 @@ async fn issue_1814_a_pinned_workspace_starts_no_background_probe() {
         rebalancer.start_under(&pinned, node, &ws.root());
         assert!(!rebalancer.is_running(), "{mode:?}");
     }
-    let quiet = tokio::time::timeout(Duration::from_millis(300), probed.notified()).await;
+    // The state check above is the deterministic part; this window can only lose a pass on a
+    // fast machine, never fail on a slow one, since a late probe still lands in the window.
+    let quiet = tokio::time::timeout(Duration::from_secs(1), probed.notified()).await;
     assert!(
         quiet.is_err(),
         "a pinned workspace asked its node for status"
@@ -184,12 +208,12 @@ async fn issue_1814_a_failover_retry_spends_what_is_left_of_the_first_budget() {
     let call = json!({
         "jsonrpc": "2.0", "id": 11, "method": "tools/call",
         "params": { "name": "code_definition", "arguments": {
-            "path": "src/lib.rs", "line": 1, "character": 8, "body": false, "budget_ms": 600
+            "path": "src/lib.rs", "line": 1, "character": 8, "body": false, "budget_ms": 8000
         }}
     });
     let started = Instant::now();
     let response = handle_mcp_request_with(&mut remote, &ws.root(), call, move |_, _| async move {
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        tokio::time::sleep(Duration::from_millis(4000)).await;
         Some(live)
     })
     .await
@@ -202,9 +226,11 @@ async fn issue_1814_a_failover_retry_spends_what_is_left_of_the_first_budget() {
         "the retry ran on the node discovery found: {text}"
     );
     assert_eq!(response["result"]["isError"], true, "{text}");
-    assert!(text.contains("600 ms"), "{text}");
+    assert!(text.contains("8000 ms"), "{text}");
+    // Discovery spends half the budget, so a retry with a fresh budget would end about 12 s
+    // after the start; the remainder-only retry ends at the first budget, near 8 s.
     assert!(
-        elapsed < Duration::from_millis(900),
+        elapsed < Duration::from_millis(10_000),
         "the retry was given a fresh budget: {elapsed:?} {text}"
     );
 }
