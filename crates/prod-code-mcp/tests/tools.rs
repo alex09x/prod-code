@@ -3708,6 +3708,46 @@ async fn a_name_only_fuzzy_hits_answer_is_refused_with_the_closest_names() {
 /// block for it; both the nested outline of a language server and the flat one of the
 /// gateway's own engine are read. A fuzzy hit for the member's name is not taken.
 #[tokio::test]
+async fn qualified_typescript_private_methods_use_the_requested_class_outline() {
+    let ws = Workspace::new(&[(
+        "index.ts",
+        "class Alpha {\n  #run() {}\n  publicRun() {}\n}\nclass Beta {\n  #run() {}\n}\n",
+    )]);
+    let root = ws.root();
+    let file = root.join("index.ts");
+    let index_file = file.clone();
+    let gateway = ScriptedGateway::start(move |method, params| match method {
+        "workspace/symbol" => match params["query"].as_str() {
+            Some("Alpha") => serde_json::json!([answers::symbol("Alpha", 5, &index_file, 1, 7)]),
+            Some("Beta") => serde_json::json!([answers::symbol("Beta", 5, &index_file, 5, 7)]),
+            _ => serde_json::json!([]),
+        },
+        "textDocument/documentSymbol" => {
+            let mut alpha = answers::document_symbol("Alpha", 5, 1, 4, 7);
+            alpha["children"] = serde_json::json!([
+                answers::document_symbol("#run", 6, 2, 2, 3),
+                answers::document_symbol("publicRun", 6, 3, 3, 3)
+            ]);
+            let mut beta = answers::document_symbol("Beta", 5, 5, 7, 7);
+            beta["children"] = serde_json::json!([answers::document_symbol("#run", 6, 6, 6, 3)]);
+            serde_json::json!([alpha, beta])
+        }
+        _ => serde_json::Value::Null,
+    })
+    .await;
+    for (symbol, line) in [
+        ("Alpha::#run", 2),
+        ("Beta::#run", 6),
+        ("Alpha::publicRun", 3),
+    ] {
+        let hit = prod_code_mcp::tools::resolve_symbol(gateway.addr(), &root, symbol, None)
+            .await
+            .expect(symbol);
+        assert_eq!((hit.path, hit.line, hit.col), (file.clone(), line, 3));
+    }
+}
+
+#[tokio::test]
 async fn a_qualified_field_resolves_through_the_types_outline() {
     let source = "pub struct RemoteOutcome {\n    pub relaid_files: usize,\n}\n\nimpl RemoteOutcome {\n    pub fn merge(&mut self) {}\n}\n\npub fn relay_files_elsewhere() {}\n";
     let ws = Workspace::new(&[("src/lib.rs", source)]);
