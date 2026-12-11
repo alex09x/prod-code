@@ -147,7 +147,7 @@ fn remote_exec_stream_and_result_round_trip() {
     let result = RemoteExecResult {
         exit_code: Some(1),
         duration_ms: 1250,
-        server_workspace_root: "/home/alex/storage/ws".into(),
+        server_workspace_root: "/srv/storage/ws".into(),
         timed_out: false,
         error: None,
         usage: Some(ExecUsage {

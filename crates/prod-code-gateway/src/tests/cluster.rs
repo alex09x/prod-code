@@ -311,7 +311,7 @@ async fn a_handshake_without_memory_for_its_engine_is_refused_for_capacity() {
             admission::LOAD_SETTLE,
         ),
     )));
-    let client_root = "/home/dev/app";
+    let client_root = "/client/dev/app";
     let server_root = workspace::resolve_server_workspace(&state.storage_root, client_root, None);
     std::fs::create_dir_all(&server_root).unwrap();
     let state = Arc::new(state);

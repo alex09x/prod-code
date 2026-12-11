@@ -318,15 +318,15 @@ async fn an_unanswered_request_leaves_the_connection_usable() {
 
 #[tokio::test]
 async fn a_scripted_redirect_is_sent_and_ends_the_connection() {
-    let gw =
-        ScriptedGateway::start(|_, _| json!({"redirect": "10.0.0.9:9400", "reason": "busy"})).await;
+    let gw = ScriptedGateway::start(|_, _| json!({"redirect": "192.0.2.9:9400", "reason": "busy"}))
+        .await;
     let mut c = connect(&gw).await;
     match ask(&mut c, lsp(1, "textDocument/hover", Value::Null)).await {
         WireMessage::Redirect {
             target_addr,
             reason,
         } => {
-            assert_eq!(target_addr, "10.0.0.9:9400");
+            assert_eq!(target_addr, "192.0.2.9:9400");
             assert_eq!(reason.as_deref(), Some("busy"));
         }
         other => panic!("{other:?}"),

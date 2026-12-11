@@ -17,10 +17,10 @@ bind = "0.0.0.0:9400"
 storage = "/srv/prod-code/workspaces"
 
 # Advertised host:port for peers and clients
-# advertise = "192.168.1.50:9400"
+# advertise = "192.0.2.50:9400"
 
 # Cluster peer addresses (comma-separated or empty)
-# peers = "192.168.1.51:9400,192.168.1.52:9400"
+# peers = "192.0.2.51:9400,192.0.2.52:9400"
 
 # Languages served (empty means all installed engines)
 # engines = ["rust", "go", "cpp", "python", "swift"]

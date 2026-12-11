@@ -344,7 +344,7 @@ mod tests {
     fn classify_error_does_not_mistake_a_word_for_an_io_error() {
         assert_eq!(
             classify_error(
-                "/home/x/.cargo/registry/src/a/b.rs is not a readable source location on this gateway",
+                "/srv/x/.cargo/registry/src/a/b.rs is not a readable source location on this gateway",
                 None
             ),
             "refused"

@@ -179,18 +179,18 @@ async fn frames_are_read_whatever_the_case_of_their_headers() {
 
 #[test]
 fn initialize_reaches_the_server_on_its_paths_without_the_editors_process() {
-    let translator = PathTranslator::new("/Users/dev/app", "/srv/workspaces/app");
-    let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":4242,"rootUri":"file:///Users/dev/app","rootPath":"/Users/dev/app"}}"#;
+    let translator = PathTranslator::new("/client/dev/app", "/srv/workspaces/app");
+    let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":4242,"rootUri":"file:///client/dev/app","rootPath":"/client/dev/app"}}"#;
     let sent: serde_json::Value = serde_json::from_str(&to_server(&translator, init)).unwrap();
     assert_eq!(sent["params"]["processId"], serde_json::Value::Null);
     assert_eq!(sent["params"]["rootUri"], "file:///srv/workspaces/app");
     assert_eq!(sent["params"]["rootPath"], "/srv/workspaces/app");
     // Other requests keep their JSON values while locations are translated.
-    let hover = r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///Users/dev/app/src/lib.rs"}}}"#;
+    let hover = r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///client/dev/app/src/lib.rs"}}}"#;
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&to_server(&translator, hover)).unwrap(),
         serde_json::from_str::<serde_json::Value>(
-            &hover.replace("/Users/dev/app", "/srv/workspaces/app")
+            &hover.replace("/client/dev/app", "/srv/workspaces/app")
         )
         .unwrap()
     );

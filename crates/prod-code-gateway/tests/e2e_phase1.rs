@@ -189,7 +189,7 @@ async fn test_full_phase1_e2e_flow() {
         let stream = TcpStream::connect(server_addr).await.unwrap();
         let mut framed = Framed::new(stream, ProdCodeCodec::new());
 
-        let client_root = "/Users/dev/Documents/workspace/my-cool-project";
+        let client_root = "/ws/dev/Documents/workspace/my-cool-project";
         framed
             .send(WireMessage::HandshakeRequest(HandshakeRequest {
                 protocol_version: PROTOCOL_VERSION,
@@ -444,7 +444,7 @@ async fn transparent_gateway_redirection_e2e() {
     // 3. Client connects to Node A, receives redirect, transparently reconnects to Node B
     let mut current_remote = node_a_addr;
     let mut redirect_count = 0;
-    let client_root = "/Users/dev/Documents/workspace/my-redirect-project";
+    let client_root = "/ws/dev/Documents/workspace/my-redirect-project";
 
     let (mut framed, handshake_resp) = loop {
         let stream = TcpStream::connect(current_remote).await.unwrap();

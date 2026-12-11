@@ -38,7 +38,7 @@ fn test_resolve_server_workspace_generic_worktree_mapping() {
     assert_ne!(resolve_server_workspace(storage, wt1b, None), res1);
 
     // 2. In-repo dot-worktrees pattern: .../project-beta/.worktrees/branch-1
-    let wt2 = "/home/dev/projects/project-beta/.worktrees/branch-1";
+    let wt2 = "/mnt/dev/projects/project-beta/.worktrees/branch-1";
     let res2 = resolve_server_workspace(storage, wt2, None);
     assert_eq!(
         res2,
@@ -47,13 +47,13 @@ fn test_resolve_server_workspace_generic_worktree_mapping() {
     assert!(res2.is_dir());
 
     // 3. Worktree with explicit base name provided by client
-    let wt3 = "/Users/dev/scratch/temp-worktree";
+    let wt3 = "/mnt/dev/scratch/temp-worktree";
     let res3 = resolve_server_workspace(storage, wt3, Some("core-service"));
     assert_eq!(res3, storage.join("core-service"));
     assert!(res3.is_dir());
 
     // 4. Standard repository folder
-    let std_repo = "/Users/dev/workspace/payment-gateway";
+    let std_repo = "/mnt/dev/workspace/payment-gateway";
     let res4 = resolve_server_workspace(storage, std_repo, None);
     assert_eq!(res4, storage.join("payment-gateway"));
     assert!(res4.is_dir());
@@ -69,7 +69,7 @@ fn test_resolve_server_workspace_canonicalizes_symlink_storage_root() {
     std::fs::create_dir_all(&real_storage).unwrap();
     let storage_alias = temp.path().join("storage-alias");
     symlink(&real_storage, &storage_alias).unwrap();
-    let client_root = "/home/dev/workspace/project";
+    let client_root = "/mnt/dev/workspace/project";
 
     let target = server_workspace_path(&storage_alias, client_root, None);
     let resolved = resolve_server_workspace(&storage_alias, client_root, None);

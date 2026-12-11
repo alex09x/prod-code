@@ -47,7 +47,7 @@ partial: a clangd index and a Swift module cache shared across worktree copies, 
     - TCP_NODELAY and keepalive (30 s idle, 10 s probes, 3 retries, #256) are set on both ends. Socket buffers configurable via `PROD_CODE_TCP_BUFFER_SIZE`, `PROD_CODE_TCP_RECV_BUFFER`, and `PROD_CODE_TCP_SEND_BUFFER`.
     - Unix domain socket transport (`AnyStream::Unix`, `--socket-path` / `PROD_CODE_SOCKET`) implemented in #659; Windows named-pipe transport (`AnyStream::NamedPipe`, `connect_named_pipe`) implemented.
 - [x] **1.2. Bi-directional Path Translation**
-  - Canonical URI/path rewriting between client workspace roots (`file:///Users/me/...`) and remote server paths (`file:///srv/prod-code/workspaces/...`).
+  - Canonical URI/path rewriting between client workspace roots (`file:///path/to/workspace/...`) and remote server paths (`file:///srv/prod-code/workspaces/...`).
   - Support for Git worktree patterns (shared common Git dir, isolated working trees).
   - The editor's remote-file mirror shares the structured location traversal (#568): source,
     edit and documentation text remain unchanged, encoded paths round-trip, and URI keys in

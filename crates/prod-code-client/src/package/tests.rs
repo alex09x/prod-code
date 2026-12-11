@@ -24,11 +24,11 @@ fn test_detect_package_type() {
         PackageType::Homebrew
     );
     assert_eq!(
-        detect_package_type(Path::new("/Users/alex09x/.local/bin/prod-code")),
+        detect_package_type(Path::new("/srv/example/.local/bin/prod-code")),
         PackageType::LocalUserBinary
     );
     assert_eq!(
-        detect_package_type(Path::new("/Users/alex09x/.cargo/bin/prod-code")),
+        detect_package_type(Path::new("/srv/example/.cargo/bin/prod-code")),
         PackageType::CargoBin
     );
 }
@@ -132,7 +132,7 @@ fn detect_package_type_table() {
     for exe in [
         "/opt/homebrew/bin/prod-code",
         "/usr/local/Cellar/prod-code/1/bin/prod-code",
-        "/home/u/Cellar/prod-code",
+        "/srv/example/Cellar/prod-code",
     ] {
         assert_eq!(
             detect_package_type_with_fs(Path::new(exe), only("/etc/debian_version")),
@@ -182,11 +182,11 @@ fn detect_package_type_table() {
         PackageType::Unknown
     );
     assert_eq!(
-        detect_package_type_with_fs(Path::new("/home/u/.local/bin/prod-code"), none),
+        detect_package_type_with_fs(Path::new("/srv/example/.local/bin/prod-code"), none),
         PackageType::LocalUserBinary
     );
     assert_eq!(
-        detect_package_type_with_fs(Path::new("/home/u/.cargo/bin/prod-code"), none),
+        detect_package_type_with_fs(Path::new("/srv/example/.cargo/bin/prod-code"), none),
         PackageType::CargoBin
     );
 }
