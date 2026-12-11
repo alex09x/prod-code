@@ -439,7 +439,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn multi_candidate_shared_budget_returns_partial_result_when_expired() {
         super::reference_deadline_tests::run().await;
     }

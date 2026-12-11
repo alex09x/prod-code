@@ -47,4 +47,6 @@ oxc_span = "=0.146.0"
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# Lets a test freeze the clock once a scripted query has started (tokio::time::pause).
+tokio = { workspace = true, features = ["test-util"] }
 prod-code-testkit = { path = "../prod-code-testkit" }

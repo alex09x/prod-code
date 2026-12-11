@@ -22,6 +22,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::Framed;
 
 const PACKAGE: &str = "// swift-tools-version: 5.9\n";
+// The largest budget a references call accepts. It only has to outlast the work before the
+// query starts; the test does not wait for it, because the clock is paused for the whole test.
+const BUDGET_MS: u64 = 50_000;
 
 async fn reference_gateway(
     first: std::path::PathBuf,
@@ -119,6 +122,9 @@ async fn serve_reference_gateway(
                     ]),
                     Some("textDocument/references") => {
                         query_started.store(true, Ordering::SeqCst);
+                        // The clock has been frozen since the test began, so the budget has
+                        // not moved. Once this flag is set the runtime goes idle on the
+                        // never-answered query and advances straight to the budget's expiry.
                         std::future::pending::<()>().await;
                         serde_json::Value::Null
                     }
@@ -156,14 +162,27 @@ pub(super) async fn run() {
     let addr = reference_gateway(first, second, Arc::clone(&query_started)).await;
     let root = ws.root();
 
+    // The test runs on a paused clock, which a runtime advances whenever it has nothing
+    // ready. Keep one task ready until the query starts, so symbol resolution, sync and
+    // handshake cannot consume the budget however slowly they run.
+    let hold = Arc::clone(&query_started);
+    let hold_clock = tokio::spawn(async move {
+        while !hold.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    });
+
     let result = execute_tool(
         addr,
         &root,
         "code_references",
-        serde_json::json!({ "symbol": "handleEvent", "budget_ms": 100 }),
+        // The clock is frozen until the scripted reference query arrives and never
+        // answers it, so the budget can expire only after the query has started.
+        serde_json::json!({ "symbol": "handleEvent", "budget_ms": BUDGET_MS }),
     )
     .await
     .unwrap();
+    hold_clock.await.unwrap();
 
     let McpContentItem::Text { text } = &result.content[0];
     assert!(
