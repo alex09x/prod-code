@@ -13,8 +13,7 @@ use super::matching::{
     ambiguous_candidates_error, bare_symbol_name, dedup_ties, no_symbol_message, qualifier_matches,
 };
 use super::sources::{
-    find_identifier_on_line, identifier_at, identifier_starts_at, is_extension_declaration,
-    is_use_declaration, remote_sources, source_text,
+    identifier_starts_at, is_extension_declaration, is_use_declaration, remote_sources, source_text,
 };
 use super::stdlib_hits::find_stdlib_or_usage_hits;
 use super::type_members::type_members;
@@ -213,34 +212,12 @@ pub(crate) async fn resolve_symbol_ties(
     let remote_texts = remote_sources(remote, &exact).await;
     // An explicit owner is not enough when the index or outline is stale. Qualified lookup
     // must point at the requested name in readable source, not merely rank that hit lower.
+    // A bare name gets the same check (#2147): a hit whose line holds another declaration
+    // moves to the name's current row or is dropped, never answered as the other function.
     let exact = if qualifier.is_some() {
-        let mut verified: Vec<SymbolHit> = Vec::new();
-        for mut hit in exact {
-            let bare = bare_symbol_name(&hit.name);
-            let raw_bare = bare.split(['(', '<']).next().unwrap_or(bare);
-            let matches_exact =
-                identifier_at(&hit.path, &remote_texts, hit.line, hit.col, &hit.name)
-                    || identifier_at(&hit.path, &remote_texts, hit.line, hit.col, bare);
-            if matches_exact {
-                // A position already on the name stays. A stale one moves to the name's place on
-                // the line, as an LSP column in UTF-16 code units (#1420).
-                if let Some(text) = source_text(&hit.path, &remote_texts)
-                    && let Some(row) = text.lines().nth(hit.line.saturating_sub(1) as usize)
-                    && !identifier_starts_at(row, hit.col, raw_bare)
-                    && let Some(col_idx) = find_identifier_on_line(row, raw_bare)
-                {
-                    hit.col = row[..col_idx].encode_utf16().count() as u32 + 1;
-                }
-                verified.push(hit);
-            }
-        }
-        anyhow::ensure!(
-            !verified.is_empty(),
-            "no verified symbol named `{symbol}`: the index or outline positions do not match readable current source; refresh the project index or supply a current source position"
-        );
-        verified
+        super::verify_hits::verify_qualified(symbol, exact, &remote_texts)?
     } else {
-        exact
+        super::verify_hits::verify_unqualified(symbol, exact, &remote_texts)?
     };
     let hint_str = hint.map(|h| {
         let resolved = if h.is_absolute() {

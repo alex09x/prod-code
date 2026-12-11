@@ -113,9 +113,10 @@ async fn serve_reference_gateway(
                             "referencesProvider": true
                         }
                     }),
+                    // LSP kind 6: a method, which is what the sources declare on that row.
                     Some("workspace/symbol") => serde_json::json!([
-                        answers::symbol("handleEvent", 2, &first, 2, 10),
-                        answers::symbol("handleEvent", 2, &second, 2, 10),
+                        answers::symbol("handleEvent", 6, &first, 2, 10),
+                        answers::symbol("handleEvent", 6, &second, 2, 10),
                     ]),
                     Some("textDocument/references") => {
                         query_started.store(true, Ordering::SeqCst);

@@ -14,9 +14,12 @@
 
 use prod_code_testkit::{ScriptedGateway, Workspace, answers};
 
+const CARGO: &str = "[package]\nname = \"qualified_fixture\"\nversion = \"0.1.0\"\n";
+
 #[tokio::test]
 async fn a_stale_prefix_is_not_the_requested_name() {
     let ws = Workspace::new(&[
+        ("Cargo.toml", CARGO),
         ("src/lib.rs", "pub mod m;\n"),
         ("src/m.rs", "pub fn runner() {}\n"),
     ]);
@@ -39,6 +42,7 @@ async fn a_stale_prefix_is_not_the_requested_name() {
 async fn a_column_after_supplementary_characters_stays_in_utf16_units() {
     let line = "const FACE: &str = \"😀😀\"; pub fn record() {}";
     let ws = Workspace::new(&[
+        ("Cargo.toml", CARGO),
         ("src/lib.rs", "pub mod m;\n"),
         ("src/m.rs", &format!("{line}\n")),
     ]);

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **A Bare Symbol Name Is Checked Against the Current Source** (#2147): `code_definition {symbol: "helper_b"}` and the other symbol-taking tools checked an index hit against the source only for a qualified name (`Type::name`). When rows were inserted above a function after it was indexed, a bare name answered with the body of whichever function now sat at the old row. A bare-name hit from an index is now kept only where the current source still declares the name on its line, with a stale column on that line corrected. A line that only calls or mentions the name (inside another function, in a comment or in a string) is not a declaration, even when the name starts at the indexed column. A declaration of the same name and of another kind on that line is not the hit either: a struct that now stands where the function was, or the field on the old row of its getter. Such a hit moves to the file's only current declaration of the name, or is dropped. When no hit is left the call refuses and says the index is behind the source. Rust is judged from its syntax tree. Other languages are judged lexically and keep a position in any form the reader cannot rule out (a Go method after its receiver, a C prototype, a class method, a JSON key). Hits whose file cannot be read stay as before, and dependency sources are checked through the text read from the build node.
+
 ## v0.3.75 — 2026-12-10
 
 ### Added

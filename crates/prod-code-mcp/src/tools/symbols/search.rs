@@ -358,7 +358,7 @@ fn enclosing_container_header(trimmed: &str) -> Option<String> {
     None
 }
 
-fn inferred_declaration_kind(trimmed: &str, in_container: bool) -> &'static str {
+pub(super) fn inferred_declaration_kind(trimmed: &str, in_container: bool) -> &'static str {
     for (kw, kind) in [
         ("struct ", "Struct"),
         ("class ", "Class"),
