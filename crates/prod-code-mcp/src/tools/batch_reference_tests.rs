@@ -162,12 +162,25 @@ pub(super) async fn run() {
     let addr = reference_gateway(first, second, Arc::clone(&query_started)).await;
     let root = ws.root();
 
+    // A wall-clock watchdog releases the holder if setup stalls on a paused timer.
+    let setup_expired = Arc::new(AtomicBool::new(false));
+    let watchdog_expired = Arc::clone(&setup_expired);
+    let (watchdog_cancel, watchdog_wait) = std::sync::mpsc::channel::<()>();
+    let watchdog = std::thread::spawn(move || {
+        if watchdog_wait
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .is_err()
+        {
+            watchdog_expired.store(true, Ordering::SeqCst);
+        }
+    });
+
     // The test runs on a paused clock, which a runtime advances whenever it has nothing
     // ready. Keep one task ready until the query starts, so symbol resolution, sync and
     // handshake cannot consume the budget however slowly they run.
     let hold = Arc::clone(&query_started);
     let hold_clock = tokio::spawn(async move {
-        while !hold.load(Ordering::SeqCst) {
+        while !hold.load(Ordering::SeqCst) && !setup_expired.load(Ordering::SeqCst) {
             tokio::task::yield_now().await;
         }
     });
@@ -185,6 +198,8 @@ pub(super) async fn run() {
     // The tool has returned: stop holding the clock even if the query never started, so a
     // setup regression fails the assertion below instead of hanging the suite.
     hold_clock.abort();
+    drop(watchdog_cancel);
+    watchdog.join().unwrap();
 
     let McpContentItem::Text { text } = &result.content[0];
     assert!(
