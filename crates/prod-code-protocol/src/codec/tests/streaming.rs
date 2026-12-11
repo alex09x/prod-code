@@ -196,7 +196,7 @@ fn test_codec_nul_marker_fails_when_nul_missing() {
         client_name: "missing-nul-client".to_string(),
         client_pid: 4321,
         auth_token: None,
-        client_workspace_root: "/home/user/missing".to_string(),
+        client_workspace_root: "/work/client/missing".to_string(),
         preferred_engine: None,
         base_workspace_name: None,
         engine_subpath: None,

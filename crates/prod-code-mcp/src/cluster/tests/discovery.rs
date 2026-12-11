@@ -142,9 +142,9 @@ async fn default_loopback_remote_falls_back_to_remembered_placement_when_dead() 
 
 #[test]
 fn choose_best_node_picks_lowest_congestion_score() {
-    let node1: SocketAddr = "10.0.0.1:9400".parse().unwrap();
-    let node2: SocketAddr = "10.0.0.2:9400".parse().unwrap();
-    let node3: SocketAddr = "10.0.0.3:9400".parse().unwrap();
+    let node1: SocketAddr = "192.0.2.1:9400".parse().unwrap();
+    let node2: SocketAddr = "192.0.2.2:9400".parse().unwrap();
+    let node3: SocketAddr = "192.0.2.3:9400".parse().unwrap();
 
     let candidates = vec![(node1, 1.45), (node2, 0.05), (node3, 0.82)];
 

@@ -59,7 +59,7 @@ async fn a_node_path_is_named_by_its_local_copy_and_back() {
     let cache = tempfile::tempdir().unwrap();
     std::fs::write(checkout.path().join("lib.rs"), "fn main() {}\n").unwrap();
     let std_file =
-        "/home/dev/.rustup/toolchains/stable/lib/rustlib/src/rust/library/alloc/src/vec/mod.rs";
+        "/srv/example/.rustup/toolchains/stable/lib/rustlib/src/rust/library/alloc/src/vec/mod.rs";
     let generated = "/srv/workspaces/app/target/debug/build/app-1/out/gen.rs";
     let (remote, reads) = node(HashMap::from([
         (std_file.to_string(), "pub struct Vec;\n".to_string()),
@@ -149,7 +149,7 @@ fn retarget_keeps_translation_for_an_already_open_mirror_uri() {
     let cache = tempfile::tempdir().unwrap();
     let old_remote = "127.0.0.1:9401".parse().unwrap();
     let new_remote = "127.0.0.1:9402".parse().unwrap();
-    let node_file = Path::new("/home/dev/.cargo/registry/src/lib.rs");
+    let node_file = Path::new("/srv/example/.cargo/registry/src/lib.rs");
     let files = RemoteFiles::new(
         old_remote,
         checkout.path(),
@@ -199,7 +199,7 @@ fn ordinary_messages_skip_the_mirror_parse() {
     assert_eq!(files.to_node(&did_open), did_open);
     assert_eq!(parses(), before, "an ordinary message is not parsed");
 
-    let node_file = Path::new("/home/dev/.cargo/registry/src/lib.rs");
+    let node_file = Path::new("/srv/example/.cargo/registry/src/lib.rs");
     let copy = files.mirror_path(node_file).unwrap();
     let plain = format!(
         r#"{{"textDocument":{{"uri":"file://{}"}}}}"#,

@@ -20,7 +20,7 @@ async fn cert_cli_init_ca_node_pin_and_verify_cycle() {
     run_cert(CertCommands::Init {
         out_dir: out_dir.clone(),
         server_name: Some("cluster.internal".to_string()),
-        ips: vec!["10.0.0.5".to_string()],
+        ips: vec!["192.0.2.5".to_string()],
         json: true,
     })
     .await
@@ -56,7 +56,7 @@ async fn cert_cli_init_ca_node_pin_and_verify_cycle() {
         cert_file: node_crt.clone(),
         key_file: None,
         ca_cert: Some(ca_crt.clone()),
-        server_name: Some("10.0.0.5".to_string()),
+        server_name: Some("192.0.2.5".to_string()),
         pin: None,
     })
     .await

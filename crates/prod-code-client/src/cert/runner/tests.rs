@@ -71,7 +71,7 @@ async fn invalid_ip_addresses_are_refused_by_init_and_node() {
     let err = run_cert(CertCommands::Init {
         out_dir: temp.path().join("never"),
         server_name: None,
-        ips: vec!["10.0.0.1".to_string(), "300.1.1.1".to_string()],
+        ips: vec!["192.0.2.1".to_string(), "300.1.1.1".to_string()],
         json: false,
     })
     .await

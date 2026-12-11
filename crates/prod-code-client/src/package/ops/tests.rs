@@ -25,11 +25,11 @@ fn status<'a>(exe: &'a Path, up_to_date: bool) -> LocalStatus<'a> {
 
 #[test]
 fn status_json_has_every_field() {
-    let exe = Path::new("/home/u/.cargo/bin/prod-code");
+    let exe = Path::new("/srv/example/.cargo/bin/prod-code");
     assert_eq!(
         status(exe, false).to_json(),
         json!({
-            "executable_path": "/home/u/.cargo/bin/prod-code",
+            "executable_path": "/srv/example/.cargo/bin/prod-code",
             "package_type": "Cargo Binary (~/.cargo/bin)",
             "version": "1.2.3",
             "latest_release": "v1.3.0",
@@ -42,11 +42,11 @@ fn status_json_has_every_field() {
 
 #[test]
 fn status_text_reports_update_available_or_up_to_date() {
-    let exe = Path::new("/home/u/.cargo/bin/prod-code");
+    let exe = Path::new("/srv/example/.cargo/bin/prod-code");
     let expected = "⚡ prod-code Package Status\n\
 ────────────────────────────────────────────────────\n\
 Local Client:\n\
-\x20 Path:          /home/u/.cargo/bin/prod-code\n\
+\x20 Path:          /srv/example/.cargo/bin/prod-code\n\
 \x20 Package Type:  Cargo Binary (~/.cargo/bin)\n\
 \x20 Version:       v1.2.3 (update available)\n\
 \x20 Platform:      x86_64-unknown-linux-gnu\n\
@@ -229,13 +229,13 @@ fn install_fails_with_context_when_target_is_a_non_empty_directory() {
 fn render_node_covers_down_busy_active_idle_and_defaults() {
     let cases = [
         (
-            json!({"remote": "10.0.0.1:9400", "up": false, "platform": "linux"}),
-            "  Node: 10.0.0.1:9400          🔴 DOWN (linux)",
+            json!({"remote": "192.0.2.1:9400", "up": false, "platform": "linux"}),
+            "  Node: 192.0.2.1:9400         🔴 DOWN (linux)",
         ),
         (
-            json!({"remote": "10.0.0.2:9400", "up": true, "platform": "linux",
+            json!({"remote": "192.0.2.2:9400", "up": true, "platform": "linux",
                    "active_sessions": 3, "running_commands": [{"id": 1}, {"id": 2}]}),
-            "  Node: 10.0.0.2:9400          🟡 BUSY (commands in-flight)\n        Platform: linux | Sessions: 3 | Running commands: 2",
+            "  Node: 192.0.2.2:9400         🟡 BUSY (commands in-flight)\n        Platform: linux | Sessions: 3 | Running commands: 2",
         ),
         (
             json!({"remote": "n3", "up": true, "platform": "macos", "active_sessions": 1,
