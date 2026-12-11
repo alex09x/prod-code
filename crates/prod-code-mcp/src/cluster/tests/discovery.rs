@@ -195,13 +195,46 @@ async fn pick_node_with_rebalances_when_remembered_node_is_congested() {
     );
 }
 
+/// Owns a bound, non-listening TCP socket; closes it on drop.
+struct BoundSocket(libc::c_int);
+
+impl Drop for BoundSocket {
+    fn drop(&mut self) {
+        unsafe { libc::close(self.0) };
+    }
+}
+
+/// An address on loopback that is exclusively held and guaranteed to refuse connections.
+fn refusing_addr() -> (SocketAddr, BoundSocket) {
+    unsafe {
+        let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
+        assert!(fd >= 0, "socket() failed");
+        let guard = BoundSocket(fd);
+        let mut sa: libc::sockaddr_in = std::mem::zeroed();
+        sa.sin_family = libc::AF_INET as libc::sa_family_t;
+        sa.sin_addr.s_addr = u32::from_ne_bytes([127, 0, 0, 1]);
+        sa.sin_port = 0;
+        let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+        let rc = libc::bind(fd, &sa as *const _ as *const libc::sockaddr, len);
+        assert_eq!(rc, 0, "bind() failed");
+        let mut out: libc::sockaddr_in = std::mem::zeroed();
+        let mut out_len = len;
+        let rc = libc::getsockname(fd, &mut out as *mut _ as *mut libc::sockaddr, &mut out_len);
+        assert_eq!(rc, 0, "getsockname() failed");
+        let port = u16::from_be(out.sin_port);
+        (SocketAddr::from(([127, 0, 0, 1], port)), guard)
+    }
+}
+
 #[tokio::test]
 async fn unreachable_node_failover_avoids_macos_when_linux_peer_available() {
     let temp = tempfile::tempdir().unwrap();
     let placement = temp.path().join("placement.json");
 
-    // Dead node (unbound port)
-    let dead: SocketAddr = "127.0.0.1:40999".parse().unwrap();
+    // Dead node: a port held by a bound but never listening socket, so the kernel
+    // refuses connections to it and nothing else can be assigned that port while
+    // the guard lives (it is kept until the end of the test).
+    let (dead, _dead_guard) = refusing_addr();
 
     // macOS node: very quiet (load 0)
     let mac_node = node_with(

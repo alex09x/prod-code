@@ -157,17 +157,42 @@ async fn a_queued_query_times_out_without_discarding_the_owner() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_timed_out_query_discards_its_connection_without_replaying_it() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Condvar, Mutex};
+
+    /// A gate the stalled request waits on; opening it (or dropping the guard) releases it.
+    struct Gate(Arc<(Mutex<bool>, Condvar)>);
+    impl Gate {
+        fn open(&self) {
+            *self.0.0.lock().unwrap() = true;
+            self.0.1.notify_all();
+        }
+    }
+    impl Drop for Gate {
+        fn drop(&mut self) {
+            self.open();
+        }
+    }
+
     let ws = prod_code_testkit::Workspace::new(&[("src/lib.rs", "pub fn a() {}\n")]);
     let slow = Arc::new(AtomicBool::new(false));
     let handshakes = Arc::new(AtomicUsize::new(0));
-    let (delay, counted) = (Arc::clone(&slow), Arc::clone(&handshakes));
+    let gate = Gate(Arc::new((Mutex::new(false), Condvar::new())));
+    let (delay, counted, held) = (
+        Arc::clone(&slow),
+        Arc::clone(&handshakes),
+        Arc::clone(&gate.0),
+    );
     let gateway = prod_code_testkit::ScriptedGateway::start(move |method, _| {
         if method == "prod-code/handshake" {
             counted.fetch_add(1, Ordering::SeqCst);
         }
         if method == "textDocument/documentSymbol" && delay.swap(false, Ordering::SeqCst) {
+            // Stall until the test releases the gate: never completes inside the budget.
             tokio::task::block_in_place(|| {
-                std::thread::sleep(std::time::Duration::from_millis(300));
+                let mut open = held.0.lock().unwrap();
+                while !*open {
+                    open = held.1.wait(open).unwrap();
+                }
             });
         }
         serde_json::json!([])
@@ -222,6 +247,7 @@ async fn a_timed_out_query_discards_its_connection_without_replaying_it() {
         2,
         "the next query reconnects"
     );
+    gate.open();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
