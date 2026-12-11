@@ -51,6 +51,16 @@ fn fixture() -> (tempfile::TempDir, PathBuf) {
             "mod inner;\n// pub use inner::Kind;\n/* pub use inner::Kind; */\n",
         ),
         ("src/commented/inner.rs", KIND),
+        (
+            "src/nested.rs",
+            "pub mod inner;\nmod hidden {\n    mod inner { pub struct Kind; }\n    pub use inner::Kind;\n}\n",
+        ),
+        ("src/nested/inner.rs", KIND),
+        (
+            "src/braced.rs",
+            "pub mod inner;\npub use inner::{Kind, Other};\n",
+        ),
+        ("src/braced/inner.rs", KIND),
     ];
     for (name, text) in files {
         let path = root.join(name);
@@ -185,6 +195,16 @@ fn a_commented_out_export_is_not_an_export() {
         &hit(&root, "src/commented/inner.rs"),
         &owner
     ));
+}
+
+#[test]
+fn an_export_inside_a_nested_module_is_not_the_modules_own() {
+    let (_dir, root) = fixture();
+    let nested = ["crate", "nested", "Kind"];
+    assert_eq!(found(&root, "src/nested/inner.rs", &nested), 0);
+    // A `use` group of the module itself is still followed.
+    let braced = ["crate", "braced", "Kind"];
+    assert_eq!(found(&root, "src/braced/inner.rs", &braced), 1);
 }
 
 #[test]

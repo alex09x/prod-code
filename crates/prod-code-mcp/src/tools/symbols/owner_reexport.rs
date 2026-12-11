@@ -85,7 +85,7 @@ pub(crate) fn owner_reexported(
             let chain = child_chain(&file, path);
             !chain.is_empty()
                 && std::fs::read_to_string(&file).is_ok_and(|text| {
-                    let code = mask_comments_and_strings(&text);
+                    let code = module_level_code(&mask_comments_and_strings(&text));
                     pub_use_statements(&code).into_iter().any(|statement| {
                         use_paths(statement).iter().any(|used| {
                             !used.renamed
@@ -96,6 +96,42 @@ pub(crate) fn owner_reexported(
                     })
                 })
         })
+}
+
+/// `code` without the bodies of inline modules, functions and impls, so a `pub use` of
+/// `mod nested { … }` is not taken for an export of the file's own module. Braces of a `use`
+/// group (`pub use inner::{Kind, Other};`) are kept.
+fn module_level_code(code: &str) -> String {
+    let mut out = String::with_capacity(code.len());
+    // One entry per open brace: whether it is a `use` group.
+    let mut stack: Vec<bool> = Vec::new();
+    let mut hidden = 0usize;
+    let mut prev = ' ';
+    for c in code.chars() {
+        match c {
+            '{' => {
+                let group =
+                    prev == ':' || (stack.last() == Some(&true) && matches!(prev, '{' | ','));
+                stack.push(group);
+                if !group {
+                    hidden += 1;
+                }
+            }
+            '}' => {
+                if stack.pop() == Some(false) {
+                    hidden -= 1;
+                }
+            }
+            _ => {}
+        }
+        if hidden == 0 || c == '\n' {
+            out.push(c);
+        }
+        if !c.is_whitespace() {
+            prev = c;
+        }
+    }
+    out
 }
 
 /// The modules from the directory of `module_file` down to `path`: `[inner]` for
