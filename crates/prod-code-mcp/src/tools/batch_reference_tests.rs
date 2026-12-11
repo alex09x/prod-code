@@ -182,12 +182,14 @@ pub(super) async fn run() {
     )
     .await
     .unwrap();
-    hold_clock.await.unwrap();
+    // The tool has returned: stop holding the clock even if the query never started, so a
+    // setup regression fails the assertion below instead of hanging the suite.
+    hold_clock.abort();
 
     let McpContentItem::Text { text } = &result.content[0];
     assert!(
         query_started.load(Ordering::SeqCst),
-        "reference request did not start"
+        "execute_tool returned before the reference query started: {text}"
     );
     assert!(
         text.contains("`handleEvent` matched 2 candidates:"),
