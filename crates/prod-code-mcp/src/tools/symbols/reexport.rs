@@ -32,7 +32,7 @@ pub(crate) fn reexported_as(root: &Path, hit: &SymbolHit, qualifiers: &[&str], n
 
 /// The files of the modules that enclose the item in `file`, innermost first, up to its crate's
 /// root (`lib.rs` or `main.rs`) and never above `root`.
-fn enclosing_module_files(root: &Path, file: &Path) -> Vec<PathBuf> {
+pub(super) fn enclosing_module_files(root: &Path, file: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut dir = file.parent();
     while let Some(d) = dir {
@@ -60,6 +60,14 @@ fn enclosing_module_files(root: &Path, file: &Path) -> Vec<PathBuf> {
 
 /// Whether a `pub use` (or `pub(…) use`) statement in `text` names `name` as what it exports.
 fn names_in_pub_use(text: &str, name: &str) -> bool {
+    pub_use_statements(text)
+        .into_iter()
+        .any(|statement| exports_word(statement, name))
+}
+
+/// The bodies (after `use`, before `;`) of the `pub use` and `pub(…) use` statements of `text`.
+pub(super) fn pub_use_statements(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
     let mut rest = text;
     while let Some(at) = rest.find("pub") {
         let after = &rest[at + 3..];
@@ -74,17 +82,14 @@ fn names_in_pub_use(text: &str, name: &str) -> bool {
         let Some(body) = after.trim_start().strip_prefix("use ") else {
             continue;
         };
-        let statement = &body[..body.find(';').unwrap_or(body.len())];
-        if exports_word(statement, name) {
-            return true;
-        }
+        out.push(&body[..body.find(';').unwrap_or(body.len())]);
     }
-    false
+    out
 }
 
 /// Whether `name` is a whole identifier of `statement` that the statement exports under that
 /// name: the last segment of a path, not followed by `::` or renamed with `as`.
-fn exports_word(statement: &str, name: &str) -> bool {
+pub(super) fn exports_word(statement: &str, name: &str) -> bool {
     let is_ident = |c: char| c.is_alphanumeric() || c == '_';
     let mut from = 0;
     while let Some(found) = statement[from..].find(name) {

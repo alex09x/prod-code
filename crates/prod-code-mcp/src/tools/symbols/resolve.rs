@@ -12,6 +12,7 @@ use super::across_projects::symbol_search_across_projects;
 use super::matching::{
     ambiguous_candidates_error, bare_symbol_name, dedup_ties, no_symbol_message, qualifier_matches,
 };
+use super::owner_reexport::qualifier_matches_or_reexported as owner_matches;
 use super::sources::{
     find_identifier_on_line, identifier_at, identifier_starts_at, is_extension_declaration,
     is_use_declaration, remote_sources, source_text,
@@ -73,7 +74,7 @@ pub(crate) async fn resolve_symbol_ties(
                 symbol_search_across_projects(remote, root, &absolute, hint, 200).await?;
             if !hits.iter().any(|hit| {
                 bare_symbol_name(&hit.name).eq_ignore_ascii_case(name)
-                    && qualifier_matches(root, hit, qualifiers)
+                    && owner_matches(root, hit, qualifiers)
             }) {
                 hits.extend(symbol_search_across_projects(remote, root, name, hint, 200).await?);
             }
@@ -83,12 +84,12 @@ pub(crate) async fn resolve_symbol_ties(
             others.extend(
                 exact
                     .iter()
-                    .filter(|hit| !qualifier_matches(root, hit, qualifiers))
+                    .filter(|hit| !owner_matches(root, hit, qualifiers))
                     .cloned(),
             );
             let (eligible, exact): (Vec<SymbolHit>, Vec<SymbolHit>) = exact
                 .into_iter()
-                .partition(|hit| qualifier_matches(root, hit, qualifiers));
+                .partition(|hit| owner_matches(root, hit, qualifiers));
             // A module is never a member of a type: `Exec::cancel` is not the `mod cancel;` of
             // a file that also has an `impl Exec` (#2045). A module is a qualified answer only
             // inside a module the qualifiers name; the rest stay suggestions, and the fallbacks

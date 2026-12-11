@@ -10,10 +10,10 @@
 
 use super::across_projects::{names_word, read_name_scan_text, symbol_search_across_projects};
 use super::matching::{
-    bare_symbol_name, decorated_owner, is_test_source_path, names_type, owner_path_matches,
-    owner_segments,
+    bare_symbol_name, decorated_owner, is_test_source_path, names_type, owner_segments,
 };
 use super::nested_projects::source_files;
+use super::owner_reexport::owner_path_matches_or_reexported as owner_path_matches;
 use super::sources::{RemoteSources, is_use_declaration};
 use super::types::{MalformedLspCoordinate, SymbolHit, lsp_position, symbol_kind_name};
 use super::unindexed::declared_at;
