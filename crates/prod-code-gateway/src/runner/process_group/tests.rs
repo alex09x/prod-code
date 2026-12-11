@@ -155,9 +155,47 @@ fn disk_headroom_on_a_missing_path_falls_back_to_the_storage_root() {
         DiskCheckOutcome::Warn(w) => assert!(w.starts_with("[prod-code exec] WARNING: "), "{w}"),
         DiskCheckOutcome::Refuse(r) => {
             assert!(r.starts_with("refused: node "), "{r}");
+            assert!(r.contains(DISK_REFUSAL_MARKER), "{r}");
             assert!(r.contains(&missing.display().to_string()), "{r}");
         }
     }
+}
+
+const GIB: u64 = 1024 * 1024 * 1024;
+
+#[test]
+fn a_large_disk_over_95_percent_used_with_ample_free_space_is_accepted() {
+    // 43.8 GB free of 1.2 TB: about 96% used, far above the floor.
+    let free = (43.8 * GIB as f64) as u64;
+    let total = 1200 * GIB;
+    assert!(matches!(
+        disk_headroom_outcome(free, total, "n1", "/ws"),
+        DiskCheckOutcome::Ok
+    ));
+}
+
+#[test]
+fn a_node_under_the_absolute_floor_is_refused_with_marker_and_guidance() {
+    match disk_headroom_outcome(3 * GIB, 1200 * GIB, "n1", "/ws") {
+        DiskCheckOutcome::Refuse(r) => {
+            assert!(r.contains("node n1"), "{r}");
+            assert!(r.contains("3.0 GB free"), "{r}");
+            assert!(r.contains(DISK_REFUSAL_MARKER), "{r}");
+            assert!(
+                r.contains("free space on the node or run on another node"),
+                "{r}"
+            );
+        }
+        _ => panic!("expected a refusal"),
+    }
+}
+
+#[test]
+fn the_warning_band_between_floor_and_ten_gb_is_kept() {
+    assert!(matches!(
+        disk_headroom_outcome(7 * GIB, 1200 * GIB, "n1", "/ws"),
+        DiskCheckOutcome::Warn(_)
+    ));
 }
 
 #[test]

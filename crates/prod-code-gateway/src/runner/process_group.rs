@@ -153,28 +153,50 @@ pub enum DiskCheckOutcome {
     Refuse(String),
 }
 
+/// Free space below which a run is refused, in GiB.
+pub const DISK_REFUSE_FREE_GB: f64 = 5.0;
+/// Free space below which a run proceeds with a warning, in GiB.
+pub const DISK_WARN_FREE_GB: f64 = 10.0;
+/// Stable machine-readable marker carried by every disk-headroom refusal.
+pub const DISK_REFUSAL_MARKER: &str = "[node-disk-low]";
+
 pub fn check_node_disk_headroom(workspace: &Path, storage_root: &Path) -> DiskCheckOutcome {
-    if let Some((free, total)) = workspace::free_and_total_bytes(workspace)
+    match workspace::free_and_total_bytes(workspace)
         .or_else(|| workspace::free_and_total_bytes(storage_root))
     {
-        let free_gb = free as f64 / (1024.0 * 1024.0 * 1024.0);
-        let used_pct = if total > 0 {
-            (1.0 - (free as f64 / total as f64)) * 100.0
-        } else {
-            0.0
-        };
-        let hostname = get_hostname();
-        if free_gb < 5.0 || used_pct > 95.0 {
-            return DiskCheckOutcome::Refuse(format!(
-                "refused: node {hostname} has only {free_gb:.1} GB free on {} ({used_pct:.0}% full)",
-                workspace.display()
-            ));
-        }
-        if free_gb < 10.0 {
-            return DiskCheckOutcome::Warn(format!(
-                "[prod-code exec] WARNING: {free_gb:.1} GB free on node {hostname} ({used_pct:.0}% used)\n"
-            ));
-        }
+        Some((free, total)) => disk_headroom_outcome(
+            free,
+            total,
+            &get_hostname(),
+            &workspace.display().to_string(),
+        ),
+        None => DiskCheckOutcome::Ok,
+    }
+}
+
+/// Pure threshold logic: refuse only on low absolute free space, never on percent used.
+pub fn disk_headroom_outcome(
+    free: u64,
+    total: u64,
+    hostname: &str,
+    path: &str,
+) -> DiskCheckOutcome {
+    let free_gb = free as f64 / (1024.0 * 1024.0 * 1024.0);
+    let used_pct = if total > 0 {
+        (1.0 - (free as f64 / total as f64)) * 100.0
+    } else {
+        0.0
+    };
+    if free_gb < DISK_REFUSE_FREE_GB {
+        return DiskCheckOutcome::Refuse(format!(
+            "refused: node {hostname} has only {free_gb:.1} GB free on {path} ({used_pct:.0}% full) \
+             {DISK_REFUSAL_MARKER} free space on the node or run on another node"
+        ));
+    }
+    if free_gb < DISK_WARN_FREE_GB {
+        return DiskCheckOutcome::Warn(format!(
+            "[prod-code exec] WARNING: {free_gb:.1} GB free on node {hostname} ({used_pct:.0}% used)\n"
+        ));
     }
     DiskCheckOutcome::Ok
 }
