@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **A Build Node With Plenty of Free Space Is No Longer Refused for Being Full** (#2149): the node's disk check refused a run when more than 95% of the disk was used, even with tens of gigabytes free on a large disk, so a focused `code_test` failed with "node has only 43.8 GB free (95% full)". The check now refuses only below the absolute free-space floor (5 GB); the warning band is unchanged. When a node still refuses a test, check or build run for disk space before it starts, the client places the run on another listed node that has room and retries once there. If no other node fits, the error names the refusing node, its free space, and how to proceed: free space on it, pin another node, or add a node. A refusal after the command has started is not retried.
+
 ## v0.3.75 — 2026-12-10
 
 ### Added
