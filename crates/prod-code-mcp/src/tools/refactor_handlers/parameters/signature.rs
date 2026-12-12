@@ -56,22 +56,24 @@ pub(crate) async fn handle_change_signature(
         .and_then(|ext| ext.to_str())
         .unwrap_or("");
     let verify = args.get("verify").and_then(|v| v.as_str()) == Some("compile");
-    // The compile gate runs `cargo check` on a preview and writes it on the compiler's word
-    // alone, past the Go adapter's own refusals of a gopls edit that is not the signature change
-    // asked for. Go gets no such gate: `verify` is refused before anything is planned.
+    // The compile gate runs the project's Rust check (Mitts, or Cargo when opted in) on a preview
+    // and writes it on the compiler's word alone, past the Go adapter's own refusals of a gopls
+    // edit that is not the signature change asked for. Go gets no such gate: `verify` is refused
+    // before anything is planned.
     if file_path.extension().is_some_and(|e| e == "go")
         && let Some(asked) = args.get("verify").filter(|v| !v.is_null())
     {
         anyhow::bail!(
-            "`verify: {asked}` is not supported for Go: it runs `cargo check`, which does not \
-             build Go, and nothing was written. A Go signature change is already type-checked with every \
+            "`verify: {asked}` is not supported for Go: it runs the project's Rust check \
+             (`mitts check` by default, `cargo check` with `[rust] runner = \"cargo\"`), which \
+             does not build Go, and nothing was written. A Go signature change is already type-checked with every \
              package that uses it and refused unless gopls's edit is exactly the requested \
              parameter list; omit `verify`"
         );
     }
     anyhow::ensure!(
         !verify || ext == "rs",
-        "verify: compile for change_signature is supported only for Rust; the gateway compile gate runs cargo check and nothing was written"
+        "verify: compile for change_signature is supported only for Rust; the gateway compile gate runs the project's Rust check (`mitts check` by default, `cargo check` with `[rust] runner = \"cargo\"`) and nothing was written"
     );
     let modifiers = crate::signature::Modifiers {
         returns: args
@@ -186,13 +188,15 @@ pub(crate) async fn handle_introduce_parameter_object(
     let apply = args.get("apply").and_then(|v| v.as_bool()).unwrap_or(false);
     let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
     let verify = args.get("verify").and_then(|v| v.as_str()) == Some("compile");
-    // The compile gate is `cargo check`; it has nothing to say about another language, and a
-    // pass from it would be read as a verdict on files it never compiled.
+    // The compile gate is the project's Rust check (Mitts, or Cargo when opted in); it has
+    // nothing to say about another language, and a pass from it would be read as a verdict on
+    // files it never compiled.
     anyhow::ensure!(
         !verify
             || crate::parameter_object::Language::of(&file_path)
                 == Some(crate::parameter_object::Language::Rust),
-        "`verify: compile` runs `cargo check`, which judges Rust only; {} is checked by its \
+        "`verify: compile` runs the project's Rust check (`mitts check` by default, `cargo \
+         check` with `[rust] runner = \"cargo\"`), which judges Rust only; {} is checked by its \
          language server's diagnostics alone",
         path_str
     );

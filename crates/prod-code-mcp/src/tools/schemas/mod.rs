@@ -13,6 +13,8 @@ pub mod analysis;
 pub mod execution;
 pub mod navigation;
 pub mod refactoring;
+#[cfg(test)]
+mod runner_tests;
 pub mod types;
 pub mod utility;
 
