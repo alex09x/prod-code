@@ -9,7 +9,7 @@
  */
 
 use super::DispatchContext;
-use crate::cli::Commands;
+use crate::cli::RunCommands as Commands;
 use crate::commands::bench::{run_benchmark, run_divergent_bench};
 use crate::commands::common::run_tool;
 use crate::commands::exec::{VerifyArgs, run_exec, run_shadow_cli, run_verify};
@@ -287,7 +287,6 @@ pub async fn dispatch_exec(cmd: Commands, cx: &DispatchContext<'_>) -> Result<()
             })
             .await
         }
-        _ => unreachable!(),
     }
 }
 
