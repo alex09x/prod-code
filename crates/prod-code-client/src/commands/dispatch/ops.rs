@@ -9,7 +9,7 @@
  */
 
 use super::DispatchContext;
-use crate::cli::Commands;
+use crate::cli::OpsCommands as Commands;
 use crate::commands::ops::*;
 use crate::lsp_bridge::run_lsp_bridge;
 use crate::update::run_update;
@@ -145,7 +145,6 @@ pub async fn dispatch_ops(cmd: Commands, cx: &DispatchContext<'_>) -> Result<()>
         }
         Commands::Update { check, force, tag } => run_update(check, force, tag).await,
         Commands::Package { .. } | Commands::Cert { .. } => unreachable!(),
-        _ => unreachable!(),
     }
 }
 
