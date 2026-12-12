@@ -25,8 +25,9 @@
 //! `&T`, a body that moves out of the parameter (`fn take(request: Request) -> String {
 //! request.0 }`) is E0507 to the compiler and clean to the analyzer. So `apply` is refused here,
 //! before the analyzer is asked anything; the write goes through `code_change_signature` with
-//! `verify: "compile"`, which plans this preview and writes it only when `cargo check` of the
-//! affected packages accepts it.
+//! `verify: "compile"`, which plans this preview and writes it only when the project's Rust check
+//! (`mitts check` by default, `cargo check` with `[rust] runner = "cargo"`) of the affected
+//! packages accepts it.
 
 mod calls;
 mod declaration;
@@ -39,7 +40,8 @@ pub const NEEDS_COMPILER: &str = "a borrow conversion is written only after the 
      it: the analyzer's check that the preview reports has no borrow checker, so a body that moves \
      out of the borrowed parameter (E0507) looks clean to it. Nothing was written. Preview with \
      `apply: false`, then write with `code_change_signature` and `apply: true, verify: \
-     \"compile\"`, which runs `cargo check` on the affected packages in a shadow of the workspace \
+     \"compile\"`, which runs the project's Rust check (`mitts check` by default, `cargo check` \
+     with `[rust] runner = \"cargo\"`) on the affected packages in a shadow of the workspace \
      and writes only if it passes; `force` does not skip that check";
 
 use anyhow::{Context, Result};

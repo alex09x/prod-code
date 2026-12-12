@@ -9,7 +9,7 @@
  */
 
 use super::DispatchContext;
-use crate::cli::Commands;
+use crate::cli::EditCommands as Commands;
 use crate::commands::common::run_tool;
 use crate::commands::refactor::*;
 use anyhow::Result;
@@ -32,66 +32,6 @@ pub async fn dispatch_refactor_ast(cmd: Commands, cx: &DispatchContext<'_>) -> R
         }
         Commands::SafeDelete { file, line, col } => {
             run_safe_delete(cx.remote, &file, line, col).await
-        }
-        Commands::EncapsulateField {
-            symbol,
-            line,
-            character,
-            path,
-            field,
-            class,
-            by_value,
-            verify,
-            apply,
-            force,
-        } => {
-            run_encapsulate_field_cli(
-                cx.remote, symbol, line, character, path, field, class, by_value, verify, apply,
-                force,
-            )
-            .await
-        }
-        Commands::ExtractParameter {
-            file,
-            line,
-            character,
-            to,
-            name,
-            ty,
-            replace_all,
-            verify,
-            apply,
-            force,
-        } => {
-            run_extract_parameter_cli(
-                cx.remote,
-                &file,
-                line,
-                character,
-                &to,
-                name,
-                ty,
-                replace_all,
-                verify,
-                apply,
-                force,
-            )
-            .await
-        }
-        Commands::ParameterObject {
-            symbol,
-            params,
-            name,
-            binding,
-            path,
-            verify,
-            apply,
-            force,
-        } => {
-            run_parameter_object_cli(
-                cx.remote, symbol, params, name, binding, path, verify, apply, force,
-            )
-            .await
         }
         Commands::Move {
             symbol,
@@ -260,6 +200,5 @@ pub async fn dispatch_refactor_ast(cmd: Commands, cx: &DispatchContext<'_>) -> R
             )
             .await
         }
-        _ => unreachable!(),
     }
 }

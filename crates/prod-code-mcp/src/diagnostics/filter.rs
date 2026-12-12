@@ -272,9 +272,9 @@ pub const UNLINKED_NOTE: &str = "rust-analyzer includes this file in no crate, s
      one, not because an error was found in it. A new module is checked together with the file \
      that declares it (`code_validate_edits`, `prod-code validate --with`). A new Cargo target \
      (tests/, examples/, benches/, src/bin/) reaches the analyzer only once it exists on disk and \
-     the workspace reloads; `compile: true` (`--compile`) runs `cargo check --workspace \
-     --all-targets`, which compiles the file only when a target includes it (Cargo finds tests/*.rs \
-     itself), and this item still counts";
+     the workspace reloads; `compile: true` (`--compile`) runs the Rust runner's `check --workspace \
+     --all-targets` (Mitts by default, Cargo with `[rust] runner = \"cargo\"`), which compiles the \
+     file only when a target includes it (tests/*.rs is found by itself), and this item still counts";
 
 /// A proposal the analyzer did not check is not one it found clean (#467): rust-analyzer answers
 /// a file no crate includes with one `unlinked-file` hint, and 0 errors would validate whatever

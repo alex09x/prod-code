@@ -10,8 +10,8 @@
 
 pub const POSITION_ARGUMENTS: [&str; 4] = ["line", "character", "end_line", "end_character"];
 
-pub const COMPILE_DESCRIPTION: &str = "Also run the project's check command (`cargo check` for Rust, \
-     `go build`, `tsc`, ...) on the proposed text in a private shadow copy on the node, and report \
+pub const COMPILE_DESCRIPTION: &str = "Also run the project's check command (for Rust `mitts check` by \
+     default, `cargo check` with `[rust] runner = \"cargo\"` in `prod-code.toml`; `go build`, `tsc`, ...) on the proposed text in a private shadow copy on the node, and report \
      the compiler's errors: the analyzer does not check everything the compiler does (rust-analyzer \
      runs no borrow checker, so a reference to a local, E0515, or a use after a move, E0382, passes \
      without it; nor does it report a private function of another crate, E0603). Slower: a build, \
