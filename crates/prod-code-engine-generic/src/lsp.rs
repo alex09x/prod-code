@@ -308,6 +308,19 @@ impl GenericLspEngine {
                     "Language server process has exited while answering '{method}'{details}"
                 )
             }
+            Err(_) if needs_index(method) => {
+                let state = busy
+                    .or_else(|| self.readiness.busy())
+                    .map(|b| format!(" It reported: {}.", b.describe()))
+                    .unwrap_or_default();
+                anyhow::bail!(
+                    "Timeout waiting for response to '{method}': the server had not answered \
+                     within the request timeout ({} s). It is probably still loading or \
+                     indexing; it has been running for {} s.{state} Repeat the call shortly.",
+                    timeout.as_secs(),
+                    self.readiness.uptime().as_secs()
+                );
+            }
             Err(_) => {
                 anyhow::bail!("Timeout waiting for response to '{method}'");
             }

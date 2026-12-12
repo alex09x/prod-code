@@ -55,6 +55,12 @@ impl Readiness {
         self.lock().started = Instant::now();
     }
 
+    /// How long the server has been running: the time since [`Self::started`] was last
+    /// called, or since this tracker was made.
+    pub fn uptime(&self) -> Duration {
+        self.lock().started.elapsed()
+    }
+
     /// Takes in one message from the server: `$/progress` begins, reports and ends work,
     /// `window/workDoneProgress/create` announces it, and a log line may say it is set up.
     pub fn on_message(&self, message: &serde_json::Value) {
