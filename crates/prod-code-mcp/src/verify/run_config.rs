@@ -13,7 +13,7 @@
 //! ```toml
 //! [rust]
 //! toolchain = "1.97.1"   # RUSTUP_TOOLCHAIN for the Rust commands; it must be on the node
-//! runner = "mitts"       # "cargo" (default) or "mitts"
+//! runner = "cargo"       # "mitts" (default) or "cargo"
 //!
 //! [commands.python]
 //! test = ["python3", "-m", "pytest", "-q", "{filter}"]
@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Result, bail};
+use prod_code_protocol::rust_runner::RustRunner;
 use serde::Deserialize;
 
 use super::types::VerifyKind;
@@ -141,16 +142,6 @@ impl RunConfig {
         Ok(Some(command))
     }
 
-    fn mitts(&self) -> Result<bool> {
-        match self.rust.runner.as_deref() {
-            None | Some("cargo") => Ok(false),
-            Some("mitts") => Ok(true),
-            Some(other) => bail!(
-                "prod-code.toml: [rust] runner = \"{other}\" is not a runner; use \"cargo\" or \"mitts\""
-            ),
-        }
-    }
-
     /// `command`, planned for `language`, after the project's runner and toolchain apply. A
     /// command the project wrote itself (`custom`) is run as written, except that the Rust
     /// toolchain still applies.
@@ -163,8 +154,8 @@ impl RunConfig {
         if language != "rust" {
             return Ok(command);
         }
-        if !custom && self.mitts()? {
-            command = cargo_to_mitts(command)?;
+        if !custom {
+            command = RustRunner::from_key(self.rust.runner.as_deref())?.argv(command)?;
         }
         if let Some(toolchain) = self.rust.toolchain.as_deref() {
             if toolchain.trim().is_empty() || toolchain.chars().any(char::is_control) {
@@ -176,38 +167,6 @@ impl RunConfig {
         }
         Ok(command)
     }
-}
-
-/// The Mitts command for a planned Cargo one. Mitts takes `check`, `clippy` and `test` with the
-/// flags the planner uses; it takes the test filter as a name rather than after `--`, and it
-/// passes nothing after `--` to the tests, so a test argument other than one name is refused
-/// instead of dropped. Other commands (`bench`) stay as they are.
-fn cargo_to_mitts(mut command: Vec<String>) -> Result<Vec<String>> {
-    if command.first().map(String::as_str) != Some("cargo") {
-        return Ok(command);
-    }
-    match command.get(1).map(String::as_str) {
-        Some("check" | "clippy") => {
-            command[0] = "mitts".to_string();
-        }
-        Some("test") => {
-            command[0] = "mitts".to_string();
-            if let Some(at) = command.iter().position(|arg| arg == "--") {
-                let tail: Vec<String> = command.drain(at..).skip(1).collect();
-                match tail.as_slice() {
-                    [] => {}
-                    [name] if !name.starts_with('-') => command.push(name.clone()),
-                    _ => bail!(
-                        "prod-code.toml: [rust] runner = \"mitts\" takes one test name, not `{}`; \
-                         use runner = \"cargo\" or write [commands.rust] test",
-                        tail.join(" ")
-                    ),
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(command)
 }
 
 #[cfg(test)]

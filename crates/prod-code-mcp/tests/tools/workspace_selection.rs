@@ -120,7 +120,7 @@ async fn code_test_and_exec_sync_the_explicit_caller_worktree() {
     .expect("the selected worktree tests run");
     assert!(!tested.is_error, "{}", text_of(&tested));
     assert!(
-        text_of(&tested).contains("cargo test -p caller_worktree branch_only_test"),
+        text_of(&tested).contains("mitts test -p caller_worktree branch_only_test"),
         "{}",
         text_of(&tested)
     );
@@ -181,7 +181,7 @@ async fn code_test_and_exec_sync_the_explicit_caller_worktree() {
     .expect("the worktree path selects its own checkout");
     assert!(!automatic_test.is_error, "{}", text_of(&automatic_test));
     assert!(
-        text_of(&automatic_test).contains("cargo test -p caller_worktree branch_only_test"),
+        text_of(&automatic_test).contains("mitts test -p caller_worktree branch_only_test"),
         "{}",
         text_of(&automatic_test)
     );
