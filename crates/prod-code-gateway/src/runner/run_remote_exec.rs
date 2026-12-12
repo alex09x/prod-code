@@ -80,7 +80,19 @@ pub async fn run_remote_exec_with_ram(
         return Ok(());
     }
 
-    let argv = req.to_argv();
+    let argv = match super::remote_exec_argv::remote_exec_argv(
+        &req,
+        &resolve_run_dir(&workspace, req.subdir.as_deref()),
+        &workspace,
+    ) {
+        Ok(argv) => argv,
+        Err(error) => {
+            framed
+                .send(WireMessage::RemoteExecResult(fail(error.to_string())))
+                .await?;
+            return Ok(());
+        }
+    };
     let Some((program, args)) = argv.split_first() else {
         framed
             .send(WireMessage::RemoteExecResult(fail(
