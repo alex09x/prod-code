@@ -113,6 +113,52 @@ fn the_original_of_a_renamed_import_is_not_the_indexed_declaration() {
 }
 
 #[test]
+fn a_name_passed_as_an_argument_is_not_a_declaration() {
+    let call = "function helper_a() { consume(helper_b); }\n";
+    let col = call.find("helper_b").unwrap() as u32 + 1;
+    assert!(refused(function("a.ts", call, 1, col)));
+    let moved = format!("{call}function helper_b() {{}}\n");
+    assert_eq!(function("a.ts", &moved, 1, col), Ok(vec![(2, 10)]));
+}
+
+#[test]
+fn a_path_segment_of_a_use_is_not_an_import_of_the_name() {
+    let path = "use helper_b::Other;\n";
+    assert!(refused(function("lib.rs", path, 1, 5)));
+    let moved = format!("{path}fn helper_b() {{}}\n");
+    assert_eq!(function("lib.rs", &moved, 1, 5), Ok(vec![(2, 4)]));
+    // What a use does introduce stays an import: the last segment, and a `self` group.
+    for import in [
+        "use other::helper_b;\n",
+        "use other::helper_b::{self, Other};\n",
+    ] {
+        let col = import.find("helper_b").unwrap() as u32 + 1;
+        assert_eq!(
+            function("lib.rs", import, 1, col),
+            Ok(vec![(1, col)]),
+            "{import}"
+        );
+    }
+}
+
+#[test]
+fn a_renamed_self_of_a_group_is_not_an_import_of_the_name() {
+    let grouped = "use other::helper_b::{self as alias, Other};\n";
+    assert!(refused(function("lib.rs", grouped, 1, 12)));
+    let moved = format!("{grouped}fn helper_b() {{}}\n");
+    assert_eq!(function("lib.rs", &moved, 1, 12), Ok(vec![(2, 4)]));
+}
+
+#[test]
+fn a_method_in_a_class_with_a_multiline_header_is_kept() {
+    let class = "class Derived extends\n  mixin(Base) {\n  helper_b() {}\n}\n";
+    assert_eq!(
+        super::answered("a.ts", class, "Method", &[(3, 3)]),
+        Ok(vec![(3, 3)])
+    );
+}
+
+#[test]
 fn a_go_call_in_a_composite_literal_is_not_a_declaration() {
     let call = "func helper_a() []int { return []int{helper_b()} }\n";
     let col = call.find("helper_b").unwrap() as u32 + 1;

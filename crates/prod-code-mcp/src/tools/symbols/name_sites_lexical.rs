@@ -173,7 +173,10 @@ fn is_use(rows: &[&str], line: usize, at: usize, end: usize, language: Option<La
         return true;
     }
     if !after.starts_with('(') {
-        return false;
+        // A bare operand: an argument passed as a value (`consume(name)`, `f(a, name)`).
+        return before.ends_with(['(', ','])
+            && after.starts_with([')', ','])
+            && enclosing_statement_block(rows, line, at) == Some(Block::Statements);
     }
     // Python introduces callable declarations with `def` or `class`, both handled
     // by declared_at. Every other name followed by an argument list is a use.
@@ -251,6 +254,34 @@ enum Block {
     Other,
 }
 
+/// Words that continue a type header onto the next line (`class A extends\n  B {`).
+const HEADER_WORDS: &[&str] = &["extends", "implements", "with", "where", "inherits"];
+
+/// `head`, the text before a `{` found on `rows[row]`, with the lines above it that the header
+/// goes on from, so a class header written over several lines is read whole.
+fn header(rows: &[&str], mut row: usize, head: &str) -> String {
+    let mut text = head.to_string();
+    for _ in 0..8 {
+        let Some(prev) = row.checked_sub(1).map(|index| rows[index].trim()) else {
+            break;
+        };
+        let continued = !prev.is_empty()
+            && !prev.ends_with(['{', '}', ';'])
+            && (words(prev)
+                .next_back()
+                .is_some_and(|word| HEADER_WORDS.contains(&word))
+                || words(&text)
+                    .next()
+                    .is_some_and(|word| HEADER_WORDS.contains(&word)));
+        if !continued {
+            break;
+        }
+        text = format!("{prev} {text}");
+        row -= 1;
+    }
+    text
+}
+
 /// What the innermost `{` still open at byte `at` of `rows[line]` opens. None at the top level.
 fn enclosing_statement_block(rows: &[&str], line: usize, at: usize) -> Option<Block> {
     let mut depth = 0usize;
@@ -276,6 +307,8 @@ fn enclosing_statement_block(rows: &[&str], line: usize, at: usize) -> Option<Bl
                         above -= 1;
                         head = rows[above].trim();
                     }
+                    let head = header(rows, above, head);
+                    let head = head.as_str();
                     let typed = words(head).any(|word| TYPE_WORDS.contains(&word));
                     let statements = !typed
                         && (head.contains(')')

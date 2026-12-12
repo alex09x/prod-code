@@ -108,8 +108,11 @@ fn rust_occurrences(text: &str, name: &str) -> Vec<Occurrence> {
                 _ => Some(Site::Declaration),
             },
             SyntaxKind::TOKEN_TREE => macro_site(&parent, declared()),
-            // The original of a renamed import (`use a::name as other`) only refers to `name`.
-            SyntaxKind::NAME_REF if renamed_original(&parent) => None,
+            // Inside a `use` tree only the name the tree introduces is an import; a path
+            // segment (`use name::Other`), a renamed original or a glob prefix is not.
+            SyntaxKind::NAME_REF if in_use_tree(&parent) => {
+                introduced_by_use(&parent).then_some(Site::Import)
+            }
             // A `use` the parser could not place (below an unclosed brace) is still a `use`.
             _ if imported() => Some(Site::Import),
             SyntaxKind::NAME_REF => None,
@@ -147,13 +150,49 @@ fn rust_occurrences(text: &str, name: &str) -> Vec<Occurrence> {
     found
 }
 
-/// Whether the name reference `name_ref` is inside the path of a `use` tree that renames it.
-fn renamed_original(name_ref: &ra_ap_syntax::SyntaxNode) -> bool {
+/// Whether the name reference `name_ref` is inside a `use` tree.
+fn in_use_tree(name_ref: &ra_ap_syntax::SyntaxNode) -> bool {
     use ra_ap_syntax::SyntaxKind;
     name_ref
         .ancestors()
-        .find(|n| n.kind() == SyntaxKind::USE_TREE)
-        .is_some_and(|tree| tree.children().any(|c| c.kind() == SyntaxKind::RENAME))
+        .any(|n| n.kind() == SyntaxKind::USE_TREE)
+}
+
+/// Whether the `use` tree around `name_ref` makes it a name in scope: the last segment of a
+/// path with no rename and no glob, or the last segment before a group that has `self`.
+fn introduced_by_use(name_ref: &ra_ap_syntax::SyntaxNode) -> bool {
+    use ra_ap_syntax::SyntaxKind;
+    let Some(path) = name_ref
+        .parent()
+        .and_then(|segment| segment.parent())
+        .filter(|n| n.kind() == SyntaxKind::PATH)
+    else {
+        return false;
+    };
+    let Some(tree) = path.parent().filter(|n| n.kind() == SyntaxKind::USE_TREE) else {
+        return false;
+    };
+    if tree.children().any(|c| c.kind() == SyntaxKind::RENAME)
+        || tree
+            .children_with_tokens()
+            .any(|e| e.kind() == SyntaxKind::STAR)
+    {
+        return false;
+    }
+    match tree
+        .children()
+        .find(|c| c.kind() == SyntaxKind::USE_TREE_LIST)
+    {
+        None => true,
+        Some(list) => list.children().any(|member| {
+            member.kind() == SyntaxKind::USE_TREE
+                && !member.children().any(|c| c.kind() == SyntaxKind::RENAME)
+                && member
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::PATH)
+                    .is_some_and(|p| p.text() == "self")
+        }),
+    }
 }
 
 /// The name of the impl (its self type), trait, module, enum or struct the item `item` is a
