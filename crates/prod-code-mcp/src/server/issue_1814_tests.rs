@@ -184,12 +184,14 @@ async fn issue_1814_a_failover_retry_spends_what_is_left_of_the_first_budget() {
     let call = json!({
         "jsonrpc": "2.0", "id": 11, "method": "tools/call",
         "params": { "name": "code_definition", "arguments": {
-            "path": "src/lib.rs", "line": 1, "character": 8, "body": false, "budget_ms": 600
+            "path": "src/lib.rs", "line": 1, "character": 8, "body": false, "budget_ms": 1500
         }}
     });
+    // Discovery takes 1 s of the 1.5 s budget: a retry given a fresh budget ends after 2.5 s or
+    // more, one that spends what is left after about 1.5 s. The margin holds on a loaded node.
     let started = Instant::now();
     let response = handle_mcp_request_with(&mut remote, &ws.root(), call, move |_, _| async move {
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        tokio::time::sleep(Duration::from_millis(1_000)).await;
         Some(live)
     })
     .await
@@ -202,9 +204,9 @@ async fn issue_1814_a_failover_retry_spends_what_is_left_of_the_first_budget() {
         "the retry ran on the node discovery found: {text}"
     );
     assert_eq!(response["result"]["isError"], true, "{text}");
-    assert!(text.contains("600 ms"), "{text}");
+    assert!(text.contains("1500 ms"), "{text}");
     assert!(
-        elapsed < Duration::from_millis(900),
+        elapsed < Duration::from_millis(2_400),
         "the retry was given a fresh budget: {elapsed:?} {text}"
     );
 }

@@ -10,6 +10,7 @@
 
 //! Metrics collection, ring buffer, disk persistence, and aggregation.
 
+pub mod command_kind;
 pub mod event;
 pub mod inventory;
 pub mod level;
@@ -34,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 
+pub use command_kind::engine_of_method;
 pub use event::{
     Event, classify_error, command_method, engine_state, is_compilation_command, now_ms,
 };
@@ -226,7 +228,12 @@ impl Metrics {
 
     /// Resolves the compiler and tool version associated with a compilation command, if known.
     pub fn resolve_compiler(&self, command: &str) -> Option<String> {
-        let first = command.split_whitespace().next()?;
+        let mitts = command_kind::mitts_args(command).is_some();
+        let first = if mitts {
+            "rustc"
+        } else {
+            command.split_whitespace().next()?
+        };
         let base = std::path::Path::new(first)
             .file_name()
             .map(|f| f.to_string_lossy().into_owned())
