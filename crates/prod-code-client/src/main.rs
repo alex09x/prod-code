@@ -106,14 +106,16 @@ async fn run_cli() -> Result<()> {
     // the current directory): a SwiftPM package inside a Rust repository must land on a
     // macOS node even though the repository root is Rust.
     let local_source = match (&cli.command, cwd_root.as_deref()) {
-        (Some(Commands::Source { path, .. }), Some(root)) => !matches!(
+        (Some(Commands::Query(QueryCommands::Source { path, .. })), Some(root)) => !matches!(
             prod_code_mcp::remote_fs::checkout_source_path(root, path),
             Ok(None)
         ),
         _ => false,
     };
-    let (cwd_subproject, cwd_engine) = if matches!(cli.command, Some(Commands::Grep { .. }))
-        || local_source
+    let (cwd_subproject, cwd_engine) = if matches!(
+        cli.command,
+        Some(Commands::Query(QueryCommands::Grep { .. }))
+    ) || local_source
         || cli::can_defer_html_definition(cli.command.as_ref(), cwd_root.as_deref())
     {
         // Text search and checkout reads do not need the target file's language server.
@@ -127,12 +129,12 @@ async fn run_cli() -> Result<()> {
                 let hint = placement_hint(root, &cwd, &tokens);
                 if matches!(
                     cli.command,
-                    Some(
-                        Commands::Check { .. }
-                            | Commands::Lint { .. }
-                            | Commands::Test { .. }
-                            | Commands::Benchmarks { .. }
-                    )
+                    Some(Commands::Run(
+                        RunCommands::Check { .. }
+                            | RunCommands::Lint { .. }
+                            | RunCommands::Test { .. }
+                            | RunCommands::Benchmarks { .. }
+                    ))
                 ) {
                     prod_code_mcp::verify::verify_project(root, Some(&hint))
                 } else {
@@ -158,10 +160,10 @@ async fn run_cli() -> Result<()> {
     // An editor's server names its language, which may not be the root's: a Swift package's
     // server in a Rust checkout goes to a macOS node, under a key of its own (#332).
     let lsp_engine = match &cli.command {
-        Some(Commands::Lsp {
+        Some(Commands::Ops(OpsCommands::Lsp {
             language: Some(language),
             ..
-        }) => Some(
+        })) => Some(
             prod_code_client::editor_files::engine_for_language(language).with_context(|| {
                 format!(
                     "prod-code lsp has no server for `{language}`: use rust, go, c, cpp, \
@@ -178,7 +180,7 @@ async fn run_cli() -> Result<()> {
     let cwd_engine = lsp_engine.or(cwd_engine);
     startup.mark("engine_project");
 
-    if let Some(Commands::Cluster { json, rebalance }) = cli.command {
+    if let Some(Commands::Ops(OpsCommands::Cluster { json, rebalance })) = cli.command {
         startup.report();
         let cluster_root = cwd_root.as_deref().map(|root| {
             cwd_subproject
@@ -195,13 +197,13 @@ async fn run_cli() -> Result<()> {
         )
         .await;
     }
-    if let Some(Commands::Resolve { domain, json }) = cli.command {
+    if let Some(Commands::Ops(OpsCommands::Resolve { domain, json })) = cli.command {
         startup.report();
         return run_resolve(&domain, json).await;
     }
     // Forgetting an address needs no node for this checkout, and must not wait for one: the
     // checkout may have been placed on the very node that is gone (#1973).
-    if let Some(Commands::ForgetPeer { address }) = &cli.command {
+    if let Some(Commands::Ops(OpsCommands::ForgetPeer { address })) = &cli.command {
         startup.report();
         return run_forget_peer(&remotes, address).await;
     }
@@ -220,7 +222,9 @@ async fn run_cli() -> Result<()> {
     let artifact_node = if !pinned
         && matches!(
             cli.command,
-            Some(Commands::Pull { .. } | Commands::Sync { pull: true, .. })
+            Some(Commands::Ops(
+                OpsCommands::Pull { .. } | OpsCommands::Sync { pull: true, .. }
+            ))
         ) {
         cwd_root.as_deref().and_then(|root| {
             prod_code_mcp::exec::last_exec_node(
@@ -234,18 +238,21 @@ async fn run_cli() -> Result<()> {
     // Pinned status and shell commands need a live gateway, not the checkout's language server.
     let engine_for_pick = match cli.command.as_ref() {
         Some(
-            Commands::Status { .. }
-            | Commands::Exec { .. }
-            | Commands::Pull { .. }
-            | Commands::Sync { pull: true, .. },
+            Commands::Ops(
+                OpsCommands::Status { .. }
+                | OpsCommands::Pull { .. }
+                | OpsCommands::Sync { pull: true, .. },
+            )
+            | Commands::Run(RunCommands::Exec { .. }),
         ) if pinned => None,
         _ => cwd_engine,
     };
-    let os_for_pick = if pinned && matches!(cli.command, Some(Commands::Status { .. })) {
-        None
-    } else {
-        macos_cgo.as_ref().map(|_| "macos")
-    };
+    let os_for_pick =
+        if pinned && matches!(cli.command, Some(Commands::Ops(OpsCommands::Status { .. }))) {
+            None
+        } else {
+            macos_cgo.as_ref().map(|_| "macos")
+        };
     let picked = if let Some(node) = artifact_node {
         Ok(node)
     } else if pinned {
@@ -269,7 +276,7 @@ async fn run_cli() -> Result<()> {
     });
     // A bug report needs no workspace: the node only fills in one line of it, and a checkout
     // the cluster cannot place is exactly what may need reporting (#307).
-    if let Some(Commands::ReportIssue {
+    if let Some(Commands::Ops(OpsCommands::ReportIssue {
         title,
         body,
         body_file,
@@ -278,7 +285,7 @@ async fn run_cli() -> Result<()> {
         dry_run,
         allow_private_names,
         labels,
-    }) = cli.command
+    })) = cli.command
     {
         startup.report();
         let unplaced = picked.as_ref().err().map(|err| format!("{err:#}"));
@@ -299,12 +306,12 @@ async fn run_cli() -> Result<()> {
         .await;
     }
     // Update needs no workspace or cluster connection: it interacts with GitHub releases.
-    if let Some(Commands::Update { check, force, tag }) = cli.command {
+    if let Some(Commands::Ops(OpsCommands::Update { check, force, tag })) = cli.command {
         startup.report();
         return update::run_update(check, force, tag).await;
     }
     // Package management needs no specific project workspace.
-    if let Some(Commands::Package { subcommand }) = cli.command {
+    if let Some(Commands::Ops(OpsCommands::Package { subcommand })) = cli.command {
         startup.report();
         match subcommand {
             package::PackageSubcommands::Status { json } => {
@@ -321,11 +328,11 @@ async fn run_cli() -> Result<()> {
         }
     }
     // PKI certificate management runs locally without a cluster connection.
-    if let Some(Commands::Cert { cmd }) = cli.command {
+    if let Some(Commands::Ops(OpsCommands::Cert { cmd })) = cli.command {
         startup.report();
         return cert::run_cert(cmd).await;
     }
-    if let Some(Commands::Status { json }) = cli.command {
+    if let Some(Commands::Ops(OpsCommands::Status { json })) = cli.command {
         startup.report();
         let target = if pinned && seeds.len() == 1 {
             seeds[0]
@@ -343,7 +350,7 @@ async fn run_cli() -> Result<()> {
     }
     // Metrics ask every node and need no node for this checkout: a checkout no node can take
     // is just when they help to see why (#1493). Errors of the queries themselves still show.
-    if let Some(Commands::Metrics { since, json }) = cli.command {
+    if let Some(Commands::Ops(OpsCommands::Metrics { since, json })) = cli.command {
         startup.report();
         return run_metrics(&remotes, since, json).await;
     }
@@ -357,7 +364,7 @@ async fn run_cli() -> Result<()> {
     // live gateway node or return a structured tool error.
     let remote = match (&cli.command, picked) {
         (_, Ok(addr)) => addr,
-        (Some(Commands::Mcp), Err(err)) => {
+        (Some(Commands::Ops(OpsCommands::Mcp)), Err(err)) => {
             let fallback = remotes.first().copied().unwrap_or(seeds[0]);
             tracing::warn!(
                 error = %format!("{err:#}"),
@@ -372,11 +379,11 @@ async fn run_cli() -> Result<()> {
     startup.mark("pick_node");
     startup.report();
 
-    let cmd = cli.command.unwrap_or(Commands::Lsp {
+    let cmd = cli.command.unwrap_or(Commands::Ops(OpsCommands::Lsp {
         language: None,
         reconnect: false,
         watchdog_secs: 30,
-    });
+    }));
 
     let cx = DispatchContext {
         remote,

@@ -91,7 +91,10 @@ pub fn parse_any(args: Vec<String>) -> (super::Cli, bool, Option<super::DropArgs
 /// `prod-code` with no subcommand, which is `lsp` too. Both learn why a server could not start
 /// from the answer to `initialize` (#1519).
 pub fn starts_an_editor_session(cli: &super::Cli) -> bool {
-    matches!(cli.command, None | Some(super::Commands::Lsp { .. }))
+    matches!(
+        cli.command,
+        None | Some(super::Commands::Ops(super::OpsCommands::Lsp { .. }))
+    )
 }
 
 /// Whether the global `remote` option was typed at this level or a subcommand below it.
@@ -167,7 +170,11 @@ mod tests {
                 let cli = crate::cli::Cli::try_parse_from(args)
                     .expect("`def --symbol NAME --path FILE` parses");
                 match cli.command {
-                    Some(crate::cli::Commands::Def { file, symbol, .. }) => {
+                    Some(crate::cli::Commands::Query(crate::cli::QueryCommands::Def {
+                        file,
+                        symbol,
+                        ..
+                    })) => {
                         assert_eq!(file.as_deref(), Some(std::path::Path::new("src/lib.rs")));
                         assert_eq!(symbol, ["f"]);
                     }
