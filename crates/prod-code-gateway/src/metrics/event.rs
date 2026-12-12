@@ -167,6 +167,9 @@ impl Event {
 
 /// Normalizes raw command text into a bounded, low-cardinality method category.
 pub fn command_method(cmd: &str) -> String {
+    if let Some(method) = super::command_kind::mitts_method(cmd) {
+        return method;
+    }
     let first = cmd.split_whitespace().next().unwrap_or("exec");
     let base = std::path::Path::new(first)
         .file_name()
@@ -200,6 +203,9 @@ pub fn command_method(cmd: &str) -> String {
 
 /// Returns true if the command is a compilation, build, or typecheck invocation.
 pub fn is_compilation_command(cmd: &str) -> bool {
+    if let Some(compiles) = super::command_kind::mitts_compiles(cmd) {
+        return compiles;
+    }
     let mut parts = cmd.split_whitespace();
     let Some(first) = parts.next() else {
         return false;

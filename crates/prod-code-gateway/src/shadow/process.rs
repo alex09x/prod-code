@@ -18,10 +18,22 @@ use super::tail_buffer::TailBuffer;
 use super::types::{Ending, Job};
 
 /// Spawns `cmd`, keeps the tail of its output, enforces the timeout and the cancel signal.
+/// The command sees the gateway's filesystem (in place).
 pub(crate) async fn run_child(
+    cmd: tokio::process::Command,
+    job: &Job,
+    cancel: tokio::sync::watch::Receiver<bool>,
+) -> ShadowHypothesisResult {
+    run_child_in(cmd, job, cancel, false).await
+}
+
+/// [`run_child`]; `overlay` says the command saw the job's files over the workspace, so a
+/// missing `mitts` is looked up in that view.
+pub(crate) async fn run_child_in(
     mut cmd: tokio::process::Command,
     job: &Job,
     mut cancel: tokio::sync::watch::Receiver<bool>,
+    overlay: bool,
 ) -> ShadowHypothesisResult {
     // The cluster's secret credentials (token and TLS material) are never given to executed commands (#402, Phase 5.6).
     cmd.scrub_cluster_secrets();
@@ -79,9 +91,29 @@ pub(crate) async fn run_child(
         let _ = reader.await;
     }
     let tail = tail.lock().unwrap_or_else(|e| e.into_inner());
+    let exit_code = status.and_then(|s| s.code());
+    // The wrapper (`sh`, `unshare`/`setpriv`, `env`) exits 127 when it cannot find `mitts`.
+    let mut error = error;
+    let path = crate::runner::missing_mitts::env_path(&job.env);
+    let in_view = |file: &std::path::Path| {
+        super::overlay_path::executable_in_view(&job.workspace, &job.files, file)
+    };
+    let executable: &dyn Fn(&std::path::Path) -> bool = if overlay {
+        &in_view
+    } else {
+        &crate::runner::missing_mitts::is_executable_file
+    };
+    crate::runner::missing_mitts::after_exit_in(
+        &job.argv,
+        exit_code,
+        timed_out,
+        &mut error,
+        path.as_deref(),
+        executable,
+    );
     ShadowHypothesisResult {
         name: job.name.clone(),
-        exit_code: status.and_then(|s| s.code()),
+        exit_code,
         duration_ms: start.elapsed().as_millis() as u64,
         timed_out,
         error,
