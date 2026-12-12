@@ -72,7 +72,8 @@ pub(crate) async fn handle_extract_delegate(
         !verify
             || crate::parameter_object::Language::of(&file_path)
                 == Some(crate::parameter_object::Language::Rust),
-        "`verify: compile` runs `cargo check`, which judges Rust only; {} is checked by its \
+        "`verify: compile` runs the project's Rust check (`mitts check` by default, `cargo \
+         check` with `[rust] runner = \"cargo\"`), which judges Rust only; {} is checked by its \
          language server's diagnostics alone",
         path_str
     );
