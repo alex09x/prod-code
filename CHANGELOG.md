@@ -1,6 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## v0.3.76 — 2026-12-12
+
+### Fixed
+- **`code_definition` Resolves a Qualified TypeScript Private Method** (#2163, #2164): a lookup such as `Class::#method` for a private method of a TypeScript class now returns the method's definition through the requested class outline. Before, it returned no symbol while suggesting the same qualified name, although the outline listed the method and a line-based lookup resolved it.
+- **A Missing `mitts` Is Reported on Every Gateway Start Path**: the gateway confirms the absence with a PATH lookup, says so on each start path, and counts `mitts` in its metrics.
+- **Shadow Runs Recognise `mitts`**: the dependency warm-up retry and the test-count ranking of shadow runs now treat `mitts` runs like Cargo runs.
 
 ### Changed
 - **Mitts Is the Default Rust Runner; Cargo Is Opt-In With `[rust] runner = "cargo"`**: every Rust check prod-code plans itself now runs with Mitts when the project's `prod-code.toml` (the nearest one, else the workspace root's) has no `[rust] runner`, or when there is no such file: `code_check`, `code_lint`, `code_test` and `code_bench` run `mitts check`, `mitts clippy`, `mitts test` and `mitts bench`, `code_workflow` verify and `code_diagnose_failure` follow them (the compile checks are a separate case, see the next entry), and the first line of the output is the command that ran (`$ mitts check ...`). Before, a project without the key ran Cargo. `[rust] runner = "cargo"` keeps Cargo for every one of them; `runner = "mitts"` still works, and any other value is an error that names the key. A command a project wrote under `[commands.rust]` runs exactly as written.
