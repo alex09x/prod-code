@@ -71,6 +71,12 @@ async fn integration_file_selects_only_its_cargo_target() {
         "[package]\nname='demo'\nversion='0.1.0'\nedition='2021'\n",
     )
     .unwrap();
+    // This test runs the planned command for real with Cargo, so the fixture opts into Cargo.
+    std::fs::write(
+        root.path().join("prod-code.toml"),
+        "[rust]\nrunner = \"cargo\"\n",
+    )
+    .unwrap();
     std::fs::create_dir_all(root.path().join("src")).unwrap();
     std::fs::write(
         root.path().join("src/lib.rs"),
@@ -155,7 +161,7 @@ async fn explicit_test_target_preserves_filter_and_package() {
     assert_eq!(report.command, command);
     assert_eq!(
         command,
-        ["cargo", "test", "-p", "demo", "--test", "custom", "wanted"]
+        ["mitts", "test", "-p", "demo", "--test", "custom", "wanted"]
     );
 }
 
@@ -190,7 +196,7 @@ async fn integration_file_in_a_workspace_member_keeps_its_package() {
     .unwrap();
     let command = server.await.unwrap();
     assert_eq!(report.command, command);
-    assert_eq!(command, ["cargo", "test", "-p", "app", "--test", "check"]);
+    assert_eq!(command, ["mitts", "test", "-p", "app", "--test", "check"]);
 }
 
 #[tokio::test]
@@ -221,7 +227,7 @@ async fn directory_main_is_an_automatic_integration_target() {
     assert_eq!(report.command, command);
     assert_eq!(
         command,
-        ["cargo", "test", "-p", "demo", "--test", "feature"]
+        ["mitts", "test", "-p", "demo", "--test", "feature"]
     );
 }
 
@@ -342,7 +348,7 @@ async fn unsupported_and_ambiguous_files_are_refused_before_connection() {
     .unwrap();
     let command = server.await.unwrap();
     assert_eq!(report.command, command);
-    assert_eq!(command, ["cargo", "test", "-p", "demo"]);
+    assert_eq!(command, ["mitts", "test", "-p", "demo"]);
 }
 
 #[cfg(unix)]

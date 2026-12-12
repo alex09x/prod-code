@@ -943,9 +943,9 @@ async fn exec_gateway(
     addr
 }
 
-/// `cargo test` output is parsed into pass/fail counts and the failing test's own output, a
+/// Test output is parsed into pass/fail counts and the failing test's own output, a
 /// warning on stderr becomes a diagnostic, and a hint inside a workspace member narrows the
-/// command from `--workspace` to `-p <crate>`.
+/// command from `--workspace` to `-p <crate>` (the default runner is Mitts).
 #[tokio::test]
 async fn run_verify_runs_cargo_test_and_narrows_to_the_crate() {
     let ws = Workspace::new(&[
@@ -986,7 +986,7 @@ async fn run_verify_runs_cargo_test_and_narrows_to_the_crate() {
     assert_eq!(
         *seen.lock().unwrap(),
         vec![
-            "cargo".to_string(),
+            "mitts".to_string(),
             "test".to_string(),
             "-p".to_string(),
             "demo".to_string()

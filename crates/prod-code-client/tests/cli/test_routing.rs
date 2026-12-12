@@ -25,7 +25,7 @@ async fn cli_test_file_reports_the_exact_cargo_target() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         report["command"],
-        serde_json::json!(["cargo", "test", "-p", "fixture", "--test", "parity_scroll"])
+        serde_json::json!(["mitts", "test", "-p", "fixture", "--test", "parity_scroll"])
     );
 }
 
