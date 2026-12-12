@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+- **Mitts Is the Default Rust Runner; Cargo Is Opt-In With `[rust] runner = "cargo"`**: every Rust check prod-code plans itself now runs with Mitts when the project's `prod-code.toml` (the nearest one, else the workspace root's) has no `[rust] runner`, or when there is no such file: `code_check`, `code_lint`, `code_test` and `code_bench` run `mitts check`, `mitts clippy`, `mitts test` and `mitts bench`, `code_workflow` verify and `code_diagnose_failure` follow them, `compile: true` and `verify: compile` run `mitts check`, and the first line of the output is the command that ran (`$ mitts check ...`). Before, a project without the key ran Cargo. `[rust] runner = "cargo"` keeps Cargo for every one of them; `runner = "mitts"` still works, and any other value is an error that names the key. A command a project wrote under `[commands.rust]` runs exactly as written.
+- **No Silent Fallback to Cargo**: a planned command Mitts cannot express (a subcommand outside check, clippy, test, bench and llvm-cov; more than one argument, or a flag, after `--` for test or bench; a `cargo llvm-cov` flag Mitts lacks, such as `--no-report`) is refused with an error that names `[rust] runner = "cargo"` and the `[commands.rust]` entry in `prod-code.toml`. When `mitts` is not on the build node, also in the `env RUSTUP_TOOLCHAIN=<toolchain> mitts ...` form of a `[rust] toolchain`, the run fails with an error that says to install Mitts on the build node or to set `[rust] runner = "cargo"`; no Cargo command is run instead.
+- **`code_coverage` Under Mitts Runs `mitts llvm-cov --lib --summary-only` by Default**: Mitts has no `--no-report`, so the default arguments under Mitts are `--lib --summary-only` in place of Cargo's `--no-report --lib`; with `runner = "cargo"` the tool runs `cargo llvm-cov --no-report --lib` as before. The default `RUSTUP_TOOLCHAIN` of the tool stays.
+
 ## v0.3.75 — 2026-12-10
 
 ### Added
