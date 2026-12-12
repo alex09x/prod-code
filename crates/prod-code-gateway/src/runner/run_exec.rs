@@ -221,10 +221,16 @@ pub async fn run_exec_with_ram(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    let given_path = super::missing_mitts::command_path(&cmd);
     let child = match cmd.spawn() {
         Ok(child) => child,
         Err(e) => {
-            let err_msg = format_spawn_error(&run_dir, program, &e);
+            let err_msg = super::missing_mitts::spawn_error(
+                &run_dir,
+                &req.command,
+                given_path.as_deref(),
+                &e,
+            );
             framed.send(WireMessage::ExecExit(fail(err_msg))).await?;
             return Ok(());
         }
@@ -266,8 +272,10 @@ pub async fn run_exec_with_ram(
     let shim_raw_status = status;
     let had_report = report.is_some();
     drop(report);
-    let (exit_code, usage, exec_err) =
+    let (exit_code, usage, mut exec_err) =
         exec_shim::outcome(report_status, shim_raw_status, had_report, timed_out);
+    let path = given_path.as_deref();
+    super::missing_mitts::after_exit(&req.command, exit_code, timed_out, &mut exec_err, path);
     if exit_code == Some(254) {
         tracing::warn!(
             "exec command exited with 254; ensuring sccache server is running cleanly on host"
@@ -300,26 +308,9 @@ pub async fn run_exec_with_ram(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         ev.command = req.command.join(" ");
-        ev.method = metrics::command_method(&ev.command);
-        if metrics::is_compilation_command(&ev.command) {
-            ev.compiler = metrics.resolve_compiler(&ev.command);
-        }
+        (ev.method, ev.compiler) = metrics::command_kind::exec_kind(metrics, &req.command);
         if ev.engine.is_empty() || ev.engine == "none" {
-            ev.engine = match ev.method.as_str() {
-                m if m.starts_with("cargo") || m == "rustc" => "rust".to_string(),
-                m if m.starts_with("go") => "go".to_string(),
-                m if m.starts_with("clang") || m.starts_with("gcc") => "cpp".to_string(),
-                m if m.starts_with("swift") => "swift".to_string(),
-                m if m.starts_with("npm")
-                    || m.starts_with("pnpm")
-                    || m.starts_with("yarn")
-                    || m == "tsc" =>
-                {
-                    "typescript".to_string()
-                }
-                m if m.starts_with("python") => "python".to_string(),
-                _ => "none".to_string(),
-            };
+            ev.engine = metrics::engine_of_method(&ev.method).to_string();
         }
         ev.duration_ms = start.elapsed().as_millis() as u64;
         ev.exit_code = exit_code;

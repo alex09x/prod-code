@@ -16,6 +16,7 @@ mod in_place_concurrency_eval;
 mod in_place_restore_eval;
 mod in_place_sync_eval;
 mod isolation_eval;
+mod missing_mitts_eval;
 mod overlay_exec;
 mod roots;
 mod sccache_alias_eval;
