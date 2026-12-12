@@ -55,10 +55,7 @@ async fn issue1349_nested_command_directory_does_not_edit_outer_shadow() {
                 "-p",
                 "fixture",
                 "--all-targets",
-                "--message-format=json",
-                "--",
-                "-D",
-                "warnings"
+                "--message-format=json"
             ]
         );
     }

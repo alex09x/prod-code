@@ -12,6 +12,7 @@
 mod clang_tidy_paths;
 mod diagnostic_budget;
 mod failure_cause;
+mod lint_warnings;
 mod matrix;
 mod parse;
 mod plan;

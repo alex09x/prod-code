@@ -82,8 +82,8 @@ pub enum RunCommands {
         #[arg(long, default_value_t = false)]
         events: bool,
     },
-    /// Lint the workspace remotely (Rust: clippy -D warnings through Mitts by default, through Cargo with `[rust] runner = "cargo"`; golangci-lint or go vet, ruff,
-    /// eslint / biome, clang-tidy) with structured findings.
+    /// Lint the workspace remotely (Rust: clippy through Mitts by default, through Cargo with `[rust] runner = "cargo"`; warnings are reported but do not fail the run, and a strict gate is set with
+    /// `[commands.rust] lint` in prod-code.toml; golangci-lint or go vet, ruff, eslint / biome, clang-tidy) with structured findings.
     Lint {
         /// The crate, package or directory to run in (a nested project, or one member of a
         /// workspace), as `path` for the MCP tools; the current directory by default (#323).
