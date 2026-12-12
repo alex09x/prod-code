@@ -3709,10 +3709,13 @@ async fn a_name_only_fuzzy_hits_answer_is_refused_with_the_closest_names() {
 /// gateway's own engine are read. A fuzzy hit for the member's name is not taken.
 #[tokio::test]
 async fn qualified_typescript_private_methods_use_the_requested_class_outline() {
-    let ws = Workspace::new(&[(
-        "index.ts",
-        "class Alpha {\n  #run() {}\n  publicRun() {}\n}\nclass Beta {\n  #run() {}\n}\n",
-    )]);
+    let ws = Workspace::new(&[
+        ("package.json", "{\"name\":\"ts-private\"}"),
+        (
+            "index.ts",
+            "class Alpha {\n  #run() {}\n  publicRun() {}\n}\nclass Beta {\n  #run() {}\n}\n",
+        ),
+    ]);
     let root = ws.root();
     let file = root.join("index.ts");
     let index_file = file.clone();
