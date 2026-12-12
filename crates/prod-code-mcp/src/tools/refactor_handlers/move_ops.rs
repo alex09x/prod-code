@@ -45,7 +45,8 @@ pub(crate) async fn handle_move(
     let ext = file_path.extension().and_then(|s| s.to_str()).unwrap_or("");
     anyhow::ensure!(
         !verify || ext == "rs",
-        "`verify: compile` runs `cargo check` and is for Rust files; the analyzer's check of \
+        "`verify: compile` runs the project's Rust check (`mitts check` by default, `cargo \
+         check` with `[rust] runner = \"cargo\"`) and is for Rust files; the analyzer's check of \
          the result is reported without it"
     );
     let mut moved = crate::move_item::move_item(
