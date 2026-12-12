@@ -6308,6 +6308,104 @@ async fn code_coverage_runs_on_the_remote_with_llvm_tools_toolchain() {
     }
 }
 
+fn coverage_workspace(settings: &str) -> Workspace {
+    let ws = Workspace::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"coverage-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("src/lib.rs", "pub fn covered() {}\n"),
+        ("prod-code.toml", settings),
+    ]);
+    ws.commit();
+    ws
+}
+
+#[tokio::test]
+async fn code_coverage_is_refused_under_the_mitts_runner_and_sends_nothing() {
+    let ws = coverage_workspace("[rust]\nrunner = \"mitts\"\n");
+    let script = Script {
+        exec_stdout: b"must not be run\n".to_vec(),
+        ..Script::default()
+    };
+    let (env, probes, syncs, roots) = (
+        script.exec_env.clone(),
+        script.sync_probe_requests.clone(),
+        script.sync_requests.clone(),
+        script.workspace_roots.clone(),
+    );
+    let remote = mock_gateway(script).await;
+    for args in [
+        serde_json::json!({}),
+        serde_json::json!({ "workspace": true }),
+        serde_json::json!({ "package": "coverage-fixture", "args": ["--no-report", "--lib"] }),
+    ] {
+        let error = execute_tool(remote, &ws.root(), "code_coverage", args)
+            .await
+            .expect_err("coverage is refused under Mitts");
+        let text = format!("{error:#}");
+        assert!(text.contains("[rust] runner = \"cargo\""), "{text}");
+        assert!(!text.contains("[commands.rust]"), "{text}");
+        assert!(!text.contains("$ "), "no command ran: {text}");
+    }
+    assert!(
+        env.lock().unwrap().is_empty(),
+        "no command reached the node"
+    );
+    assert!(probes.lock().unwrap().is_empty(), "nothing was synced");
+    assert!(syncs.lock().unwrap().is_empty(), "nothing was synced");
+    assert!(
+        roots.lock().unwrap().is_empty(),
+        "the node was not contacted"
+    );
+}
+
+#[tokio::test]
+async fn code_coverage_names_a_wrong_runner_instead_of_running() {
+    let ws = coverage_workspace("[rust]\nrunner = \"mits\"\n");
+    let script = Script::default();
+    let env = script.exec_env.clone();
+    let remote = mock_gateway(script).await;
+    let error = execute_tool(remote, &ws.root(), "code_coverage", serde_json::json!({}))
+        .await
+        .expect_err("a runner that is not one is refused");
+    assert!(
+        format!("{error:#}").contains("\"mits\" is not a runner"),
+        "{error:#}"
+    );
+    assert!(
+        env.lock().unwrap().is_empty(),
+        "no command reached the node"
+    );
+}
+
+#[tokio::test]
+async fn code_coverage_runs_cargo_when_the_project_selects_the_cargo_runner() {
+    let ws = coverage_workspace("[rust]\nrunner = \"cargo\"\n");
+    let script = Script {
+        exec_stdout: b"test result: ok. 1 passed; 0 failed\n".to_vec(),
+        ..Script::default()
+    };
+    let env = script.exec_env.clone();
+    let remote = mock_gateway(script).await;
+    let result = execute_tool(remote, &ws.root(), "code_coverage", serde_json::json!({}))
+        .await
+        .expect("coverage runs under Cargo");
+    assert!(!result.is_error);
+    let text = text_of(&result);
+    assert!(
+        text.contains("$ cargo llvm-cov --no-report --lib"),
+        "{text}"
+    );
+    assert!(!text.contains("mitts"), "{text}");
+    assert!(
+        env.lock()
+            .unwrap()
+            .iter()
+            .any(|(key, value)| key == "RUSTUP_TOOLCHAIN" && value == "1.97.1")
+    );
+}
+
 #[tokio::test]
 async fn code_exec_rejects_nonexistent_or_outside_cwd() {
     let ws = rust_workspace("pub fn a() {}\n");
