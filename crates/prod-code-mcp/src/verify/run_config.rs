@@ -23,6 +23,13 @@
 //! replaces the planned command and the planner's scope narrowing is not applied to it.
 //! `{filter}` stands for the test filter. Without the file, or without these keys, the planner
 //! behaves as it did.
+//!
+//! Under `runner = "mitts"` no planned Cargo command runs as Cargo: `check`, `clippy`, `test`
+//! and `bench` become Mitts commands, and any other Cargo subcommand (`llvm-cov`, `fix`, ...) is
+//! refused with a hint to set `runner = "cargo"` or to write the command under
+//! `[commands.<language>]`. `code_coverage` is refused the same way: prod-code does not run
+//! coverage under a Mitts runner, whatever the Mitts binary offers (see
+//! [`RunConfig::refuse_coverage_under_mitts`]). With no `runner` set the runner is Cargo.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -151,6 +158,21 @@ impl RunConfig {
         }
     }
 
+    /// Refuses `code_coverage` when the project's runner is Mitts: prod-code does not plan
+    /// coverage under Mitts and never falls back to Cargo. An invalid runner value is the same
+    /// error as for every other command, naming the key. Under Cargo (the default when no
+    /// runner is set) it returns `Ok`.
+    pub fn refuse_coverage_under_mitts(&self) -> Result<()> {
+        if self.mitts()? {
+            bail!(
+                "prod-code.toml: [rust] runner = \"mitts\" is set, and prod-code does not run \
+                 coverage under it, so `code_coverage` is refused and nothing was run; set \
+                 [rust] runner = \"cargo\" to measure coverage with `cargo llvm-cov`"
+            );
+        }
+        Ok(())
+    }
+
     /// `command`, planned for `language`, after the project's runner and toolchain apply. A
     /// command the project wrote itself (`custom`) is run as written, except that the Rust
     /// toolchain still applies.
@@ -178,19 +200,23 @@ impl RunConfig {
     }
 }
 
-/// The Mitts command for a planned Cargo one. Mitts takes `check`, `clippy` and `test` with the
-/// flags the planner uses; it takes the test filter as a name rather than after `--`, and it
-/// passes nothing after `--` to the tests, so a test argument other than one name is refused
-/// instead of dropped. Other commands (`bench`) stay as they are.
+/// The Mitts command for a planned Cargo one. Mitts takes `check`, `clippy`, `test` and `bench`
+/// with the flags the planner uses; it takes the test or benchmark filter as a name rather than
+/// after `--`, and it passes nothing after `--` to the tests, so an argument other than one name
+/// is refused instead of dropped. Every other Cargo subcommand (`llvm-cov`, `fix`, ...) is
+/// refused too, never run as Cargo: the error names `[rust] runner = "cargo"` and
+/// `[commands.rust]`. A command that is not Cargo is returned as it is.
 fn cargo_to_mitts(mut command: Vec<String>) -> Result<Vec<String>> {
     if command.first().map(String::as_str) != Some("cargo") {
         return Ok(command);
     }
-    match command.get(1).map(String::as_str) {
+    let subcommand = command.get(1).cloned();
+    match subcommand.as_deref() {
         Some("check" | "clippy") => {
             command[0] = "mitts".to_string();
         }
-        Some("test") => {
+        Some(kind @ ("test" | "bench")) => {
+            let noun = if kind == "test" { "test" } else { "benchmark" };
             command[0] = "mitts".to_string();
             if let Some(at) = command.iter().position(|arg| arg == "--") {
                 let tail: Vec<String> = command.drain(at..).skip(1).collect();
@@ -198,14 +224,19 @@ fn cargo_to_mitts(mut command: Vec<String>) -> Result<Vec<String>> {
                     [] => {}
                     [name] if !name.starts_with('-') => command.push(name.clone()),
                     _ => bail!(
-                        "prod-code.toml: [rust] runner = \"mitts\" takes one test name, not `{}`; \
-                         use runner = \"cargo\" or write [commands.rust] test",
+                        "prod-code.toml: [rust] runner = \"mitts\" takes one {noun} name, not `{}`; \
+                         use [rust] runner = \"cargo\" or write [commands.rust] {kind}",
                         tail.join(" ")
                     ),
                 }
             }
         }
-        _ => {}
+        _ => bail!(
+            "prod-code.toml: [rust] runner = \"mitts\" does not run `{}` (it runs check, clippy, \
+             test and bench); use [rust] runner = \"cargo\" or write the command under \
+             [commands.rust]",
+            command[..command.len().min(2)].join(" ")
+        ),
     }
     Ok(command)
 }

@@ -114,11 +114,7 @@ fn the_rust_runner_turns_cargo_commands_into_mitts_ones() {
         plan(&["cargo", "test", "-p", "demo", "--", "price"]),
         words(&["mitts", "test", "-p", "demo", "price"])
     );
-    // Commands Mitts is not asked to run stay as they are.
-    assert_eq!(
-        plan(&["cargo", "bench", "--workspace"]),
-        words(&["cargo", "bench", "--workspace"])
-    );
+    // Only a command that is not Cargo stays as it is.
     assert_eq!(
         plan(&["go", "test", "./..."]),
         words(&["go", "test", "./..."])
@@ -141,6 +137,184 @@ fn a_test_argument_mitts_would_drop_is_refused() {
             "{error:#}"
         );
     }
+}
+
+#[test]
+fn a_cargo_bench_becomes_a_mitts_bench_with_the_toolchain_wrapper() {
+    let config = parse("[rust]\nrunner = \"mitts\"\n");
+    let plan = |args: &[&str]| config.finish("rust", false, words(args)).unwrap();
+    assert_eq!(
+        plan(&["cargo", "bench", "--workspace"]),
+        words(&["mitts", "bench", "--workspace"])
+    );
+    // The filter is already one name after the flags, as for `test`.
+    assert_eq!(
+        plan(&["cargo", "bench", "--workspace", "price"]),
+        words(&["mitts", "bench", "--workspace", "price"])
+    );
+    assert_eq!(
+        plan(&["cargo", "bench", "--workspace", "--", "price"]),
+        words(&["mitts", "bench", "--workspace", "price"])
+    );
+    let pinned = parse("[rust]\nrunner = \"mitts\"\ntoolchain = \"1.97.1\"\n");
+    assert_eq!(
+        pinned
+            .finish("rust", false, words(&["cargo", "bench", "--workspace"]))
+            .unwrap(),
+        words(&[
+            "env",
+            "RUSTUP_TOOLCHAIN=1.97.1",
+            "mitts",
+            "bench",
+            "--workspace"
+        ])
+    );
+}
+
+#[test]
+fn a_bench_argument_mitts_would_drop_is_refused() {
+    let config = parse("[rust]\nrunner = \"mitts\"\n");
+    for tail in [
+        &["--exact", "price"][..],
+        &["price", "cost"][..],
+        &["--nocapture"][..],
+    ] {
+        let mut command = words(&["cargo", "bench", "--workspace", "--"]);
+        command.extend(tail.iter().map(|item| item.to_string()));
+        let error = config.finish("rust", false, command).unwrap_err();
+        let text = format!("{error:#}");
+        assert!(text.contains("takes one benchmark name"), "{text}");
+        assert!(text.contains("[rust] runner = \"cargo\""), "{text}");
+        assert!(text.contains("[commands.rust] bench"), "{text}");
+    }
+}
+
+fn assert_refused_with_both_ways_out(error: &anyhow::Error) {
+    let text = format!("{error:#}");
+    assert!(text.contains("[rust] runner = \"mitts\""), "{text}");
+    assert!(text.contains("use [rust] runner = \"cargo\""), "{text}");
+    assert!(text.contains("[commands.rust]"), "{text}");
+}
+
+#[test]
+fn a_planned_cargo_llvm_cov_is_refused_under_mitts() {
+    let config = parse("[rust]\nrunner = \"mitts\"\n");
+    let error = config
+        .finish(
+            "rust",
+            false,
+            words(&["cargo", "llvm-cov", "--no-report", "--lib"]),
+        )
+        .unwrap_err();
+    assert_refused_with_both_ways_out(&error);
+    assert!(error.to_string().contains("`cargo llvm-cov`"), "{error:#}");
+}
+
+#[test]
+fn a_planned_cargo_fix_is_refused_under_mitts() {
+    let config = parse("[rust]\nrunner = \"mitts\"\ntoolchain = \"1.97.1\"\n");
+    for command in [
+        &["cargo", "fix", "--allow-dirty"][..],
+        &["cargo", "+nightly", "test"][..],
+        &["cargo"][..],
+        &["cargo", "run"][..],
+    ] {
+        let error = config.finish("rust", false, words(command)).unwrap_err();
+        assert_refused_with_both_ways_out(&error);
+    }
+}
+
+#[test]
+fn under_cargo_every_subcommand_is_left_alone() {
+    for config in [RunConfig::default(), parse("[rust]\nrunner = \"cargo\"\n")] {
+        for command in [
+            &["cargo", "llvm-cov", "--no-report", "--lib"][..],
+            &["cargo", "fix", "--allow-dirty"][..],
+            &["cargo", "bench", "--workspace", "price"][..],
+            &["cargo", "test", "--workspace", "--", "a", "b"][..],
+        ] {
+            assert_eq!(
+                config.finish("rust", false, words(command)).unwrap(),
+                words(command)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_project_command_runs_as_written_under_mitts() {
+    let config = parse(
+        "[rust]\nrunner = \"mitts\"\ntoolchain = \"1.97.1\"\n\
+         [commands.rust]\nbench = [\"cargo\", \"bench\", \"--bench\", \"hot\", \"{filter}\"]\n",
+    );
+    let written = config
+        .command_for("rust", VerifyKind::Bench, Some("price"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        config.finish("rust", true, written).unwrap(),
+        words(&[
+            "env",
+            "RUSTUP_TOOLCHAIN=1.97.1",
+            "cargo",
+            "bench",
+            "--bench",
+            "hot",
+            "price"
+        ])
+    );
+}
+
+#[test]
+fn cargo_llvm_cov_and_cargo_fix_written_under_commands_rust_run_as_written_under_mitts() {
+    let config = parse(
+        "[rust]\nrunner = \"mitts\"\ntoolchain = \"1.97.1\"\n\
+         [commands.rust]\n\
+         test = [\"cargo\", \"llvm-cov\", \"--summary-only\", \"{filter}\"]\n\
+         lint = [\"cargo\", \"fix\", \"--allow-dirty\"]\n\
+         bench = [\"cargo\", \"bench\", \"--bench\", \"hot\", \"{filter}\"]\n",
+    );
+    for (kind, written) in [
+        (
+            VerifyKind::Test,
+            &["cargo", "llvm-cov", "--summary-only", "price"][..],
+        ),
+        (VerifyKind::Lint, &["cargo", "fix", "--allow-dirty"][..]),
+        (
+            VerifyKind::Bench,
+            &["cargo", "bench", "--bench", "hot", "price"][..],
+        ),
+    ] {
+        assert!(config.has_command("rust", kind));
+        let filter = (kind != VerifyKind::Lint).then_some("price");
+        let command = config.command_for("rust", kind, filter).unwrap().unwrap();
+        assert_eq!(command, words(written));
+        let mut expected = words(&["env", "RUSTUP_TOOLCHAIN=1.97.1"]);
+        expected.extend(command.clone());
+        assert_eq!(config.finish("rust", true, command).unwrap(), expected);
+    }
+}
+
+#[test]
+fn coverage_is_refused_under_mitts_and_not_under_cargo() {
+    let error = parse("[rust]\nrunner = \"mitts\"\n")
+        .refuse_coverage_under_mitts()
+        .unwrap_err();
+    let text = error.to_string();
+    assert!(text.contains("[rust] runner = \"cargo\""), "{text}");
+    assert!(text.contains("code_coverage"), "{text}");
+    assert!(!text.contains("[commands.rust]"), "{text}");
+    for config in [RunConfig::default(), parse("[rust]\nrunner = \"cargo\"\n")] {
+        config.refuse_coverage_under_mitts().unwrap();
+    }
+    // A wrong runner value is the existing error that names the key, not a coverage run.
+    let error = parse("[rust]\nrunner = \"mits\"\n")
+        .refuse_coverage_under_mitts()
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("\"mits\" is not a runner"),
+        "{error:#}"
+    );
 }
 
 #[test]

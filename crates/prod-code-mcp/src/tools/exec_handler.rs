@@ -279,6 +279,9 @@ pub(crate) async fn handle_coverage(
     workspace_root: &Path,
     args: &serde_json::Value,
 ) -> Result<McpToolCallResult> {
+    // Coverage is not run under a Mitts runner: refuse before any command is built or sent,
+    // never run Cargo in its place. Coverage takes no path, so the workspace root's settings decide.
+    crate::verify::run_config::RunConfig::load(workspace_root).refuse_coverage_under_mitts()?;
     let workspace = args
         .get("workspace")
         .and_then(serde_json::Value::as_bool)

@@ -30,14 +30,40 @@ fn execution_tools_name_mitts_as_default_and_cargo_as_opt_in() {
         ("code_lint", "`mitts clippy` by default"),
         ("code_test", "`mitts test` by default"),
         ("code_benchmarks", "`mitts bench` by default"),
-        ("code_coverage", "`mitts llvm-cov` by default"),
     ] {
         let text = description(tool);
         assert!(text.contains(mitts), "{tool}: {text}");
         assert!(text.contains(OPT_IN), "{tool}: {text}");
     }
+}
+
+#[test]
+fn coverage_is_refused_under_mitts_with_the_cargo_hint() {
     let coverage = description("code_coverage");
-    assert!(coverage.contains("--lib --summary-only"), "{coverage}");
+    assert!(coverage.contains(OPT_IN), "{coverage}");
+    assert!(coverage.contains("refused"), "{coverage}");
+    assert!(coverage.contains("--no-report --lib"), "{coverage}");
+    for stale in ["mitts llvm-cov", "--summary-only", "Mitts has no coverage"] {
+        assert!(!coverage.contains(stale), "{coverage}");
+    }
+    let args = build_tools_raw()
+        .into_iter()
+        .find(|t| t.name == "code_coverage")
+        .expect("code_coverage is advertised")
+        .input_schema["properties"]["args"]["description"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(!args.contains("mitts llvm-cov"), "{args}");
+    assert!(args.contains("--no-report --lib"), "{args}");
+}
+
+#[test]
+fn fix_plans_no_cargo_fix() {
+    for tool in ["code_check", "code_lint"] {
+        let text = description(tool);
+        assert!(text.contains("plans no `cargo fix`"), "{tool}: {text}");
+    }
 }
 
 #[test]

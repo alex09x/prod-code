@@ -80,6 +80,27 @@ fn the_mitts_runner_and_the_toolchain_reach_check_lint_and_test() {
 }
 
 #[test]
+fn benchmarks_run_with_mitts_under_the_mitts_runner() {
+    let dir = rust_project(Some("[rust]\nrunner = \"mitts\"\ntoolchain = \"1.97.1\"\n"));
+    assert_eq!(
+        plan(&dir, VerifyKind::Bench, Some("price")),
+        [
+            "env",
+            "RUSTUP_TOOLCHAIN=1.97.1",
+            "mitts",
+            "bench",
+            "--workspace",
+            "price"
+        ]
+    );
+    let dir = rust_project(Some("[rust]\nrunner = \"cargo\"\n"));
+    assert_eq!(
+        plan(&dir, VerifyKind::Bench, None),
+        ["cargo", "bench", "--workspace"]
+    );
+}
+
+#[test]
 fn a_command_the_project_wrote_is_run_as_written() {
     let dir = rust_project(Some(
         "[commands.rust]\ntest = [\"make\", \"unit\", \"FILTER={filter}\"]\ncheck = [\"cargo\", \"check\", \"--workspace\", \"--features\", \"fast\"]\n",

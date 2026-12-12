@@ -61,14 +61,14 @@ pub fn execution_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_coverage".to_string(),
-            description: "Run Rust coverage on the remote build node using a Rust toolchain that has the matching llvm-tools-preview component: `mitts llvm-cov` by default, `cargo llvm-cov` when `prod-code.toml` sets `[rust] runner = \"cargo\"`. Defaults to the runner's package selection, `--lib --summary-only` under Mitts (`--no-report --lib` under Cargo), and toolchain 1.97.1. An argument Mitts does not take (`--no-report`) is refused with a hint, not run with Cargo. Set package to select one crate or workspace: true to cover the workspace. No command runs on the local machine."
+            description: "Run Rust coverage on the remote build node using a Rust toolchain that has the matching llvm-tools-preview component, with `cargo llvm-cov` when `prod-code.toml` selects Cargo (`[rust] runner = \"cargo\"`). prod-code does not run coverage under a Mitts runner (`[rust] runner = \"mitts\"`): the tool is refused with an error that says to set `[rust] runner = \"cargo\"`, before anything is sent to the node, and it never falls back to Cargo. Without a runner set the tool runs Cargo. Defaults to Cargo's package selection, `--no-report --lib` and toolchain 1.97.1. Set package to select one crate or workspace: true to cover the workspace. The run settings are read from the `prod-code.toml` at the workspace root. No command runs on the local machine."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "package": { "type": "string", "description": "Package to cover; omit to use the runner's default package selection, or when workspace is true" },
                     "workspace": { "type": "boolean", "description": "Cover the whole Cargo workspace instead of one package (default false)" },
-                    "args": { "type": "array", "items": { "type": "string" }, "description": "Additional `mitts llvm-cov` arguments (default: --lib --summary-only), or `cargo llvm-cov` arguments under `[rust] runner = \"cargo\"` (default: --no-report --lib)" },
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "Additional `cargo llvm-cov` arguments (default: --no-report --lib); there are none under a Mitts runner, where the tool is refused" },
                     "toolchain": { "type": "string", "description": "Rust toolchain with llvm-tools-preview installed (default: 1.97.1)" },
                     "timeout_secs": { "type": "integer", "description": "Kill after this many seconds (default 3600)" },
                     "tail_bytes": { "type": "integer", "description": "How much of the output tail to return (default 16384)" }
@@ -77,28 +77,28 @@ pub fn execution_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_check".to_string(),
-            description: "Compile-check the whole workspace on the remote gateway (Rust: `mitts check` by default, `cargo check` with `[rust] runner = \"cargo\"`; go build) and return structured compiler errors and warnings with file:line:col. Nothing runs on the local machine. `fix: true` (Rust) applies every fix the compiler marks machine-applicable to the checkout in one edit, then checks again and reports what was fixed, what was skipped and why, and what is left. The project's `prod-code.toml` decides the command: Rust runs with Mitts unless `[rust] runner = \"cargo\"` selects Cargo (a missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback), `[rust] toolchain` pins the toolchain, and `[commands.<language>] check = [\"argv\", ...]` replaces the planned command."
+            description: "Compile-check the whole workspace on the remote gateway (Rust: `mitts check` by default, `cargo check` with `[rust] runner = \"cargo\"`; go build) and return structured compiler errors and warnings with file:line:col. Nothing runs on the local machine. `fix: true` (Rust) applies every fix the compiler marks machine-applicable to the checkout in one edit, then checks again and reports what was fixed, what was skipped and why, and what is left. It plans no `cargo fix`: it runs the planned check command (a Mitts command under Mitts) and applies the suggestions itself. The project's `prod-code.toml` decides the command: Rust runs with Mitts unless `[rust] runner = \"cargo\"` selects Cargo (a missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback), `[rust] toolchain` pins the toolchain, and `[commands.<language>] check = [\"argv\", ...]` replaces the planned command."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Environment variables for the command, e.g. {\"RUST_BACKTRACE\": \"1\"}" },
                     "timeout_secs": { "type": "integer", "description": "Kill after this many seconds (default 3600)" },
-                    "fix": { "type": "boolean", "description": "Rust: apply the compiler's machine-applicable fixes, then check again (default false)" },
+                    "fix": { "type": "boolean", "description": "Rust: apply the compiler's machine-applicable fixes, then check again; runs no `cargo fix` (default false)" },
                     "path": { "type": "string", "description": "Narrow the run: a file or directory inside the project (runs only its Cargo crate / Go package tree / pytest path), a crate name (`prod-code-gateway`), or a nested project of another language (a SwiftPM package in a Rust repo)" }
                 }
             }),
         },
         McpTool {
             name: "code_lint".to_string(),
-            description: "Lint the whole workspace on the remote gateway (Rust: `mitts clippy` by default, `cargo clippy` with `[rust] runner = \"cargo\"`, -D warnings; golangci-lint, or go vet on a node without it; ruff; eslint / biome; clang-tidy) and return structured findings with file:line:col. `fix: true` (Rust) applies every fix clippy and rustc mark machine-applicable, then lints again. The project's `prod-code.toml` decides the command: Rust runs with Mitts unless `[rust] runner = \"cargo\"` selects Cargo (a missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback), `[rust] toolchain` pins the toolchain, and `[commands.<language>] lint = [\"argv\", ...]` replaces the planned command."
+            description: "Lint the whole workspace on the remote gateway (Rust: `mitts clippy` by default, `cargo clippy` with `[rust] runner = \"cargo\"`, -D warnings; golangci-lint, or go vet on a node without it; ruff; eslint / biome; clang-tidy) and return structured findings with file:line:col. `fix: true` (Rust) applies every fix clippy and rustc mark machine-applicable, then lints again. It plans no `cargo fix`: it runs the planned lint command (a Mitts command under Mitts) and applies the suggestions itself. The project's `prod-code.toml` decides the command: Rust runs with Mitts unless `[rust] runner = \"cargo\"` selects Cargo (a missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback), `[rust] toolchain` pins the toolchain, and `[commands.<language>] lint = [\"argv\", ...]` replaces the planned command."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Environment variables for the command, e.g. {\"RUST_BACKTRACE\": \"1\"}" },
                     "timeout_secs": { "type": "integer", "description": "Kill after this many seconds (default 3600)" },
-                    "fix": { "type": "boolean", "description": "Apply the fixes, then lint again (default false): Rust takes clippy's machine-applicable suggestions; Python, TypeScript and C++ run the linter's own fix mode (`ruff check --fix`, `eslint --fix` / `biome lint --write`, `clang-tidy -fix`) on the node and bring the rewritten files back; Go runs `golangci-lint run --fix` when the project has a golangci config, and has no fix mode otherwise" },
+                    "fix": { "type": "boolean", "description": "Apply the fixes, then lint again (default false): Rust takes clippy's machine-applicable suggestions and runs no `cargo fix`; Python, TypeScript and C++ run the linter's own fix mode (`ruff check --fix`, `eslint --fix` / `biome lint --write`, `clang-tidy -fix`) on the node and bring the rewritten files back; Go runs `golangci-lint run --fix` when the project has a golangci config, and has no fix mode otherwise" },
                     "path": { "type": "string", "description": "Narrow the run: a file or directory inside the project (runs only its Cargo crate / Go package tree / pytest path), a crate name (`prod-code-gateway`), or a nested project of another language (a SwiftPM package in a Rust repo)" }
                 }
             }),
