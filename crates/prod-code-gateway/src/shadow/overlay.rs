@@ -11,7 +11,7 @@
 use anyhow::Result;
 use prod_code_protocol::{ShadowHypothesisResult, transport::AUTH_TOKEN_VARS};
 
-use super::process::run_child;
+use super::process::run_child_in;
 use super::root::{remove_shadow_dir, setpriv_path};
 use super::sccache::{check_isolation_conflicts, ensure_sccache_server};
 use super::staging::{check_files, dir_name, failed, stage_upper};
@@ -131,7 +131,7 @@ pub async fn run_overlay(
         cmd.env("SHADOW_CONTROL_DIR", cd);
         cmd.env("SHADOW_MOUNT_STATUS", ms);
     }
-    let result = run_child(cmd, &job, cancel.clone()).await;
+    let result = run_child_in(cmd, &job, cancel.clone(), true).await;
     let fallback_root = job.fallback_shadow_root.clone();
     let mount_succeeded = if fallback_root.is_some() {
         mount_status

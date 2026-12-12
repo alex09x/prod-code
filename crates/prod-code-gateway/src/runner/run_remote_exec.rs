@@ -200,10 +200,12 @@ pub async fn run_remote_exec_with_ram(
         cmd.process_group(0);
     }
 
+    let given_path = super::missing_mitts::command_path(&cmd);
     let child = match cmd.spawn() {
         Ok(child) => child,
         Err(e) => {
-            let err_msg = format_spawn_error(&run_dir, program, &e);
+            let err_msg =
+                super::missing_mitts::spawn_error(&run_dir, &argv, given_path.as_deref(), &e);
             framed
                 .send(WireMessage::RemoteExecResult(fail(err_msg)))
                 .await?;
@@ -265,8 +267,10 @@ pub async fn run_remote_exec_with_ram(
     let had_report = report.is_some();
     drop(report);
     // Killed on a timeout, the shim wrote no report and its own usage is not reported (#1483).
-    let (exit_code, usage, exec_err) =
+    let (exit_code, usage, mut exec_err) =
         exec_shim::outcome(report_status, shim_raw_status, had_report, timed_out);
+    let path = given_path.as_deref();
+    super::missing_mitts::after_exit(&argv, exit_code, timed_out, &mut exec_err, path);
 
     if exit_code == Some(254) {
         tokio::task::spawn_blocking(crate::shadow::ensure_sccache_server)
