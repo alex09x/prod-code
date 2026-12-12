@@ -107,12 +107,17 @@ pub(crate) async fn run_announcing(
     // Accepted sessions retain an Arc<ServerState>, so they must also retain exclusive ownership
     // after the accept loop returns on a shutdown signal.
     state._shadow_root_owner = Some(shadow_owner);
-    match shadow::overlay_unavailable() {
+    // The probe mounts a throw-away overlay in a user namespace: about a second on an idle node
+    // and several on a loaded one. Nothing needs its answer before the first shadow run, and
+    // that run waits on the same once-cell, so it runs beside startup instead of before the
+    // listener binds.
+    let shadow_root_for_log = state.shadow_root.clone();
+    tokio::task::spawn_blocking(move || match shadow::overlay_unavailable() {
         None => {
-            tracing::info!(dir = %state.shadow_root.display(), "shadow runs: overlay mode (user namespaces + overlayfs)")
+            tracing::info!(dir = %shadow_root_for_log.display(), "shadow runs: overlay mode (user namespaces + overlayfs)")
         }
         Some(reason) => tracing::info!(reason, "shadow runs: in-place mode"),
-    }
+    });
 
     let tls_mode = prod_code_protocol::tls::TlsMode::from_env()?;
     let server_tls = prod_code_protocol::tls::ServerTlsConfig::from_env()?;
