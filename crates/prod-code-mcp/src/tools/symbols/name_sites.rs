@@ -39,6 +39,10 @@ pub(super) struct Occurrence {
     /// The name of the impl, trait, module or type a declaration is a member of, when the
     /// reader can tell (Rust only); `None` for a free item and where it cannot say.
     pub(super) owner: Option<String>,
+    /// A declaration the parser read at the top of the file or inside a function body, with no
+    /// impl, trait, module or type around it: known to have no owner, unlike `owner: None` on
+    /// a site the reader could not place (Rust only).
+    pub(super) free: bool,
     /// The symbol kinds a declaration there can carry (see [`super::declared_kinds`]); empty
     /// when its form does not say, and for every site that is not a declaration.
     pub(super) kinds: &'static [&'static str],
@@ -104,6 +108,8 @@ fn rust_occurrences(text: &str, name: &str) -> Vec<Occurrence> {
                 _ => Some(Site::Declaration),
             },
             SyntaxKind::TOKEN_TREE => macro_site(&parent, declared()),
+            // The original of a renamed import (`use a::name as other`) only refers to `name`.
+            SyntaxKind::NAME_REF if renamed_original(&parent) => None,
             // A `use` the parser could not place (below an unclosed brace) is still a `use`.
             _ if imported() => Some(Site::Import),
             SyntaxKind::NAME_REF => None,
@@ -122,19 +128,32 @@ fn rust_occurrences(text: &str, name: &str) -> Vec<Occurrence> {
             }
             _ => declared_kinds::ANY,
         };
-        let owner = match (site, owner) {
-            (Site::Declaration, Some(_)) => parent.parent().and_then(|item| member_of(&item)),
-            _ => None,
+        let parsed = matches!((site, owner), (Site::Declaration, Some(_)));
+        let owner = if parsed {
+            parent.parent().and_then(|item| member_of(&item))
+        } else {
+            None
         };
+        let free = parsed && owner.is_none();
         found.push(Occurrence {
             line,
             at,
             site,
             kinds,
             owner,
+            free,
         });
     }
     found
+}
+
+/// Whether the name reference `name_ref` is inside the path of a `use` tree that renames it.
+fn renamed_original(name_ref: &ra_ap_syntax::SyntaxNode) -> bool {
+    use ra_ap_syntax::SyntaxKind;
+    name_ref
+        .ancestors()
+        .find(|n| n.kind() == SyntaxKind::USE_TREE)
+        .is_some_and(|tree| tree.children().any(|c| c.kind() == SyntaxKind::RENAME))
 }
 
 /// The name of the impl (its self type), trait, module, enum or struct the item `item` is a

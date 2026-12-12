@@ -89,12 +89,27 @@ fn names_item(hit: &SymbolHit) -> bool {
 /// Whether the declaration at `place` can be the member `hit` names: false only when the index
 /// gives a container and the source says the declaration belongs to another owner.
 fn owned_by(hit: &SymbolHit, place: &Occurrence) -> bool {
-    match (hit.container.as_deref(), place.owner.as_deref()) {
-        (Some(container), Some(owner)) => {
-            container.split('<').next().and_then(|name| {
+    let last_segment = |container: &str| {
+        container
+            .split('<')
+            .next()
+            .and_then(|name| {
                 name.split(|c: char| !(c.is_alphanumeric() || c == '_'))
                     .next_back()
-            }) == Some(owner)
+            })
+            .unwrap_or_default()
+            .to_string()
+    };
+    match (hit.container.as_deref(), place.owner.as_deref()) {
+        (Some(container), Some(owner)) => last_segment(container) == owner,
+        // A free function is no member of the owner the index gave, unless that owner is only
+        // the file's own module.
+        (Some(container), None) if place.free => {
+            let name = last_segment(container);
+            let stem = hit.path.file_stem().and_then(|s| s.to_str());
+            name.is_empty()
+                || Some(name.as_str()) == stem
+                || matches!(name.as_str(), "crate" | "self" | "super")
         }
         _ => true,
     }

@@ -111,6 +111,7 @@ pub(super) fn lexical_occurrences(text: &str, path: &Path, name: &str) -> Vec<Oc
                 site,
                 kinds,
                 owner: None,
+                free: false,
             });
         }
     }
@@ -190,7 +191,7 @@ fn is_use(rows: &[&str], line: usize, at: usize, end: usize, language: Option<La
     // expression, even on the same line as the enclosing function's declaration.
     // Outside such a body, e.g. in a C prototype, '*' may be part of a type.
     let statement_block = enclosing_statement_block(rows, line, at);
-    if statement_block == Some(true) {
+    if statement_block == Some(Block::Statements) {
         return true;
     }
     // A method without a declaration keyword starts at a member boundary.
@@ -201,7 +202,13 @@ fn is_use(rows: &[&str], line: usize, at: usize, end: usize, language: Option<La
         .unwrap_or("")
         .trim();
     match language {
-        Some(Language::Go) => return statement_block.is_none() || !prefix.is_empty(),
+        // A brace that opens neither statements nor a type body is a composite literal, whose
+        // elements are expressions: `[]int{name()}` calls.
+        Some(Language::Go) => {
+            return statement_block.is_none()
+                || !prefix.is_empty()
+                || statement_block == Some(Block::Other);
+        }
         Some(Language::JavaScript | Language::TypeScript) => {
             let modifiers = prefix
                 .trim_end_matches('#')
@@ -233,9 +240,19 @@ fn is_use(rows: &[&str], line: usize, at: usize, end: usize, language: Option<La
     before.ends_with(['(', ',', '!', '[', '+', '-', '|', '@']) || after_word(EXPRESSION_WORDS)
 }
 
-/// Whether the innermost `{` still open at byte `at` of `rows[line]` opens a block of
-/// statements: the body of a function or of an `if`, `for` or `try`. None at the top level.
-fn enclosing_statement_block(rows: &[&str], line: usize, at: usize) -> Option<bool> {
+/// What the innermost open `{` opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Block {
+    /// The body of a function or of an `if`, `for` or `try`.
+    Statements,
+    /// The body of a type or of a namespace.
+    Type,
+    /// Anything else: a literal, an initializer list.
+    Other,
+}
+
+/// What the innermost `{` still open at byte `at` of `rows[line]` opens. None at the top level.
+fn enclosing_statement_block(rows: &[&str], line: usize, at: usize) -> Option<Block> {
     let mut depth = 0usize;
     for index in (0..=line).rev() {
         let row = if index == line {
@@ -259,11 +276,16 @@ fn enclosing_statement_block(rows: &[&str], line: usize, at: usize) -> Option<bo
                         above -= 1;
                         head = rows[above].trim();
                     }
-                    let statements = !words(head).any(|word| TYPE_WORDS.contains(&word))
+                    let typed = words(head).any(|word| TYPE_WORDS.contains(&word));
+                    let statements = !typed
                         && (head.contains(')')
                             || head.contains("=>")
                             || words(head).any(|word| CODE_WORDS.contains(&word)));
-                    return Some(statements);
+                    return Some(match (statements, typed) {
+                        (true, _) => Block::Statements,
+                        (false, true) => Block::Type,
+                        (false, false) => Block::Other,
+                    });
                 }
                 _ => {}
             }

@@ -82,3 +82,47 @@ fn declarations_on_one_row_do_not_suppress_each_other() {
         assert_eq!(at, vec![("Field", 1, field_col), ("Method", 1, method_col)]);
     }
 }
+
+#[test]
+fn a_free_function_on_the_indexed_row_is_not_a_method_of_the_indexed_owner() {
+    let text = "struct A;\n\nfn helper_b() {}\n\nimpl A {\n    fn helper_b() {}\n}\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lib.rs");
+    std::fs::write(&path, text).unwrap();
+    let kept = verify_unqualified(
+        "helper_b",
+        vec![method_of(&path, Some("A"), 3, 4)],
+        &RemoteSources::new(),
+    )
+    .unwrap();
+    assert_eq!((kept[0].line, kept[0].col), (6, 8));
+    // With no method left, the stale hit is dropped instead of naming the free function.
+    let free_only = "struct A;\n\nfn helper_b() {}\n";
+    std::fs::write(&path, free_only).unwrap();
+    let hits = vec![method_of(&path, Some("A"), 3, 4)];
+    let error = verify_unqualified("helper_b", hits, &RemoteSources::new()).unwrap_err();
+    assert!(error.to_string().contains(super::STALE));
+}
+
+#[test]
+fn the_original_of_a_renamed_import_is_not_the_indexed_declaration() {
+    let renamed = "use other::helper_b as renamed;\n";
+    assert!(refused(function("lib.rs", renamed, 1, 8)));
+    let moved = format!("{renamed}fn helper_b() {{}}\n");
+    assert_eq!(function("lib.rs", &moved, 1, 8), Ok(vec![(2, 4)]));
+}
+
+#[test]
+fn a_go_call_in_a_composite_literal_is_not_a_declaration() {
+    let call = "func helper_a() []int { return []int{helper_b()} }\n";
+    let col = call.find("helper_b").unwrap() as u32 + 1;
+    assert!(refused(function("a.go", call, 1, col)));
+    let moved = format!("{call}func helper_b() int {{ return 2 }}\n");
+    assert_eq!(function("a.go", &moved, 1, col), Ok(vec![(2, 6)]));
+    // A method of an interface is still a declaration.
+    let iface = "type I interface {\n    helper_b()\n}\n";
+    assert_eq!(
+        super::answered("a.go", iface, "Method", &[(2, 5)]),
+        Ok(vec![(2, 5)])
+    );
+}
