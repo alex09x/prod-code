@@ -12,6 +12,7 @@
 
 pub mod codec;
 pub mod discovery;
+pub mod disk_guard;
 pub mod dns;
 pub mod messages;
 pub mod negotiation;
@@ -22,6 +23,7 @@ pub mod tls;
 pub mod transport;
 
 pub use codec::ProdCodeCodec;
+pub use disk_guard::with_guidance as disk_hint;
 pub use messages::{
     ANALYZER_PANIC_CODE, ARTIFACT_LIST_LIMIT, ArtifactEntry, ArtifactListing, AuthToken,
     ClientCapabilities, ClusterResponse, DenseStatus, DropOutcome, DropWorkspaceRequest,

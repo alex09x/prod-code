@@ -110,6 +110,7 @@ pub async fn run_verify_with(
     )
     .await?;
     if let Some(err) = &outcome.exit.error {
+        let err = prod_code_protocol::disk_guard::with_guidance(err);
         return Err(anyhow!("remote {} failed to start: {err}", kind.label()));
     }
     let stdout = String::from_utf8_lossy(&stdout);

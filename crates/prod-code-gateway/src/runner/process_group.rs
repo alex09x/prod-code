@@ -163,18 +163,30 @@ pub fn check_node_disk_headroom(workspace: &Path, storage_root: &Path) -> DiskCh
         } else {
             0.0
         };
-        let hostname = get_hostname();
-        if free_gb < 5.0 || used_pct > 95.0 {
-            return DiskCheckOutcome::Refuse(format!(
-                "refused: node {hostname} has only {free_gb:.1} GB free on {} ({used_pct:.0}% full)",
-                workspace.display()
-            ));
-        }
-        if free_gb < 10.0 {
-            return DiskCheckOutcome::Warn(format!(
-                "[prod-code exec] WARNING: {free_gb:.1} GB free on node {hostname} ({used_pct:.0}% used)\n"
-            ));
-        }
+        return disk_outcome(free_gb, used_pct, &get_hostname(), workspace);
+    }
+    DiskCheckOutcome::Ok
+}
+
+/// What the guard decides for a disk with `free_gb` free and `used_pct` used.
+pub(crate) fn disk_outcome(
+    free_gb: f64,
+    used_pct: f64,
+    hostname: &str,
+    workspace: &Path,
+) -> DiskCheckOutcome {
+    if prod_code_protocol::disk_guard::is_over_limits(free_gb, used_pct) {
+        return DiskCheckOutcome::Refuse(prod_code_protocol::disk_guard::refusal_message(
+            hostname,
+            free_gb,
+            &workspace.display().to_string(),
+            used_pct,
+        ));
+    }
+    if free_gb < 10.0 {
+        return DiskCheckOutcome::Warn(format!(
+            "[prod-code exec] WARNING: {free_gb:.1} GB free on node {hostname} ({used_pct:.0}% used)\n"
+        ));
     }
     DiskCheckOutcome::Ok
 }

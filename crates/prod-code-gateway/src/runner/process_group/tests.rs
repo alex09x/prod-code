@@ -161,6 +161,32 @@ fn disk_headroom_on_a_missing_path_falls_back_to_the_storage_root() {
 }
 
 #[test]
+fn disk_guard_refuses_past_each_limit_and_runs_within_them() {
+    let ws = Path::new("/srv/workspaces/demo");
+    let refused = |free: f64, used: f64| match disk_outcome(free, used, "build-node", ws) {
+        DiskCheckOutcome::Refuse(r) => {
+            assert!(r.starts_with("refused: node build-node has only "), "{r}");
+            assert!(r.contains("/srv/workspaces/demo"), "{r}");
+            assert!(r.contains(&format!("({used:.0}% full)")), "{r}");
+            true
+        }
+        _ => false,
+    };
+    assert!(refused(4.9, 50.0), "under 5 GB free");
+    assert!(refused(50.0, 95.4), "over 95% used");
+    assert!(!refused(5.0, 95.0), "at the limits");
+    assert!(!refused(42.3, 50.0), "within the limits");
+    assert!(matches!(
+        disk_outcome(7.0, 90.0, "build-node", ws),
+        DiskCheckOutcome::Warn(_)
+    ));
+    assert!(matches!(
+        disk_outcome(42.0, 50.0, "build-node", ws),
+        DiskCheckOutcome::Ok
+    ));
+}
+
+#[test]
 fn external_volume_access_denial_formats_actionable_tcc_diagnostic() {
     let external_ws = std::path::Path::new("/Volumes/data/workspace");
     let err = std::io::Error::from_raw_os_error(1);

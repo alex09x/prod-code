@@ -327,7 +327,7 @@ pub async fn run_exec(
     let upload_warning = outcome.upload_warning();
     let exit = outcome.exit;
     if let Some(err) = &exit.error {
-        anyhow::bail!("remote exec failed: {err}");
+        anyhow::bail!("remote exec failed: {}", prod_code_protocol::disk_hint(err));
     }
     prod_code_mcp::exec::remember_exec_node(
         &prod_code_mcp::cluster::PlacementStore::user(),
