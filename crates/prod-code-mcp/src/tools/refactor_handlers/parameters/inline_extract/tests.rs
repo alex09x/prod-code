@@ -37,7 +37,7 @@ async fn parameter_handlers_validate_arguments_before_contacting_analyzer() {
         ),
         (
             json!({"path":"a.ts","name":"x","verify":"compile"}),
-            "`verify: compile` runs `cargo check` and is for Rust files; the analyzer's check of the result is reported without it",
+            "`verify: compile` runs the project's Rust check (`mitts check` by default, `cargo check` with `[rust] runner = \"cargo\"`) and is for Rust files; the analyzer's check of the result is reported without it",
         ),
     ] {
         assert_eq!(

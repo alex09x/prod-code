@@ -42,7 +42,7 @@ pub fn test_counts(command: &[String], output: &str) -> Option<(u64, u64)> {
     let has = |word: &str| command.iter().skip(1).any(|a| a == word);
     let joined = command.join(" ");
     let (passed, failed, _) = match program {
-        "cargo" if has("test") || has("nextest") => verify::parse_cargo_test_text(output),
+        "cargo" | "mitts" if has("test") || has("nextest") => verify::parse_cargo_test_text(output),
         "go" if has("test") && has("-json") => verify::parse_go_test_json(output),
         "pytest" | "py.test" => verify::parse_pytest_text(output),
         "python" | "python3" if joined.contains("pytest") => verify::parse_pytest_text(output),
