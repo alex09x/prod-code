@@ -55,6 +55,16 @@ fn coverage_runner_dispatch() {
 }
 
 #[test]
+fn mitts_test_counts_are_read_from_libtest_output() {
+    let output = "test result: ok. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out";
+    assert_eq!(
+        test_counts(&["mitts".into(), "test".into()], output),
+        Some((5, 1))
+    );
+    assert_eq!(test_counts(&["mitts".into(), "check".into()], output), None);
+}
+
+#[test]
 fn coverage_ranking_priorities_and_stable_ties() {
     let make = |exit, tests, changed_lines| HypothesisOutcome {
         name: "candidate".into(),
