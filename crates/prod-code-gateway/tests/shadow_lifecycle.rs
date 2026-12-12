@@ -13,375 +13,25 @@
 // helpers are idle elsewhere (#1436).
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
-use futures_util::{SinkExt, StreamExt};
-use prod_code_gateway::shadow::{
-    HYPOTHESIS_DIR_PREFIX, OWNERSHIP_LOCK_FILE, default_root, overlay_unavailable,
+#[path = "shadow_lifecycle/gateway.rs"]
+mod gateway;
+#[path = "shadow_lifecycle/support.rs"]
+mod support;
+
+use gateway::{
+    Gateway, OwnedProcessGroup, REQUEST_TIMEOUT, Unready, status_query, unused_addr,
+    wait_for_failure,
 };
-use prod_code_protocol::{
-    FileDelta, ProdCodeCodec, ShadowHypothesis, ShadowRunRequest, ShadowRunResponse, WireMessage,
-};
-use std::fs::File;
-use std::future::Future;
+use prod_code_gateway::shadow::{HYPOTHESIS_DIR_PREFIX, OWNERSHIP_LOCK_FILE, default_root};
 use std::io;
-use std::net::{SocketAddr, TcpListener as StdTcpListener};
 use std::os::unix::fs::MetadataExt;
-use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use support::{
+    AbortOnDrop, active_hypothesis, assert_shadow_succeeded, before, require_overlay,
+    shadow_request, wait_for_path,
+};
 use tempfile::TempDir;
-use tokio::net::TcpStream;
-use tokio::task::JoinHandle;
-use tokio_util::codec::Framed;
-
-const SERVER: &str = env!("CARGO_BIN_EXE_prod-code-server");
-const START_TIMEOUT: Duration = Duration::from_secs(30);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-
-struct OwnedProcessGroup {
-    id: i32,
-    retired: bool,
-}
-
-impl OwnedProcessGroup {
-    fn for_child(child: &Child) -> Self {
-        Self {
-            id: i32::try_from(child.id()).expect("pid fits i32"),
-            retired: false,
-        }
-    }
-
-    fn signal(&self, signal: i32) -> io::Result<()> {
-        // Every helper enters a new group before spawn returns, so a negative id is bounded to
-        // exactly the gateway (or controlled fixture parent) and its descendants.
-        let result = unsafe { libc::kill(-self.id, signal) };
-        if result == 0 {
-            return Ok(());
-        }
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::ESRCH) {
-            Ok(())
-        } else {
-            Err(error)
-        }
-    }
-
-    fn retire(&mut self) -> io::Result<()> {
-        if self.retired {
-            return Ok(());
-        }
-        self.signal(libc::SIGKILL)?;
-        self.retired = true;
-        Ok(())
-    }
-}
-
-struct Gateway {
-    child: Child,
-    group: OwnedProcessGroup,
-    addr: SocketAddr,
-    log: PathBuf,
-}
-
-impl Gateway {
-    async fn start(storage: &Path, shadow_root: Option<&Path>, fixture: &Path, tag: &str) -> Self {
-        let mut gateway = Self::spawn(storage, shadow_root, fixture, tag);
-        let deadline = Instant::now() + START_TIMEOUT;
-        loop {
-            if status_query(gateway.addr, deadline).await.is_ok() {
-                return gateway;
-            }
-            if let Some(status) = gateway.child.try_wait().expect("inspect gateway") {
-                panic!(
-                    "gateway {tag} exited before readiness with {status}: {}",
-                    std::fs::read_to_string(&gateway.log).unwrap_or_default()
-                );
-            }
-            assert!(
-                Instant::now() < deadline,
-                "gateway {tag} readiness timed out"
-            );
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    }
-
-    fn spawn(storage: &Path, shadow_root: Option<&Path>, fixture: &Path, tag: &str) -> Self {
-        let addr = unused_addr();
-        let log = fixture.join(format!("{tag}.log"));
-        let stderr = File::create(&log).expect("create gateway log");
-        let mut command = Command::new(SERVER);
-        command
-            .arg("--bind")
-            .arg(addr.to_string())
-            .arg("--advertise")
-            .arg(addr.to_string())
-            .arg("--storage")
-            .arg(storage)
-            .arg("--idle-evict-secs")
-            .arg("0")
-            .arg("--prune-worktree-days")
-            .arg("0")
-            .arg("--prune-below-free-percent")
-            .arg("0")
-            .arg("--engines")
-            .arg("rust")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(stderr));
-        if let Some(root) = shadow_root {
-            command.arg("--shadow-dir").arg(root);
-        }
-        for variable in [
-            "PROD_CODE_BIND",
-            "PROD_CODE_STORAGE",
-            "PROD_CODE_SHADOW_DIR",
-            "PROD_CODE_PEERS",
-            "PROD_CODE_ADVERTISE",
-            "PROD_CODE_AUTH_TOKEN",
-            "PROD_CODE_AUTH_TOKEN_FILE",
-            "PROD_CODE_ENGINES",
-        ] {
-            command.env_remove(variable);
-        }
-        command.process_group(0);
-        let child = command.spawn().expect("spawn source-built private gateway");
-        let group = OwnedProcessGroup::for_child(&child);
-        Self {
-            child,
-            group,
-            addr,
-            log,
-        }
-    }
-
-    async fn stop(&mut self) {
-        let mut status = self.child.try_wait().expect("inspect gateway");
-        if status.is_none() {
-            self.group
-                .signal(libc::SIGTERM)
-                .expect("signal owned gateway process group");
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while status.is_none() && Instant::now() < deadline {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-                status = self.child.try_wait().expect("inspect gateway");
-            }
-        }
-
-        // A successful leader can leave descendants behind. Retire the exact group once,
-        // independently of leader status, before the final wait.
-        self.group
-            .retire()
-            .expect("force-cleanup owned gateway process group");
-        let status = match status {
-            Some(status) => status,
-            None => self.child.wait().expect("reap gateway"),
-        };
-        assert!(status.success(), "gateway stopped with {status}");
-    }
-}
-
-impl Drop for Gateway {
-    fn drop(&mut self) {
-        let cleanup = self.group.retire();
-        let _ = self.child.wait();
-        if let Err(error) = cleanup {
-            if std::thread::panicking() {
-                eprintln!("failed to force-clean owned gateway process group: {error}");
-            } else {
-                panic!("failed to force-clean owned gateway process group: {error}");
-            }
-        }
-    }
-}
-
-struct AbortOnDrop<T> {
-    task: Option<JoinHandle<T>>,
-}
-
-impl<T> AbortOnDrop<T> {
-    fn new(task: JoinHandle<T>) -> Self {
-        Self { task: Some(task) }
-    }
-
-    async fn complete(&mut self, deadline: Instant) -> T {
-        let joined = before(
-            deadline,
-            self.task.as_mut().expect("request task"),
-            "join request",
-        )
-        .await
-        .expect("request task panicked");
-        self.task.take();
-        joined
-    }
-}
-
-impl<T> Drop for AbortOnDrop<T> {
-    fn drop(&mut self) {
-        if let Some(task) = self.task.take() {
-            task.abort();
-        }
-    }
-}
-
-async fn before<T>(deadline: Instant, future: impl Future<Output = T>, operation: &str) -> T {
-    tokio::time::timeout_at(deadline.into(), future)
-        .await
-        .unwrap_or_else(|_| panic!("{operation} timed out"))
-}
-
-fn unused_addr() -> SocketAddr {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("reserve test port");
-    listener.local_addr().expect("test port address")
-}
-
-async fn status_query(addr: SocketAddr, deadline: Instant) -> Result<(), String> {
-    tokio::time::timeout_at(deadline.into(), async {
-        let stream = TcpStream::connect(addr)
-            .await
-            .map_err(|err| err.to_string())?;
-        let mut framed = Framed::new(stream, ProdCodeCodec::new());
-        framed
-            .send(WireMessage::StatusRequest)
-            .await
-            .map_err(|err| err.to_string())?;
-        let message = framed
-            .next()
-            .await
-            .ok_or_else(|| "gateway closed before status".to_string())?
-            .map_err(|err| err.to_string())?;
-        match message {
-            WireMessage::StatusResponse(_) => Ok(()),
-            other => Err(format!("unexpected status response: {other:?}")),
-        }
-    })
-    .await
-    .map_err(|_| "status flow timed out".to_string())?
-}
-
-async fn wait_for_path(path: &Path, deadline: Instant) {
-    while !path.exists() {
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for {}",
-            path.display()
-        );
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-}
-
-async fn wait_for_failure(mut gateway: Gateway) -> String {
-    let deadline = Instant::now() + START_TIMEOUT;
-    let status = loop {
-        if let Some(status) = gateway.child.try_wait().expect("inspect refused gateway") {
-            break status;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "second gateway did not refuse shared ownership"
-        );
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
-    assert!(
-        !status.success(),
-        "shared-root gateway unexpectedly started"
-    );
-    std::fs::read_to_string(&gateway.log).unwrap_or_default()
-}
-
-async fn shadow_request(
-    addr: SocketAddr,
-    ready: PathBuf,
-    release: PathBuf,
-    deadline: Instant,
-) -> ShadowRunResponse {
-    before(
-        deadline,
-        async {
-            let stream = TcpStream::connect(addr)
-                .await
-                .expect("connect for shadow run");
-            let mut framed = Framed::new(stream, ProdCodeCodec::new());
-            framed
-                .send(WireMessage::ShadowRunRequest(ShadowRunRequest {
-                    client_workspace_root: "/fixture/client/workspace".to_string(),
-                    base_workspace_name: Some("workspace".to_string()),
-                    hypotheses: vec![ShadowHypothesis {
-                        name: "waiting".to_string(),
-                        files: vec![FileDelta {
-                            relative_path: "value.txt".to_string(),
-                            content: Some(b"staged\n".to_vec()),
-                            is_executable: false,
-                        }],
-                    }],
-                    command: vec![
-                        "sh".to_string(),
-                        "-c".to_string(),
-                        "printf ready > \"$READY\"; while [ ! -f \"$RELEASE\" ]; do sleep 0.05; done; test \"$(cat value.txt)\" = staged; cat value.txt".to_string(),
-                    ],
-                    env: vec![
-                        ("READY".to_string(), ready.to_string_lossy().into_owned()),
-                        ("RELEASE".to_string(), release.to_string_lossy().into_owned()),
-                    ],
-                    timeout_secs: 20,
-                    subdir: None,
-                    parallel: 1,
-                    tail_bytes: 4096,
-                    in_memory: false,
-                    client_agent: Some("issue591-test".to_string()),
-                    client_host: Some("private-fixture".to_string()),
-                }))
-                .await
-                .expect("send shadow request");
-            let message = framed
-                .next()
-                .await
-                .expect("gateway closed before shadow response")
-                .expect("decode shadow response");
-            match message {
-                WireMessage::ShadowRunResponse(response) => response,
-                other => panic!("unexpected shadow response: {other:?}"),
-            }
-        },
-        "shadow request flow",
-    )
-    .await
-}
-
-fn assert_shadow_succeeded(response: &ShadowRunResponse) {
-    assert_eq!(response.mode, "overlay", "overlay coverage is required");
-    assert_eq!(response.error, None);
-    assert_eq!(response.results.len(), 1);
-    let result = &response.results[0];
-    assert_eq!(result.exit_code, Some(0), "{result:?}");
-    assert_eq!(result.error, None, "{result:?}");
-    assert!(
-        String::from_utf8_lossy(result.output_tail.as_deref().unwrap_or_default())
-            .contains("staged")
-    );
-}
-
-fn active_hypothesis(root: &Path) -> PathBuf {
-    let entries: Vec<_> = std::fs::read_dir(root)
-        .expect("read shadow root")
-        .flatten()
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(HYPOTHESIS_DIR_PREFIX)
-        })
-        .map(|entry| entry.path())
-        .collect();
-    assert_eq!(entries.len(), 1, "one active hypothesis in {root:?}");
-    entries[0].clone()
-}
-
-fn require_overlay() {
-    if let Some(reason) = overlay_unavailable() {
-        panic!("required overlay lifecycle coverage is unavailable: {reason}");
-    }
-}
 
 #[test]
 fn sibling_storage_roots_get_distinct_namespaces_and_aliases_do_not() {
@@ -416,7 +66,7 @@ async fn gateway_drop_retires_descendants_after_the_leader_exits() {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    command.process_group(0);
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let child = command.spawn().expect("spawn controlled process group");
     let group = OwnedProcessGroup::for_child(&child);
     let mut gateway = Gateway {
@@ -469,6 +119,102 @@ async fn gateway_drop_retires_descendants_after_the_leader_exits() {
         "held child cleanup",
     )
     .await;
+}
+
+/// The cause of the flaky "one active hypothesis" counts of 0 and 2. A test reserves a free
+/// port by binding and dropping it, so another test can be handed the same port before the
+/// first gateway binds it. The gateway that loses the bind exits, but the readiness probe was
+/// answered by the winner, so both tests then send their requests to one gateway: its root
+/// holds two hypotheses and the other test's root none. Readiness has to mean that the
+/// gateway that was spawned is the one answering.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gateway_is_not_ready_while_another_gateway_answers_on_its_address() {
+    let fixture = TempDir::new().expect("fixture");
+    let storage_a = fixture.path().join("storage-a");
+    let storage_b = fixture.path().join("storage-b");
+    std::fs::create_dir_all(storage_a.join("workspace")).expect("workspace a");
+    std::fs::create_dir_all(storage_b.join("workspace")).expect("workspace b");
+
+    let mut owner = Gateway::start(&storage_a, None, fixture.path(), "owner").await;
+    let mut rival = Gateway::spawn_at(owner.addr, &storage_b, None, fixture.path(), "rival");
+    let outcome = rival.wait_ready(Instant::now() + REQUEST_TIMEOUT).await;
+    match outcome {
+        Err(Unready::AddressTaken { answered_by }) => {
+            assert_eq!(answered_by, owner.child.id(), "the owner answers");
+        }
+        other => panic!("a gateway whose address another gateway holds was ready: {other:?}"),
+    }
+    drop(rival);
+    owner.stop().await;
+}
+
+/// Starting a gateway on an address that is already served must end on another address, with
+/// the started gateway answering there.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_moves_to_another_address_when_the_first_is_served_by_another_gateway() {
+    let fixture = TempDir::new().expect("fixture");
+    let storage_a = fixture.path().join("storage-a");
+    let storage_b = fixture.path().join("storage-b");
+    std::fs::create_dir_all(storage_a.join("workspace")).expect("workspace a");
+    std::fs::create_dir_all(storage_b.join("workspace")).expect("workspace b");
+
+    let mut owner = Gateway::start(&storage_a, None, fixture.path(), "owner").await;
+    let taken = owner.addr;
+    let mut offered = vec![taken].into_iter();
+    let mut second = Gateway::start_on(
+        || offered.next().unwrap_or_else(unused_addr),
+        &storage_b,
+        None,
+        fixture.path(),
+        "second",
+    )
+    .await;
+
+    assert_ne!(second.addr, taken, "the taken address was kept");
+    let answered = status_query(second.addr, Instant::now() + REQUEST_TIMEOUT)
+        .await
+        .expect("second gateway answers");
+    assert_eq!(answered.server_pid, second.child.id());
+    second.stop().await;
+    owner.stop().await;
+}
+
+/// The ordering the process-id check alone misses: the winner of a reserved port has bound it
+/// but does not answer status yet, so the gateway that lost the bind exits with address-in-use
+/// before any probe can name an answering process. That exit is a lost address, not a failure.
+/// The holder here binds and never answers, which fixes that ordering.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lost_bind_before_the_holder_answers_moves_start_to_another_address() {
+    let fixture = TempDir::new().expect("fixture");
+    let storage = fixture.path().join("storage");
+    std::fs::create_dir_all(storage.join("workspace")).expect("workspace");
+    let holder = std::net::TcpListener::bind("127.0.0.1:0").expect("silent holder");
+    let held = holder.local_addr().expect("held address");
+
+    let mut lost = Gateway::spawn_at(held, &storage, None, fixture.path(), "lost");
+    let outcome = lost.wait_ready(Instant::now() + REQUEST_TIMEOUT).await;
+    assert!(matches!(outcome, Err(Unready::AddressInUse)), "{outcome:?}");
+    drop(lost);
+
+    let mut offered = vec![held].into_iter();
+    let mut started = Gateway::start_on(
+        || offered.next().unwrap_or_else(unused_addr),
+        &storage,
+        None,
+        fixture.path(),
+        "moved",
+    )
+    .await;
+    assert_ne!(started.addr, held, "the held address was kept");
+    let answered = status_query(started.addr, Instant::now() + REQUEST_TIMEOUT)
+        .await
+        .expect("started gateway answers");
+    assert_eq!(answered.server_pid, started.child.id());
+    started.stop().await;
+    drop(holder);
 }
 
 #[cfg(target_os = "linux")]
