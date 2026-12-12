@@ -279,36 +279,7 @@ pub(crate) async fn handle_coverage(
     workspace_root: &Path,
     args: &serde_json::Value,
 ) -> Result<McpToolCallResult> {
-    let workspace = args
-        .get("workspace")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    let package = args.get("package").and_then(serde_json::Value::as_str);
-    anyhow::ensure!(
-        !workspace || package.is_none(),
-        "choose either a package or `workspace: true`, not both"
-    );
-    let mut argv = vec!["cargo".to_string(), "llvm-cov".to_string()];
-    if workspace {
-        argv.push("--workspace".to_string());
-    } else if let Some(package) = package {
-        anyhow::ensure!(!package.trim().is_empty(), "package must not be empty");
-        argv.extend(["-p".to_string(), package.to_string()]);
-    }
-    let extra_args = match args.get("args") {
-        None => vec!["--no-report".to_string(), "--lib".to_string()],
-        Some(serde_json::Value::Array(values)) => values
-            .iter()
-            .map(|value| {
-                value
-                    .as_str()
-                    .map(str::to_string)
-                    .with_context(|| format!("coverage arg must be a string, got {value}"))
-            })
-            .collect::<Result<Vec<_>>>()?,
-        Some(other) => anyhow::bail!("args must be an array of strings, got {other}"),
-    };
-    argv.extend(extra_args);
+    let argv = super::coverage_argv::coverage_argv(workspace_root, args)?;
     let toolchain = args
         .get("toolchain")
         .and_then(serde_json::Value::as_str)

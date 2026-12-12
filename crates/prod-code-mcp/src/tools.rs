@@ -350,6 +350,7 @@ pub(crate) use call_handlers::*;
 pub(crate) mod definition;
 pub(crate) use definition::*;
 
+pub(crate) mod coverage_argv;
 pub(crate) mod exec_handler;
 pub(crate) mod pull_handler;
 pub(crate) use exec_handler::*;
