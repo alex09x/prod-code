@@ -8,18 +8,25 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+use super::class_commands::ClassCommands;
 use super::commands::Commands;
+use super::edit_commands::EditCommands;
+use super::member_commands::MemberCommands;
+use super::ops_commands::OpsCommands;
+use super::param_commands::ParamCommands;
+use super::query_commands::QueryCommands;
+use super::run_commands::RunCommands;
 use std::path::{Path, PathBuf};
 
 /// A named local HTML definition can be served by the bounded source fallback. Keep endpoint
 /// selection/pins, but defer the optional language capability decision to the tool executor.
 pub fn can_defer_html_definition(command: Option<&Commands>, root: Option<&Path>) -> bool {
     let (
-        Some(Commands::Def {
+        Some(Commands::Query(QueryCommands::Def {
             file: Some(file),
             symbol,
             ..
-        }),
+        })),
         Some(root),
     ) = (command, root)
     else {
@@ -39,103 +46,74 @@ pub fn can_defer_html_definition(command: Option<&Commands>, root: Option<&Path>
 
 pub fn command_path_tokens(command: Option<&Commands>) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    let Some(cmd) = command else {
-        return paths;
-    };
+    match command {
+        Some(Commands::Ops(cmd)) => ops_paths(cmd, &mut paths),
+        Some(Commands::Query(cmd)) => query_paths(cmd, &mut paths),
+        Some(Commands::Run(cmd)) => run_paths(cmd, &mut paths),
+        Some(Commands::Edit(cmd)) => edit_paths(cmd, &mut paths),
+        Some(Commands::Params(cmd)) => param_paths(cmd, &mut paths),
+        Some(Commands::Class(cmd)) => class_paths(cmd, &mut paths),
+        Some(Commands::Members(cmd)) => member_paths(cmd, &mut paths),
+        None => {}
+    }
+    paths
+}
+
+fn ops_paths(cmd: &OpsCommands, paths: &mut Vec<PathBuf>) {
     match cmd {
-        Commands::Def { file: Some(f), .. }
-        | Commands::Hover { file: Some(f), .. }
-        | Commands::Refs { file: Some(f), .. }
-        | Commands::Callers { file: Some(f), .. }
-        | Commands::Callees { file: Some(f), .. }
-        | Commands::Impls { file: Some(f), .. }
-        | Commands::Supertypes { file: Some(f), .. }
-        | Commands::SafeDelete { file: f, .. }
-        | Commands::Rename { file: f, .. }
-        | Commands::Assists { file: f, .. }
-        | Commands::Assist { file: f, .. }
-        | Commands::Diagnostics { file: f, .. }
-        | Commands::InlineParameter { file: f, .. }
-        | Commands::ExtractDelegate { file: f, .. }
-        | Commands::ExtractTrait { file: f, .. }
-        | Commands::LoopToIterator { file: f, .. }
-        | Commands::ExtractFunction { file: f, .. }
-        | Commands::IntroduceVariable { file: f, .. }
-        | Commands::ReplaceConstructorWithFactory { file: f, .. }
-        | Commands::ReplaceConstructorWithBuilder { file: f, .. }
-        | Commands::PullUp { file: f, .. }
-        | Commands::PushDown { file: f, .. }
-        | Commands::ReplaceInheritanceWithDelegation { file: f, .. }
-        | Commands::ReplaceConditionalWithPolymorphism { file: f, .. }
-        | Commands::ExtractInterface { file: f, .. }
-        | Commands::ExtractParameter { file: f, .. }
-        | Commands::MoveMethod { file: f, .. }
-        | Commands::ProposeExpression { file: f, .. } => {
-            paths.push(f.clone());
-        }
-        Commands::MoveModule { file, to, .. } => {
-            paths.push(file.clone());
-            paths.push(to.clone());
-        }
+        OpsCommands::ProposeExpression { file: f, .. } => paths.push(f.clone()),
+        OpsCommands::Sync { path: Some(p), .. } => paths.push(p.clone()),
+        _ => {}
+    }
+}
+
+fn query_paths(cmd: &QueryCommands, paths: &mut Vec<PathBuf>) {
+    match cmd {
+        QueryCommands::Def { file: Some(f), .. }
+        | QueryCommands::Hover { file: Some(f), .. }
+        | QueryCommands::Refs { file: Some(f), .. }
+        | QueryCommands::Callers { file: Some(f), .. }
+        | QueryCommands::Callees { file: Some(f), .. }
+        | QueryCommands::Impls { file: Some(f), .. }
+        | QueryCommands::Supertypes { file: Some(f), .. }
+        | QueryCommands::Diagnostics { file: f, .. } => paths.push(f.clone()),
         // An outline read from the file itself (a shell script, assembly, Markdown, Protobuf)
         // needs no node that serves its language (#1851).
-        Commands::Outline { file: f, .. } => {
+        QueryCommands::Outline { file: f, .. } => {
             if !prod_code_mcp::tools::outline::is_read_locally(f) {
                 paths.push(f.clone());
             }
         }
-        Commands::Move { to, path, .. } => {
-            paths.push(PathBuf::from(to));
+        QueryCommands::Search { path, .. } => {
             if let Some(p) = path {
                 paths.push(PathBuf::from(p));
             }
         }
-        Commands::MakeStatic { path, symbol, .. }
-        | Commands::WrapReturn { path, symbol, .. }
-        | Commands::ParameterObject { path, symbol, .. }
-        | Commands::MigrateType { path, symbol, .. }
-        | Commands::Generify { path, symbol, .. }
-        | Commands::InvertBoolean { path, symbol, .. }
-        | Commands::ConvertToMethod { path, symbol, .. }
-        | Commands::EncapsulateField { path, symbol, .. } => {
-            if let Some(p) = path {
-                paths.push(PathBuf::from(p));
-            }
-            paths.push(PathBuf::from(symbol));
-        }
-        Commands::SchemaRename { path, .. }
-        | Commands::Codemod { path, .. }
-        | Commands::Search { path, .. }
-        | Commands::ChangeSignature { path, .. }
-        | Commands::Fixture { path, .. } => {
-            if let Some(p) = path {
-                paths.push(PathBuf::from(p));
-            }
-        }
-        Commands::Grep {
+        QueryCommands::Grep {
             target_path, path, ..
         } => {
             if let Some(p) = path.as_ref().or(target_path.as_ref()) {
                 paths.push(PathBuf::from(p));
             }
         }
-        Commands::Symbols { target } | Commands::Slice { target, .. } => {
+        QueryCommands::Symbols { target } | QueryCommands::Slice { target, .. } => {
             paths.push(PathBuf::from(target));
         }
-        Commands::Source { path, .. } => {
-            paths.push(PathBuf::from(path));
-        }
-        Commands::Sync { path: Some(p), .. }
-        | Commands::Check { path: Some(p), .. }
-        | Commands::Lint { path: Some(p), .. }
-        | Commands::Test { path: Some(p), .. }
-        | Commands::Benchmarks { path: Some(p), .. }
-        | Commands::Dependencies { path: Some(p), .. }
-        | Commands::Duplicates { path: Some(p), .. }
-        | Commands::StructuralSearch { path: Some(p), .. } => {
-            paths.push(p.clone());
-        }
-        Commands::Validate {
+        QueryCommands::Source { path, .. } => paths.push(PathBuf::from(path)),
+        QueryCommands::Dependencies { path: Some(p), .. }
+        | QueryCommands::Duplicates { path: Some(p), .. }
+        | QueryCommands::StructuralSearch { path: Some(p), .. } => paths.push(p.clone()),
+        _ => {}
+    }
+}
+
+fn run_paths(cmd: &RunCommands, paths: &mut Vec<PathBuf>) {
+    match cmd {
+        RunCommands::Check { path: Some(p), .. }
+        | RunCommands::Lint { path: Some(p), .. }
+        | RunCommands::Test { path: Some(p), .. }
+        | RunCommands::Benchmarks { path: Some(p), .. } => paths.push(p.clone()),
+        RunCommands::Validate {
             file,
             from,
             diff,
@@ -162,7 +140,80 @@ pub fn command_path_tokens(command: Option<&Commands>) -> Vec<PathBuf> {
         }
         _ => {}
     }
-    paths
+}
+
+fn edit_paths(cmd: &EditCommands, paths: &mut Vec<PathBuf>) {
+    match cmd {
+        EditCommands::SafeDelete { file: f, .. }
+        | EditCommands::Rename { file: f, .. }
+        | EditCommands::Assists { file: f, .. }
+        | EditCommands::Assist { file: f, .. }
+        | EditCommands::MoveMethod { file: f, .. } => paths.push(f.clone()),
+        EditCommands::MoveModule { file, to, .. } => {
+            paths.push(file.clone());
+            paths.push(to.clone());
+        }
+        EditCommands::Move { to, path, .. } => {
+            paths.push(PathBuf::from(to));
+            if let Some(p) = path {
+                paths.push(PathBuf::from(p));
+            }
+        }
+        EditCommands::MigrateType { path, symbol, .. } => symbol_paths(path, symbol, paths),
+        EditCommands::SchemaRename { path, .. }
+        | EditCommands::Codemod { path, .. }
+        | EditCommands::ChangeSignature { path, .. }
+        | EditCommands::Fixture { path, .. } => {
+            if let Some(p) = path {
+                paths.push(PathBuf::from(p));
+            }
+        }
+    }
+}
+
+fn param_paths(cmd: &ParamCommands, paths: &mut Vec<PathBuf>) {
+    match cmd {
+        ParamCommands::ExtractParameter { file: f, .. } => paths.push(f.clone()),
+        ParamCommands::ParameterObject { path, symbol, .. }
+        | ParamCommands::EncapsulateField { path, symbol, .. } => symbol_paths(path, symbol, paths),
+    }
+}
+
+fn class_paths(cmd: &ClassCommands, paths: &mut Vec<PathBuf>) {
+    match cmd {
+        ClassCommands::InlineParameter { file: f, .. }
+        | ClassCommands::ExtractDelegate { file: f, .. }
+        | ClassCommands::ExtractTrait { file: f, .. }
+        | ClassCommands::LoopToIterator { file: f, .. } => paths.push(f.clone()),
+        ClassCommands::MakeStatic { path, symbol, .. }
+        | ClassCommands::WrapReturn { path, symbol, .. }
+        | ClassCommands::Generify { path, symbol, .. }
+        | ClassCommands::InvertBoolean { path, symbol, .. }
+        | ClassCommands::ConvertToMethod { path, symbol, .. } => symbol_paths(path, symbol, paths),
+    }
+}
+
+fn member_paths(cmd: &MemberCommands, paths: &mut Vec<PathBuf>) {
+    match cmd {
+        MemberCommands::ExtractFunction { file: f, .. }
+        | MemberCommands::IntroduceVariable { file: f, .. }
+        | MemberCommands::ReplaceConstructorWithFactory { file: f, .. }
+        | MemberCommands::ReplaceConstructorWithBuilder { file: f, .. }
+        | MemberCommands::PullUp { file: f, .. }
+        | MemberCommands::PushDown { file: f, .. }
+        | MemberCommands::ReplaceInheritanceWithDelegation { file: f, .. }
+        | MemberCommands::ReplaceConditionalWithPolymorphism { file: f, .. }
+        | MemberCommands::ExtractInterface { file: f, .. } => paths.push(f.clone()),
+        MemberCommands::ExtractField { .. } => {}
+    }
+}
+
+/// The path a refactoring names, when it has one, and its symbol.
+fn symbol_paths(path: &Option<String>, symbol: &str, paths: &mut Vec<PathBuf>) {
+    if let Some(p) = path {
+        paths.push(PathBuf::from(p));
+    }
+    paths.push(PathBuf::from(symbol));
 }
 
 /// Where a command's placement is judged: the first file it names, else the first directory,
@@ -207,12 +258,12 @@ pub fn placement_hint(root: &Path, cwd: &Path, tokens: &[PathBuf]) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::{command_path_tokens, placement_hint};
-    use crate::cli::Commands;
+    use crate::cli::{Commands, OpsCommands, RunCommands};
     use std::path::PathBuf;
 
     #[test]
     fn exec_and_pull_do_not_extract_language_hint_paths() {
-        let exec_cmd = Commands::Exec {
+        let exec_cmd = Commands::Run(RunCommands::Exec {
             timeout_secs: 0,
             no_pull: false,
             env: vec![],
@@ -221,16 +272,16 @@ mod tests {
                 "scripts/cluster-rollout.py".to_string(),
                 "--status".to_string(),
             ],
-        };
+        });
         assert!(
             command_path_tokens(Some(&exec_cmd)).is_empty(),
             "exec command arguments must not force a script language engine (#1088)"
         );
 
-        let pull_cmd = Commands::Pull {
+        let pull_cmd = Commands::Ops(OpsCommands::Pull {
             files: vec![PathBuf::from("target/release/prod-code")],
             list: false,
-        };
+        });
         assert!(
             command_path_tokens(Some(&pull_cmd)).is_empty(),
             "pull paths must use the base workspace placement (#1087)"
