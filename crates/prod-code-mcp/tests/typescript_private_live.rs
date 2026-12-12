@@ -51,28 +51,22 @@ async fn definition_finds_ecmascript_private_methods_in_their_class() {
         .success()
     );
 
-    for (symbol, expected) in [
-        ("Alpha::#run", "alpha"),
-        ("Beta::#run", "beta"),
-        ("Alpha::publicRun", "publicRun"),
+    for (symbol, name, line) in [
+        ("Alpha::#run", "#run", 2),
+        ("Beta::#run", "#run", 6),
+        ("Alpha::publicRun", "publicRun", 3),
     ] {
-        let mut answer = String::new();
+        let mut answer = None;
         for _ in 0..60 {
-            let result = prod_code_mcp::tools::execute_tool(
-                addr,
-                &root,
-                "code_definition",
-                serde_json::json!({"symbol": symbol}),
-            )
-            .await;
-            if let Ok(value) = result {
-                answer = format!("{value:?}");
-                if answer.contains(expected) {
-                    break;
-                }
+            if let Ok(hit) = prod_code_mcp::tools::resolve_symbol(addr, &root, symbol, None).await {
+                answer = Some(hit);
+                break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
-        assert!(answer.contains(expected), "{symbol}: {answer}");
+        let hit = answer.expect(symbol);
+        assert_eq!(hit.name, name, "{symbol}");
+        assert_eq!(hit.line, line, "{symbol}");
+        assert_eq!(hit.path, root.join("index.ts"), "{symbol}");
     }
 }
