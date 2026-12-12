@@ -38,6 +38,7 @@ pub(crate) enum Kind {
 pub(crate) struct FakeGateway {
     pub addr: SocketAddr,
     seen: Arc<Mutex<Vec<String>>>,
+    execs: Arc<Mutex<Vec<Vec<String>>>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -53,13 +54,25 @@ impl FakeGateway {
         let addr = listener.local_addr().unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = seen.clone();
+        let execs = Arc::new(Mutex::new(Vec::new()));
+        let exec_log = execs.clone();
         let task = tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
                 log.lock().unwrap().push("connect".into());
-                tokio::spawn(serve(socket, kind, log.clone()));
+                tokio::spawn(serve(socket, kind, log.clone(), exec_log.clone()));
             }
         });
-        Self { addr, seen, task }
+        Self {
+            addr,
+            seen,
+            execs,
+            task,
+        }
+    }
+
+    /// The argv of every command the gateway was asked to run, in order.
+    pub fn exec_argvs(&self) -> Vec<Vec<String>> {
+        self.execs.lock().unwrap().clone()
     }
 
     /// Every connection (`connect`) and frame type received, in order.
@@ -80,7 +93,12 @@ fn kind_of(message: &WireMessage) -> String {
         .to_string()
 }
 
-async fn serve(socket: tokio::net::TcpStream, kind: Kind, seen: Arc<Mutex<Vec<String>>>) {
+async fn serve(
+    socket: tokio::net::TcpStream,
+    kind: Kind,
+    seen: Arc<Mutex<Vec<String>>>,
+    execs: Arc<Mutex<Vec<Vec<String>>>>,
+) {
     let mut framed = Framed::new(socket, ProdCodeCodec::new());
     while let Some(Ok(message)) = framed.next().await {
         seen.lock().unwrap().push(kind_of(&message));
@@ -113,15 +131,18 @@ async fn serve(socket: tokio::net::TcpStream, kind: Kind, seen: Arc<Mutex<Vec<St
                 workspace_was_fresh: false,
                 stale_paths: vec![],
             }),
-            WireMessage::ExecRequest(req) => WireMessage::ExecExit(ExecExit {
-                exit_code: Some(0),
-                duration_ms: 1,
-                server_workspace_root: req.client_workspace_root,
-                timed_out: false,
-                error: None,
-                usage: None,
-                platform: Some("linux x86_64".into()),
-            }),
+            WireMessage::ExecRequest(req) => {
+                execs.lock().unwrap().push(req.command.clone());
+                WireMessage::ExecExit(ExecExit {
+                    exit_code: Some(0),
+                    duration_ms: 1,
+                    server_workspace_root: req.client_workspace_root,
+                    timed_out: false,
+                    error: None,
+                    usage: None,
+                    platform: Some("linux x86_64".into()),
+                })
+            }
             _ => return,
         };
         if framed.send(answer).await.is_err() {

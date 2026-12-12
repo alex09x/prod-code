@@ -47,11 +47,11 @@ async fn issue1349_nested_command_directory_does_not_edit_outer_shadow() {
     assert_eq!(requests.len(), 2);
     for request in requests {
         assert_eq!(request.subdir.as_deref(), Some("nested"));
+        // Mitts is the default Rust runner; the narrowing flags are the planner's own.
+        assert_eq!(request.command[..2], ["mitts", "clippy"]);
         assert_eq!(
-            request.command,
+            request.command[2..],
             [
-                "cargo",
-                "clippy",
                 "-p",
                 "fixture",
                 "--all-targets",

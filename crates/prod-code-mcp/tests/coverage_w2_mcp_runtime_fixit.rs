@@ -202,7 +202,7 @@ async fn a_machine_applicable_rust_fix_is_written_and_the_check_runs_again() {
     assert_eq!(seen.len(), 2);
     assert_eq!(command(&seen[0]), command(&seen[1]));
     assert!(
-        command(&seen[0]).starts_with("cargo check"),
+        command(&seen[0]).starts_with("mitts check"),
         "{}",
         command(&seen[0])
     );

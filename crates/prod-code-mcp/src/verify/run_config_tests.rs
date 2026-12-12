@@ -114,10 +114,9 @@ fn the_rust_runner_turns_cargo_commands_into_mitts_ones() {
         plan(&["cargo", "test", "-p", "demo", "--", "price"]),
         words(&["mitts", "test", "-p", "demo", "price"])
     );
-    // Commands Mitts is not asked to run stay as they are.
     assert_eq!(
         plan(&["cargo", "bench", "--workspace"]),
-        words(&["cargo", "bench", "--workspace"])
+        words(&["mitts", "bench", "--workspace"])
     );
     assert_eq!(
         plan(&["go", "test", "./..."]),
@@ -136,34 +135,58 @@ fn a_test_argument_mitts_would_drop_is_refused() {
         let mut command = words(&["cargo", "test", "--workspace", "--"]);
         command.extend(tail.iter().map(|item| item.to_string()));
         let error = config.finish("rust", false, command).unwrap_err();
-        assert!(
-            error.to_string().contains("takes one test name"),
-            "{error:#}"
-        );
+        let text = error.to_string();
+        assert!(text.contains("[rust] runner = \"cargo\""), "{error:#}");
+        assert!(text.contains("[commands.rust]"), "{error:#}");
     }
 }
 
 #[test]
-fn cargo_is_the_default_and_a_wrong_runner_is_named() {
+fn mitts_is_the_default_and_cargo_is_opt_in() {
     let planned = words(&["cargo", "test", "--workspace"]);
-    for config in [RunConfig::default(), parse("[rust]\nrunner = \"cargo\"\n")] {
+    let mitts = words(&["mitts", "test", "--workspace"]);
+    for config in [RunConfig::default(), parse("[rust]\nrunner = \"mitts\"\n")] {
         assert_eq!(
             config.finish("rust", false, planned.clone()).unwrap(),
-            planned
+            mitts
         );
     }
+    let config = parse("[rust]\nrunner = \"cargo\"\n");
+    assert_eq!(
+        config.finish("rust", false, planned.clone()).unwrap(),
+        planned
+    );
     let error = parse("[rust]\nrunner = \"mits\"\n")
         .finish("rust", false, planned)
         .unwrap_err();
+    let text = error.to_string();
     assert!(
-        error.to_string().contains("\"mits\" is not a runner"),
+        text.contains("[rust] runner = \"mits\" is not a runner"),
         "{error:#}"
     );
 }
 
 #[test]
-fn the_toolchain_is_set_for_rust_commands_only_and_a_custom_command_keeps_it() {
+fn the_toolchain_stays_on_the_mitts_default() {
     let config = parse("[rust]\ntoolchain = \"1.97.1\"\n");
+    assert_eq!(
+        config
+            .finish("rust", false, words(&["cargo", "check"]))
+            .unwrap(),
+        words(&["env", "RUSTUP_TOOLCHAIN=1.97.1", "mitts", "check"])
+    );
+    // A command the project wrote is not rewritten, whatever the runner.
+    assert_eq!(
+        config
+            .finish("rust", true, words(&["cargo", "fmt", "--check"]))
+            .unwrap(),
+        words(&["env", "RUSTUP_TOOLCHAIN=1.97.1", "cargo", "fmt", "--check"])
+    );
+}
+
+#[test]
+fn the_toolchain_is_set_for_rust_commands_only_and_a_custom_command_keeps_it() {
+    let config = parse("[rust]\ntoolchain = \"1.97.1\"\nrunner = \"cargo\"\n");
     assert_eq!(
         config
             .finish("rust", false, words(&["cargo", "test"]))

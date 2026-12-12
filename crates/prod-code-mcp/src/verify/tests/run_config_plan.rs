@@ -36,15 +36,35 @@ fn plan(dir: &tempfile::TempDir, kind: VerifyKind, filter: Option<&str>) -> Vec<
 }
 
 #[test]
-fn without_settings_the_plan_is_what_it_was() {
+fn without_settings_the_plan_is_mitts() {
     let dir = rust_project(None);
+    assert_eq!(
+        plan(&dir, VerifyKind::Test, None),
+        ["mitts", "test", "--workspace"]
+    );
+    assert_eq!(plan(&dir, VerifyKind::Check, None)[..2], ["mitts", "check"]);
+    assert_eq!(plan(&dir, VerifyKind::Lint, None)[..2], ["mitts", "clippy"]);
+    assert_eq!(plan(&dir, VerifyKind::Bench, None)[..2], ["mitts", "bench"]);
+    // Settings for the engine alone are not run settings.
+    let dir = rust_project(Some("[rust]\nfeatures = \"all\"\n"));
+    assert_eq!(plan(&dir, VerifyKind::Check, None)[..2], ["mitts", "check"]);
+}
+
+#[test]
+fn the_cargo_runner_gives_the_cargo_commands() {
+    let dir = rust_project(Some("[rust]\nrunner = \"cargo\"\n"));
     assert_eq!(
         plan(&dir, VerifyKind::Test, None),
         ["cargo", "test", "--workspace"]
     );
-    // Settings for the engine alone are not run settings.
-    let dir = rust_project(Some("[rust]\nfeatures = \"all\"\n"));
     assert_eq!(plan(&dir, VerifyKind::Check, None)[..2], ["cargo", "check"]);
+    assert_eq!(plan(&dir, VerifyKind::Lint, None)[..2], ["cargo", "clippy"]);
+    assert_eq!(plan(&dir, VerifyKind::Bench, None)[..2], ["cargo", "bench"]);
+    let dir = rust_project(Some("[rust]\nrunner = \"other\"\n"));
+    let error = plan_scoped(dir.path(), None, VerifyKind::Check, None)
+        .err()
+        .expect("an unknown runner is refused");
+    assert!(format!("{error:#}").contains("[rust] runner"), "{error:#}");
 }
 
 #[test]
@@ -104,7 +124,7 @@ fn a_command_the_project_wrote_is_run_as_written() {
     let lint = plan_scoped(dir.path(), Some(&hint), VerifyKind::Lint, None)
         .unwrap()
         .command;
-    assert_eq!(lint[..2], ["cargo", "clippy"]);
+    assert_eq!(lint[..2], ["mitts", "clippy"]);
     assert!(lint.contains(&"-p".to_string()) && !lint.contains(&"--workspace".to_string()));
 }
 
@@ -115,7 +135,7 @@ fn a_mistake_in_the_settings_is_an_error_not_a_silent_default() {
         .err()
         .expect("a runner that is not one is refused");
     assert!(
-        format!("{error:#}").contains("is not a runner"),
+        format!("{error:#}").contains("[rust] runner = \"mits\" is not a runner"),
         "{error:#}"
     );
 

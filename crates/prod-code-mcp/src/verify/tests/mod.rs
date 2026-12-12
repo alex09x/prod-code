@@ -17,6 +17,7 @@ mod parse;
 mod plan;
 mod plan_summary;
 mod render;
+mod run_config_gateway;
 mod run_config_nested;
 mod run_config_plan;
 mod wave2;
