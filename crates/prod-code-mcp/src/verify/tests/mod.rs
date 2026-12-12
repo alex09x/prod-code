@@ -19,5 +19,6 @@ mod plan_summary;
 mod render;
 mod run_config_nested;
 mod run_config_plan;
+mod run_config_runner;
 mod wave2;
 mod wave2_js;

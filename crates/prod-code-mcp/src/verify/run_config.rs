@@ -23,6 +23,10 @@
 //! replaces the planned command and the planner's scope narrowing is not applied to it.
 //! `{filter}` stands for the test filter. Without the file, or without these keys, the planner
 //! behaves as it did.
+//!
+//! With no `[rust] runner`, a workspace whose CI workflows or root `AGENTS.md` / `CLAUDE.md`
+//! require Mitts (`runner_hint`) is not planned as Cargo: Rust check, lint and test are refused
+//! with the keys to set (#2165). An explicit runner, and a `[commands.rust]` entry, win.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -40,6 +44,10 @@ const KINDS: [&str; 4] = ["test", "check", "lint", "bench"];
 pub struct RunConfig {
     rust: RustRun,
     commands: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    /// What the workspace says requires Mitts (`runner_hint`), set by the detection and never
+    /// read from the file. It matters only while `[rust] runner` is unset.
+    #[serde(skip)]
+    mitts_required: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -141,6 +149,21 @@ impl RunConfig {
         Ok(Some(command))
     }
 
+    /// These settings with the source, found in the workspace, that requires Mitts (#2165).
+    pub fn with_mitts_requirement(mut self, source: Option<String>) -> Self {
+        self.mitts_required = source;
+        self
+    }
+
+    /// The source that requires Mitts, while no `[rust] runner` decides the matter.
+    fn undecided_runner_requirement(&self) -> Option<&str> {
+        self.rust
+            .runner
+            .is_none()
+            .then_some(self.mitts_required.as_deref())
+            .flatten()
+    }
+
     fn mitts(&self) -> Result<bool> {
         match self.rust.runner.as_deref() {
             None | Some("cargo") => Ok(false),
@@ -163,8 +186,14 @@ impl RunConfig {
         if language != "rust" {
             return Ok(command);
         }
-        if !custom && self.mitts()? {
-            command = cargo_to_mitts(command)?;
+        if !custom {
+            if self.mitts()? {
+                command = cargo_to_mitts(command)?;
+            } else if let Some(source) = self.undecided_runner_requirement()
+                && is_cargo_check_lint_or_test(&command)
+            {
+                bail!(super::runner_hint::refusal(source));
+            }
         }
         if let Some(toolchain) = self.rust.toolchain.as_deref() {
             if toolchain.trim().is_empty() || toolchain.chars().any(char::is_control) {
@@ -176,6 +205,15 @@ impl RunConfig {
         }
         Ok(command)
     }
+}
+
+/// Whether `command` is the planner's Cargo check, clippy or test; `bench` is not one.
+fn is_cargo_check_lint_or_test(command: &[String]) -> bool {
+    command.first().map(String::as_str) == Some("cargo")
+        && matches!(
+            command.get(1).map(String::as_str),
+            Some("check" | "clippy" | "test")
+        )
 }
 
 /// The Mitts command for a planned Cargo one. Mitts takes `check`, `clippy` and `test` with the

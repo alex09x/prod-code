@@ -15,6 +15,7 @@ pub mod parse;
 pub mod plan;
 mod render;
 pub mod run_config;
+pub mod runner_hint;
 mod tooling;
 pub mod types;
 

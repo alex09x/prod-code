@@ -148,7 +148,8 @@ fn has_zig_test_step(root: &Path) -> bool {
 pub fn detect_tools_under(project: &Path, workspace: &Path) -> ProjectTools {
     let mut tools = detect_tools(project);
     if project != workspace {
-        tools.run = super::run_config::RunConfig::load_within(project, workspace);
+        tools.run = super::run_config::RunConfig::load_within(project, workspace)
+            .with_mitts_requirement(super::runner_hint::mitts_requirement(workspace));
     }
     tools
 }
@@ -157,7 +158,8 @@ pub fn detect_tools_under(project: &Path, workspace: &Path) -> ProjectTools {
 pub fn detect_tools(root: &Path) -> ProjectTools {
     let mut tools = ProjectTools {
         zig_test_step: has_zig_test_step(root),
-        run: super::run_config::RunConfig::load(root),
+        run: super::run_config::RunConfig::load(root)
+            .with_mitts_requirement(super::runner_hint::mitts_requirement(root)),
         ..ProjectTools::default()
     };
     tools.java_gradle_wrapper = root.join("gradlew").is_file();
