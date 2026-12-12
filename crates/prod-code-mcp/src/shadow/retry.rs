@@ -58,11 +58,12 @@ pub async fn run_shadow(
         |_, _| {},
     )
     .await?;
-    if let Some(error) = warmup.exit.error.as_deref() {
-        anyhow::bail!("cargo check could not start while warming dependency metadata: {error}");
-    }
-    if warmup.exit.timed_out {
-        anyhow::bail!("cargo check timed out while warming missing dependency metadata");
+    if let Some(message) = warmup_failure(
+        &command,
+        warmup.exit.error.as_deref(),
+        warmup.exit.timed_out,
+    ) {
+        anyhow::bail!(message);
     }
 
     let mut retry = run_shadow_once(
@@ -92,7 +93,26 @@ pub async fn run_shadow(
     Ok(retry)
 }
 
-/// Runs Cargo in a disposable source copy, preserving reusable artifacts in a sibling target
+/// Program name (without directory) of the command that ran.
+fn program_name(command: &[String]) -> &str {
+    command
+        .first()
+        .map_or("", |program| program.rsplit('/').next().unwrap_or(program))
+}
+
+/// The error text for a warm-up that did not start or timed out, naming the program that ran.
+fn warmup_failure(command: &[String], error: Option<&str>, timed_out: bool) -> Option<String> {
+    let program = program_name(command);
+    if let Some(error) = error {
+        return Some(format!(
+            "{program} check could not start while warming dependency metadata: {error}"
+        ));
+    }
+    timed_out
+        .then(|| format!("{program} check timed out while warming missing dependency metadata"))
+}
+
+/// Runs the failed command's own program in a disposable source copy, preserving reusable artifacts in a sibling target
 /// cache instead of letting Cargo or build scripts mutate the persistent workspace (#1443).
 fn warmup_command(
     root: &Path,
@@ -238,10 +258,7 @@ fn relative_path(from: &Path, to: &Path) -> Result<PathBuf> {
 }
 
 fn needs_dependency_metadata_warmup(command: &[String], output: &str) -> bool {
-    let Some(program) = command.first() else {
-        return false;
-    };
-    let is_cargo = program.rsplit('/').next().unwrap_or(program) == "cargo";
+    let is_cargo = matches!(program_name(command), "cargo" | "mitts");
     let command_is_check = command.get(1).is_some_and(|arg| arg == "check")
         || (command.get(1).is_some_and(|arg| arg.starts_with('+'))
             && command.get(2).is_some_and(|arg| arg == "check"));
