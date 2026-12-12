@@ -50,6 +50,12 @@ pub(crate) async fn resolve_symbol_ties(
         .filter(|p| !p.is_empty())
         .collect();
     let name = bare_symbol_name(parts.last().copied().unwrap_or(symbol));
+    // TypeScript private names retain #, which otherwise separates qualifiers.
+    let name = absolute
+        .rsplit("::")
+        .next()
+        .filter(|part| part.starts_with('#') && !part[1..].contains(['.', ':', '#', '/']))
+        .unwrap_or(name);
     let qualifier = parts.len().checked_sub(2).map(|i| parts[i]);
     // Every qualifying segment, for a path (`crate::module::item`) the hit's file spells out.
     let qualifiers = &parts[..parts.len().saturating_sub(1)];
