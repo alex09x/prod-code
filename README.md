@@ -561,10 +561,12 @@ configured checkout's copy.
 | custom signature changes | yes | named-parameter permutations | - | - | - | - |
 | extract parameter / parameter object | supported shapes | supported shapes | supported shapes | supported shapes | supported shapes | supported shapes |
 | check | mitts check | go build | cmake / meson / make | tsc (bunx / pnpm / yarn / npx) | basedpyright (uv / .venv aware) | swift build / xcodebuild |
-| lint | clippy | go vet | - | eslint / biome | ruff | - |
+| lint | mitts clippy | go vet | - | eslint / biome | ruff | - |
 | test | mitts test | go test | ctest / meson test | vitest / jest / bun test / mocha | pytest / unittest | swift test / xcodebuild test |
 
-`code_search` and `code_slice` work on all six. Tooling is detected from the checkout (lock
+Rust's check, lint, test and bench commands run with Mitts; a project that wants Cargo sets
+`[rust] runner = "cargo"` in `prod-code.toml` (see below). `code_search` and `code_slice` work on
+all six. Tooling is detected from the checkout (lock
 files, `package.json`, `pyproject`, `CMakeLists`…). Dependencies live on the node: run
 `prod-code exec -- bun install`, `-- uv sync` or `-- npm ci` once per checkout and the
 language servers and test runners use them.
@@ -687,12 +689,12 @@ Use `features = "all"` when the same module tree is compiled into several crates
 
 ### Commands, Rust Toolchain and Rust Runner (`prod-code.toml`)
 
-`check`, `lint`, `test` and `benchmarks` run the command the planner picks from the language and the files it finds. A project can name its own, the Rust toolchain to run it with, and whether Rust is built with Cargo or Mitts:
+`check`, `lint`, `test` and `benchmarks` run the command the planner picks from the language and the files it finds. For Rust that is a Mitts command by default (`mitts check`, `mitts clippy`, `mitts test`, `mitts bench`); a project can name its own command, the Rust toolchain to run it with, and switch Rust to Cargo:
 
 ```toml
 [rust]
 toolchain = "1.97.1"   # sets RUSTUP_TOOLCHAIN for the Rust commands; it must already be on the node
-runner = "mitts"       # "cargo" (default) or "mitts"
+runner = "cargo"       # "mitts" (default) or "cargo"
 
 [commands.python]      # a language the planner names: rust, python, go, typescript, ...
 test = ["python3", "-m", "pytest", "-q", "-k", "{filter}"]
@@ -700,9 +702,11 @@ check = ["mypy", "."]  # test, check, lint or bench
 ```
 
 - A `[commands.<language>]` entry is the argv to run. It replaces the planned command and is run as written: the planner's scope narrowing (a path argument becoming `-p package`) is not applied to it. `{filter}` stands for the test filter; an argument that names it is left out when there is none, and a filter given to a command that has no `{filter}` is refused instead of dropped.
-- `runner = "mitts"` plans `mitts check`, `mitts clippy` and `mitts test` in place of the Cargo commands, and the same readers parse the output. Mitts takes the test filter as a name, not after `--`, and passes nothing after `--` to the tests, so a test argument other than one name is refused. `bench` stays on Cargo.
+- Mitts is the default Rust runner: without the file, or without `[rust] runner`, `check`, `lint`, `test` and `benchmarks` plan `mitts check`, `mitts clippy`, `mitts test` and `mitts bench`, as do `compile: true` in `code_diagnostics` / `code_validate_edits` and `verify: compile` of the refactoring tools; `code_coverage` runs `mitts llvm-cov`. The same readers parse the output, and the first line of the result is the command that ran (`$ mitts check ...`). `runner = "mitts"` says the same explicitly.
+- `runner = "cargo"` selects Cargo: the same commands run as `cargo check`, `cargo clippy`, `cargo test`, `cargo bench` and `cargo llvm-cov`. Any other value is an error that names the key.
+- There is no silent fallback to Cargo. Mitts takes the test or bench filter as a name, not after `--`, so more than one argument or a flag after `--` is refused; so is a subcommand Mitts does not have, or a `cargo llvm-cov` flag it lacks (`--no-report`). The refusal says to set `[rust] runner = "cargo"` or to write the command under `[commands.rust]`. When `mitts` is not installed on the build node, the run fails with an error that says to install Mitts there or to set `[rust] runner = "cargo"`; no Cargo command is run instead.
 - `toolchain` runs the Rust command as `env RUSTUP_TOOLCHAIN=<name> …`. Prod-code does not install toolchains; the node must have it (`rustup toolchain list` there).
-- A mistake in these keys (an unknown runner, an empty command) is an error that names the key. Without the file, or without these keys, nothing changes. They apply to `check`, `lint`, `test` and `benchmarks`; the commands `impact` suggests and `code_coverage` are not changed.
+- A mistake in these keys (an unknown runner, an empty command) is an error that names the key. A `[commands.<language>]` command runs exactly as written under either runner. The test command `impact` suggests is not changed by these keys.
 
 ### Pinning a Workspace to One Node
 

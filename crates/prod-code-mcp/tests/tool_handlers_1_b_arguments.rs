@@ -176,8 +176,9 @@ async fn extraction_handlers_name_the_missing_argument() {
                 "code_extract_delegate",
                 json!({ "path": "a.py", "symbol": "A", "fields": fields, "name": "H",
                         "field": "h", "verify": "compile" }),
-                "`verify: compile` runs `cargo check`, which judges Rust only; a.py is checked by \
-                 its language server's diagnostics alone",
+                "`verify: compile` runs the project's Rust check (`mitts check` by default, \
+                 `cargo check` with `[rust] runner = \"cargo\"`), which judges Rust only; a.py is \
+                 checked by its language server's diagnostics alone",
             ),
             ("code_extract_trait", json!({}), "Missing 'path' argument"),
             ("code_extract_trait", json!({ "path": "b.rs" }), "Missing 'name' argument"),

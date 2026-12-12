@@ -55,8 +55,9 @@ pub fn ensure_source_file(file: &Path) -> Result<()> {
         supported,
         "semantic diagnostics are not supported for {}; no validation was performed. \
          For manifests and lockfiles, use prod-code shadow-run with the \
-         appropriate parser or build command on the complete proposal (for Rust, cargo check \
-         --workspace --all-targets)",
+         appropriate parser or build command on the complete proposal (for Rust, the project's \
+         runner: `mitts check --workspace --all-targets` by default, `cargo check --workspace \
+         --all-targets` with `[rust] runner = \"cargo\"` in prod-code.toml)",
         file.display()
     );
     Ok(())
