@@ -9,12 +9,11 @@
  */
 
 use super::DispatchContext;
-use crate::cli::Commands;
+use crate::cli::{Commands as Top, MemberCommands as Commands};
 use crate::commands::common::run_tool;
 use crate::workspace::find_workspace_root;
 use anyhow::{Context, Result};
-use std::env;
-use std::net::SocketAddr;
+use std::{env, net::SocketAddr};
 
 async fn exec_tool(remote: SocketAddr, tool_name: &str, args: serde_json::Value) -> Result<()> {
     let cwd = env::current_dir().context("Failed to get current working directory")?;
@@ -30,15 +29,14 @@ async fn exec_tool(remote: SocketAddr, tool_name: &str, args: serde_json::Value)
     Ok(())
 }
 
-/// How a member-level refactoring reaches its MCP tool: `run_tool` retries on another node
-/// and refuses an empty definition, `exec_tool` runs the tool once as it is.
+/// How a member refactoring reaches its tool: `run_tool` retries, `exec_tool` runs it once.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Runner {
     Tool,
     Exec,
 }
 
-pub async fn dispatch_refactor_members(cmd: Commands, cx: &DispatchContext<'_>) -> Result<()> {
+pub async fn dispatch_refactor_members(cmd: Top, cx: &DispatchContext<'_>) -> Result<()> {
     let (runner, tool, args) = tool_call(cmd)?;
     match runner {
         Runner::Tool => run_tool(cx.remote, tool, args).await,
@@ -47,7 +45,10 @@ pub async fn dispatch_refactor_members(cmd: Commands, cx: &DispatchContext<'_>) 
 }
 
 /// The MCP tool a member-level refactoring command runs, how it is run, and its arguments.
-pub(crate) fn tool_call(cmd: Commands) -> Result<(Runner, &'static str, serde_json::Value)> {
+pub(crate) fn tool_call(cmd: Top) -> Result<(Runner, &'static str, serde_json::Value)> {
+    let Top::Members(cmd) = cmd else {
+        unreachable!("not a member-level refactoring command")
+    };
     match cmd {
         Commands::ExtractFunction {
             file,
@@ -392,7 +393,6 @@ pub(crate) fn tool_call(cmd: Commands) -> Result<(Runner, &'static str, serde_js
             }
             Ok((Runner::Exec, "code_extract_field", args))
         }
-        _ => unreachable!(),
     }
 }
 

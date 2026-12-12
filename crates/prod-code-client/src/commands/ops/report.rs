@@ -73,7 +73,7 @@ pub async fn run_report_issue(
 
 #[cfg(test)]
 mod tests {
-    use crate::cli::{Cli, Commands};
+    use crate::cli::{Cli, Commands, OpsCommands};
     use clap::Parser;
 
     #[test]
@@ -98,7 +98,8 @@ mod tests {
                     "roadmap",
                 ])
                 .unwrap();
-                let Some(Commands::ReportIssue { labels, .. }) = parsed.command else {
+                let Some(Commands::Ops(OpsCommands::ReportIssue { labels, .. })) = parsed.command
+                else {
                     panic!("expected report command")
                 };
                 assert_eq!(
@@ -131,11 +132,11 @@ mod tests {
                         args.push("--allow-private-names");
                     }
                     let parsed = Cli::try_parse_from(args).unwrap();
-                    let Some(Commands::ReportIssue {
+                    let Some(Commands::Ops(OpsCommands::ReportIssue {
                         allow_private_names,
                         dry_run,
                         ..
-                    }) = parsed.command
+                    })) = parsed.command
                     else {
                         panic!("expected report command")
                     };

@@ -9,18 +9,22 @@
  */
 
 use super::DispatchContext;
-use crate::cli::Commands;
+use crate::cli::{ClassCommands as Commands, Commands as Top};
 use crate::commands::common::run_tool;
 use anyhow::Result;
 use std::path::Path;
 
-pub async fn dispatch_refactor_class(cmd: Commands, cx: &DispatchContext<'_>) -> Result<()> {
+pub async fn dispatch_refactor_class(cmd: Top, cx: &DispatchContext<'_>) -> Result<()> {
+    // Takes the whole command so that `tool_call` can unwrap its own group.
     let (tool, args) = tool_call(cmd)?;
     run_tool(cx.remote, tool, args).await
 }
 
 /// The MCP tool a class-level refactoring command runs, and its arguments.
-pub(crate) fn tool_call(cmd: Commands) -> Result<(&'static str, serde_json::Value)> {
+pub(crate) fn tool_call(cmd: Top) -> Result<(&'static str, serde_json::Value)> {
+    let Top::Class(cmd) = cmd else {
+        unreachable!("not a class-level refactoring command")
+    };
     match cmd {
         Commands::Generify {
             symbol,
@@ -352,7 +356,6 @@ pub(crate) fn tool_call(cmd: Commands) -> Result<(&'static str, serde_json::Valu
             }
             Ok(("code_wrap_return", args))
         }
-        _ => unreachable!(),
     }
 }
 
