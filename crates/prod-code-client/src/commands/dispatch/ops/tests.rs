@@ -217,12 +217,17 @@ fn coverage_w3_expression_child() {
 }
 
 #[test]
-fn coverage_w3_non_ops_commands_cannot_enter_the_ops_dispatcher() {
+fn coverage_w3_package_commands_cannot_enter_the_ops_dispatcher() {
+    use crate::cli::Commands as Top;
     use crate::commands::dispatch::tests::{on_big_stack, parse};
-    for args in [vec!["package", "status"], vec!["def", "file.rs", "1", "1"]] {
+    // Other groups' commands cannot reach the ops dispatcher at all: its argument type
+    // refuses them at compile time.
+    for args in [vec!["package", "status"]] {
         let panic = std::panic::catch_unwind(|| {
             on_big_stack(move || {
-                let command = parse(&args);
+                let Top::Ops(command) = parse(&args) else {
+                    unreachable!("package is an ops command")
+                };
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
