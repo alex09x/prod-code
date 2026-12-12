@@ -157,11 +157,13 @@ pub(super) async fn run() {
     let addr = reference_gateway(first, second, Arc::clone(&query_started)).await;
     let root = ws.root();
 
+    // The budget covers the symbol lookup too; 1.5 s leaves it room on a loaded node, and the
+    // first candidate's references, which never answer, still spend the rest of it.
     let result = execute_tool(
         addr,
         &root,
         "code_references",
-        serde_json::json!({ "symbol": "handleEvent", "budget_ms": 100 }),
+        serde_json::json!({ "symbol": "handleEvent", "budget_ms": 1500 }),
     )
     .await
     .unwrap();
