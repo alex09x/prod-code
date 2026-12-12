@@ -22,7 +22,7 @@ pub fn execution_tools() -> Vec<McpTool> {
                     "argv": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Command and arguments, e.g. [\"cargo\", \"test\", \"-p\", \"my-crate\"] (or pass `command`)"
+                        "description": "Command and arguments, e.g. [\"mitts\", \"test\", \"-p\", \"my-crate\"] (or pass `command`)"
                     },
                     "command": {
                         "type": "string",
@@ -61,14 +61,14 @@ pub fn execution_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_coverage".to_string(),
-            description: "Run cargo llvm-cov on the remote build node using a Rust toolchain that has the matching llvm-tools-preview component. Defaults to Cargo's package selection, --no-report --lib, and toolchain 1.97.1. Set package to select one crate or workspace: true to cover the workspace. No command runs on the local machine."
+            description: "Run Rust coverage on the remote build node using a Rust toolchain that has the matching llvm-tools-preview component: `mitts llvm-cov` by default, `cargo llvm-cov` when `prod-code.toml` sets `[rust] runner = \"cargo\"`. Defaults to the runner's package selection, `--lib --summary-only` under Mitts (`--no-report --lib` under Cargo), and toolchain 1.97.1. An argument Mitts does not take (`--no-report`) is refused with a hint, not run with Cargo. Set package to select one crate or workspace: true to cover the workspace. No command runs on the local machine."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "package": { "type": "string", "description": "Cargo package to cover; omit to use Cargo's default package selection, or when workspace is true" },
+                    "package": { "type": "string", "description": "Package to cover; omit to use the runner's default package selection, or when workspace is true" },
                     "workspace": { "type": "boolean", "description": "Cover the whole Cargo workspace instead of one package (default false)" },
-                    "args": { "type": "array", "items": { "type": "string" }, "description": "Additional cargo llvm-cov arguments (default: --no-report --lib)" },
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "Additional `mitts llvm-cov` arguments (default: --lib --summary-only), or `cargo llvm-cov` arguments under `[rust] runner = \"cargo\"` (default: --no-report --lib)" },
                     "toolchain": { "type": "string", "description": "Rust toolchain with llvm-tools-preview installed (default: 1.97.1)" },
                     "timeout_secs": { "type": "integer", "description": "Kill after this many seconds (default 3600)" },
                     "tail_bytes": { "type": "integer", "description": "How much of the output tail to return (default 16384)" }
@@ -77,7 +77,7 @@ pub fn execution_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_check".to_string(),
-            description: "Compile-check the whole workspace on the remote gateway (cargo check / go build) and return structured compiler errors and warnings with file:line:col. Nothing runs on the local machine. `fix: true` (Rust) applies every fix the compiler marks machine-applicable to the checkout in one edit, then checks again and reports what was fixed, what was skipped and why, and what is left. The project's `prod-code.toml` decides the command: `[rust] runner = \"mitts\"` runs Mitts instead of Cargo, `[rust] toolchain` pins the toolchain, and `[commands.<language>] check = [\"argv\", ...]` replaces the planned command."
+            description: "Compile-check the whole workspace on the remote gateway (Rust: `mitts check` by default, `cargo check` with `[rust] runner = \"cargo\"`; go build) and return structured compiler errors and warnings with file:line:col. Nothing runs on the local machine. `fix: true` (Rust) applies every fix the compiler marks machine-applicable to the checkout in one edit, then checks again and reports what was fixed, what was skipped and why, and what is left. The project's `prod-code.toml` decides the command: Rust runs with Mitts unless `[rust] runner = \"cargo\"` selects Cargo (a missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback), `[rust] toolchain` pins the toolchain, and `[commands.<language>] check = [\"argv\", ...]` replaces the planned command."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
@@ -91,7 +91,7 @@ pub fn execution_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_lint".to_string(),
-            description: "Lint the whole workspace on the remote gateway (cargo clippy -D warnings; golangci-lint, or go vet on a node without it; ruff; eslint / biome; clang-tidy) and return structured findings with file:line:col. `fix: true` (Rust) applies every fix clippy and rustc mark machine-applicable, then lints again. The project's `prod-code.toml` decides the command: `[rust] runner = \"mitts\"` runs Mitts instead of Cargo, `[rust] toolchain` pins the toolchain, and `[commands.<language>] lint = [\"argv\", ...]` replaces the planned command."
+            description: "Lint the whole workspace on the remote gateway (Rust: `mitts clippy` by default, `cargo clippy` with `[rust] runner = \"cargo\"`, -D warnings; golangci-lint, or go vet on a node without it; ruff; eslint / biome; clang-tidy) and return structured findings with file:line:col. `fix: true` (Rust) applies every fix clippy and rustc mark machine-applicable, then lints again. The project's `prod-code.toml` decides the command: Rust runs with Mitts unless `[rust] runner = \"cargo\"` selects Cargo (a missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback), `[rust] toolchain` pins the toolchain, and `[commands.<language>] lint = [\"argv\", ...]` replaces the planned command."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
@@ -105,12 +105,12 @@ pub fn execution_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_benchmarks".to_string(),
-            description: "Run the project's benchmarks on the remote gateway (cargo bench / go test -bench) and return each result parsed: name, estimate and range (criterion's interval, libtest's +/-, Go's ns/op). `filter` selects benchmarks by name."
+            description: "Run the project's benchmarks on the remote gateway (Rust: `mitts bench` by default, `cargo bench` with `[rust] runner = \"cargo\"` in `prod-code.toml`; go test -bench) and return each result parsed: name, estimate and range (criterion's interval, libtest's +/-, Go's ns/op). `filter` selects benchmarks by name. A missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback to Cargo."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "filter": { "type": "string", "description": "Benchmark name filter (cargo bench FILTER / go test -bench PATTERN)" },
+                    "filter": { "type": "string", "description": "Benchmark name filter (`mitts bench NAME` / `cargo bench FILTER` / go test -bench PATTERN)" },
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Environment variables for the command, e.g. {\"RUST_BACKTRACE\": \"1\"}" },
                     "timeout_secs": { "type": "integer", "description": "Kill after this many seconds (default 3600)" },
                     "path": { "type": "string", "description": "Narrow the run to a crate, package or nested project, as for code_test" }
@@ -119,12 +119,12 @@ pub fn execution_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_test".to_string(),
-            description: "Run tests on the remote gateway (cargo test / go test -json / pytest / vitest / …), optionally filtered by test name, and return pass/fail counts plus the output of each failed test. `path` narrows the run to the Cargo crate, Go package tree or pytest directory/file containing it. A filtered Rust run matching zero tests returns an error. Pass `workspace` to target another Git worktree of this repository. The project's `prod-code.toml` decides the command: `[rust] runner = \"mitts\"` runs Mitts instead of Cargo, `[rust] toolchain` pins the toolchain, and `[commands.<language>] test = [\"argv\", \"{filter}\"]` replaces the planned command."
+            description: "Run tests on the remote gateway (Rust: `mitts test` by default, `cargo test` with `[rust] runner = \"cargo\"`; go test -json / pytest / vitest / …), optionally filtered by test name, and return pass/fail counts plus the output of each failed test. `path` narrows the run to the Cargo crate, Go package tree or pytest directory/file containing it. A filtered Rust run matching zero tests returns an error. Pass `workspace` to target another Git worktree of this repository. The project's `prod-code.toml` decides the command: Rust runs with Mitts unless `[rust] runner = \"cargo\"` selects Cargo (a missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback), `[rust] toolchain` pins the toolchain, and `[commands.<language>] test = [\"argv\", \"{filter}\"]` replaces the planned command."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "filter": { "type": "string", "description": "Test name filter (cargo test TESTNAME / go test -run)" },
+                    "filter": { "type": "string", "description": "Test name filter (`mitts test NAME` / `cargo test TESTNAME` / go test -run)" },
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Environment variables for the command, e.g. {\"RUST_BACKTRACE\": \"1\"}" },
                     "timeout_secs": { "type": "integer", "description": "Kill after this many seconds (default 3600)" },
                     "path": { "type": "string", "description": "Narrow the run: a file or directory inside the project (runs only its Cargo crate / Go package tree / pytest path), a crate name (`prod-code-gateway`), or a nested project. A Rust integration-test file selects its target; another Rust file selects its Cargo package. Unsupported or ambiguous integration-test files are refused rather than widened to the workspace." },
