@@ -39,6 +39,9 @@ fn removal_requires_the_original_inode_and_an_uncontended_target_lock() {
     );
     assert!(!remove_entry(directory.as_raw_fd(), &entry));
     assert_eq!(fs::read_to_string(&path).unwrap(), "original");
+    // Unlock explicitly: closing the descriptor alone leaves the lock held while a child that
+    // another test is spawning shares the open file description between fork and exec.
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) }, 0);
     drop(lock);
     fs::rename(&path, temp.path().join("original.pyi")).unwrap();
     fs::write(&path, "replacement").unwrap();

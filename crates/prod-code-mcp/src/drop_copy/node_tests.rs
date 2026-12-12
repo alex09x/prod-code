@@ -200,9 +200,9 @@ async fn a_node_that_never_answers_does_not_support_drop_and_does_not_hold_up_th
 
 #[tokio::test]
 async fn no_node_reachable_fails_and_no_copy_anywhere_does_not() {
-    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let dead = closed.local_addr().unwrap();
-    drop(closed);
+    // Port 0 can never be listened on, so a connect to it always fails. A port taken from a
+    // dropped listener could be bound again by a test running in parallel and answer.
+    let dead = SocketAddr::from(([127, 0, 0, 1], 0));
     let report = drop_everywhere(&[dead], "app--0123abcd", 0, Duration::from_secs(1)).await;
     assert!(matches!(
         report.nodes[0].result,

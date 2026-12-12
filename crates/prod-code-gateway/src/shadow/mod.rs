@@ -14,6 +14,7 @@
 pub mod hypothesis_view;
 pub mod in_place;
 pub mod overlay;
+pub(crate) mod overlay_path;
 pub mod process;
 pub mod root;
 pub mod runner;

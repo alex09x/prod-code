@@ -110,7 +110,9 @@ pub async fn run_verify_with(
     )
     .await?;
     if let Some(err) = &outcome.exit.error {
-        return Err(anyhow!("remote {} failed to start: {err}", kind.label()));
+        // The top-level message stays; the full rendering (`{:#}`) adds the command sent.
+        return Err(anyhow!("command: {}", command.join(" "))
+            .context(format!("remote {} failed to start: {err}", kind.label())));
     }
     let stdout = String::from_utf8_lossy(&stdout);
     let stderr = String::from_utf8_lossy(&stderr);

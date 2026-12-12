@@ -11,6 +11,8 @@
 use super::*;
 use prod_code_protocol::ExecChanges;
 
+mod missing_mitts;
+
 struct Run {
     storage: tempfile::TempDir,
     messages: Vec<WireMessage>,
