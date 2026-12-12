@@ -226,7 +226,10 @@ pub(crate) async fn declarations_in(
                 collect_named(&outline, name, None, file, &mut file_hits)?;
             }
         }
-        if file_hits.is_empty() && (is_swift || is_rust) && remote.port() != 9 {
+        // A TypeScript server that has opened no file yet answers empty for a declaration the
+        // sources plainly hold (`export function ...`); read it from the source (#2188).
+        let is_typescript = crate::sync::engine_for_file(file) == Some("typescript");
+        if file_hits.is_empty() && (is_swift || is_rust || is_typescript) && remote.port() != 9 {
             file_hits = local_declarations_in_file(file, name);
             if is_rust {
                 // Locals are absent from workspace/symbol. Keep ordinary declarations on
