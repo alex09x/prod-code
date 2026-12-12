@@ -9,11 +9,12 @@
  */
 
 use super::DispatchContext;
-use crate::cli::Commands;
+use super::dispatch_query_graph;
+use crate::cli::QueryCommands as Commands;
 use crate::commands::common::{position, run_by_symbols, run_tool, symbols_args};
 use crate::commands::query::*;
 use crate::workspace::find_workspace_root;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::env;
 use std::path::Path;
 
@@ -283,128 +284,9 @@ pub async fn dispatch_query(cmd: Commands, cx: &DispatchContext<'_>) -> Result<(
             };
             run_slice(cx.remote, target, line, character, options).await
         }
-        Commands::Dependencies { scope, path, json } => {
-            let cwd = env::current_dir().context("Failed to get current working directory")?;
-            let root = find_workspace_root(&cwd).unwrap_or_else(|| cwd.clone());
-            let mut args = serde_json::json!({
-                "scope": scope,
-            });
-            if let Some(p) = path.as_ref() {
-                args["path"] = serde_json::Value::String(p.to_string_lossy().into_owned());
-            }
-            if json {
-                let dep_scope = match scope.as_str() {
-                    "modules" => prod_code_mcp::dependencies::DependencyScope::Modules,
-                    _ => prod_code_mcp::dependencies::DependencyScope::Crates,
-                };
-                let report = prod_code_mcp::dependencies::analyze_dependencies(
-                    &root,
-                    dep_scope,
-                    path.as_deref(),
-                )?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
-                Ok(())
-            } else {
-                let result =
-                    prod_code_mcp::tools::execute_tool(cx.remote, &root, "code_dependencies", args)
-                        .await?;
-                for content in &result.content {
-                    let prod_code_mcp::protocol::McpContentItem::Text { text } = content;
-                    println!("{text}");
-                }
-                if result.is_error {
-                    std::process::exit(1);
-                }
-                Ok(())
-            }
-        }
-        Commands::Duplicates {
-            min_lines,
-            parameterized,
-            type3,
-            max_groups,
-            path,
-            json,
-        } => {
-            let cwd = env::current_dir().context("Failed to get current working directory")?;
-            let root = find_workspace_root(&cwd).unwrap_or_else(|| cwd.clone());
-            let mut args = serde_json::json!({
-                "min_lines": min_lines,
-                "parameterized": parameterized,
-                "type3": type3,
-                "max_groups": max_groups,
-            });
-            if let Some(p) = path.as_ref() {
-                args["path"] = serde_json::Value::String(p.to_string_lossy().into_owned());
-            }
-            if json {
-                let options = prod_code_mcp::duplicates::DuplicateOptions {
-                    min_lines,
-                    parameterized,
-                    type3,
-                    max_groups,
-                };
-                let report =
-                    prod_code_mcp::duplicates::find_duplicates(&root, path.as_deref(), options)?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
-                Ok(())
-            } else {
-                let result = prod_code_mcp::tools::execute_tool(
-                    cx.remote,
-                    &root,
-                    "code_find_duplicates",
-                    args,
-                )
-                .await?;
-                for content in &result.content {
-                    let prod_code_mcp::protocol::McpContentItem::Text { text } = content;
-                    println!("{text}");
-                }
-                if result.is_error {
-                    std::process::exit(1);
-                }
-                Ok(())
-            }
-        }
-        Commands::StructuralSearch {
-            pattern,
-            path,
-            json,
-        } => {
-            let cwd = env::current_dir().context("Failed to get current working directory")?;
-            let root = find_workspace_root(&cwd).unwrap_or_else(|| cwd.clone());
-            let mut args = serde_json::json!({
-                "pattern": pattern,
-            });
-            if let Some(p) = path.as_ref() {
-                args["path"] = serde_json::Value::String(p.to_string_lossy().into_owned());
-            }
-            if json {
-                let report = prod_code_mcp::codemod::run_structural_search(
-                    &root,
-                    &pattern,
-                    path.as_deref(),
-                )?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
-                Ok(())
-            } else {
-                let result = prod_code_mcp::tools::execute_tool(
-                    cx.remote,
-                    &root,
-                    "code_structural_search",
-                    args,
-                )
-                .await?;
-                for content in &result.content {
-                    let prod_code_mcp::protocol::McpContentItem::Text { text } = content;
-                    println!("{text}");
-                }
-                if result.is_error {
-                    std::process::exit(1);
-                }
-                Ok(())
-            }
-        }
+        Commands::Dependencies { .. }
+        | Commands::Duplicates { .. }
+        | Commands::StructuralSearch { .. } => dispatch_query_graph(cmd, cx).await,
         _ => unreachable!(),
     }
 }
