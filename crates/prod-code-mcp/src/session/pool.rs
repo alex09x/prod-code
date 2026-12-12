@@ -13,10 +13,12 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-use crate::sync::{engine_project, workspace_identity};
+use crate::sync::engine_project;
 
+use super::extra::{Call, ExtraSession};
 use super::lifecycle::{PoolKey, QueryLease};
 pub(crate) use super::lifecycle::{pool, session_slot};
+use super::placement::target_remote;
 use super::types::{LspSession, OPEN_BUDGET, budget_for, timeout_error};
 
 pub(crate) fn is_connection_error(err: &anyhow::Error) -> bool {
@@ -235,58 +237,39 @@ pub(crate) async fn pooled_query_with_budget_in(
     let (file, params) = real_request(&root, file, params);
     let file = file.as_path();
     let slot = QueryLease::new(session_slot(&key).await);
-    // A caller whose own budget ends during this wait reports a queued call, not a busy
-    // analyzer: nothing of this query has reached the gateway yet (#1814).
-    crate::sync::types::set_active_sync_stage(Some(crate::sync::types::QUEUED_FOR_SESSION));
-    let stored = tokio::time::timeout_at(deadline, slot.lock()).await;
-    crate::sync::types::set_active_sync_stage(None);
-    let mut stored =
-        stored.map_err(|_| timeout_error(crate::sync::types::QUEUED_FOR_SESSION, budget))?;
+    let mut stored = match slot.try_lock() {
+        Ok(stored) => stored,
+        Err(_) => {
+            // A read-only navigation query of a TypeScript checkout does not wait for the
+            // pooled session: it runs on a session of its own, up to a limit.
+            if let Some(extra) = ExtraSession::reserve(&key, method) {
+                return extra
+                    .query(Call {
+                        placement,
+                        remote,
+                        root: &root,
+                        file,
+                        method,
+                        params,
+                        deadline,
+                        budget,
+                    })
+                    .await;
+            }
+            // A caller whose own budget ends during this wait reports a queued call, not a
+            // busy analyzer: nothing of this query has reached the gateway yet (#1814).
+            crate::sync::types::set_active_sync_stage(Some(crate::sync::types::QUEUED_FOR_SESSION));
+            let stored = tokio::time::timeout_at(deadline, slot.lock()).await;
+            crate::sync::types::set_active_sync_stage(None);
+            stored.map_err(|_| timeout_error(crate::sync::types::QUEUED_FOR_SESSION, budget))?
+        }
+    };
     // The slot stays empty while the request owns the connection. Cancellation drops the
     // connection too, rather than caching an interrupted sync or an unread reply (#430).
     let mut session = stored.take();
     let result = tokio::time::timeout_at(deadline, async {
         for attempt in 0..2 {
-            let mut target_remote = remote;
-            let ws_identity = workspace_identity(&root);
-            let (_, mut file_engine) = engine_project(&root, file);
-            if let Some(own) = crate::sync::engine_for_file(file)
-                && file_engine == crate::sync::expected_engine(&root)
-                && Some(own) != file_engine
-            {
-                file_engine = Some(own);
-            }
-            let root_engine = crate::sync::expected_engine(&root);
-            let belongs_to_root_engine =
-                root_engine.is_none() || file_engine.is_none() || file_engine == root_engine;
-            let ws_name = ws_identity.base.as_deref().unwrap_or(&ws_identity.name);
-            let engine_key = file_engine.map(|eng| format!("{ws_name}#{eng}"));
-            let policy = crate::cluster::policy_for_root(&root)?;
-            if let Some(ref key) = engine_key
-                && let Some(remembered) = placement.remembered(key)
-                && policy.allows(remembered)
-            {
-                let valid = match file_engine {
-                    Some(eng) => crate::cluster::default_serves(remembered, eng).await,
-                    None => crate::cluster::is_alive(remembered).await,
-                };
-                if valid {
-                    target_remote = remembered;
-                } else {
-                    placement.forget(key);
-                }
-            } else if belongs_to_root_engine
-                && let Some(remembered) = placement.remembered(ws_name)
-                && policy.allows(remembered)
-            {
-                let valid = match file_engine {
-                    Some(eng) => crate::cluster::default_serves(remembered, eng).await,
-                    None => crate::cluster::is_alive(remembered).await,
-                };
-                if valid {
-                    target_remote = remembered;
-                }
-            }
+            let target_remote = target_remote(placement, remote, &root, file).await?;
             if let Some(ref current) = session {
                 if current.remote != target_remote {
                     tracing::info!(

@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+mod extra;
 mod integration;
 mod invalidation;
 mod issue_1814;

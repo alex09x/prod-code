@@ -14,13 +14,16 @@
 //! connection per query.
 
 mod connection;
+mod extra;
 mod lifecycle;
 mod methods;
+mod placement;
 mod pool;
 #[cfg(test)]
 mod tests;
 mod types;
 
+pub use extra::MAX_SESSIONS_PER_CHECKOUT;
 pub(crate) use pool::is_connection_error;
 pub use pool::{pooled_engine_age, pooled_index_age, pooled_index_gated, pooled_query};
 pub use types::{
