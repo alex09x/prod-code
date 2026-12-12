@@ -47,13 +47,15 @@ pub(crate) async fn handle_extract_parameter(
     let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
     let file_path = resolve_file_path(workspace_root, path_str);
     let verify = args.get("verify").and_then(|v| v.as_str()) == Some("compile");
-    // The compile gate runs `cargo check`, which says nothing about a TypeScript, Python or Go
-    // file; letting it pass one would claim a verdict nobody gave.
+    // The compile gate runs the project's Rust check (Mitts, or Cargo when opted in), which says
+    // nothing about a TypeScript, Python or Go file; letting it pass one would claim a verdict
+    // nobody gave.
     anyhow::ensure!(
         !verify
             || crate::extract_parameter::Syntax::of(&file_path)
                 == Some(crate::extract_parameter::Syntax::Rust),
-        "`verify: compile` runs `cargo check` and is for Rust files; the analyzer's check of \
+        "`verify: compile` runs the project's Rust check (`mitts check` by default, `cargo \
+         check` with `[rust] runner = \"cargo\"`) and is for Rust files; the analyzer's check of \
          the result is reported without it"
     );
     let mut done = crate::extract_parameter::extract(
