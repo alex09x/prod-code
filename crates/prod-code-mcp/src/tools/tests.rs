@@ -10,6 +10,7 @@
 
 use super::*;
 
+mod compile_runner;
 mod handler_coverage;
 
 #[test]
