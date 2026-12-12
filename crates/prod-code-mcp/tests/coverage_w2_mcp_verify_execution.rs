@@ -109,7 +109,8 @@ async fn wave2_execute_streams_complete_lines_and_strips_failure_paths() {
     .await
     .unwrap();
     let req = server.await.unwrap();
-    assert_eq!(req.command, ["cargo", "test", "--workspace", "sample::"]);
+    // Mitts is the default Rust runner, so the planned argv starts with it.
+    assert_eq!(req.command, ["mitts", "test", "--workspace", "sample::"]);
     assert_eq!(
         req.env,
         [

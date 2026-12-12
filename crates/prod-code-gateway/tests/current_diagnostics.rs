@@ -478,8 +478,12 @@ tokio-util = "0.7"
 url = "2"
 "#;
     let base_test = "#[test]\nfn committed_test_stays_simple() {}\n";
-    let (_origin_checkout, origin) =
-        checkout(&[("Cargo.toml", manifest), ("tests/proposed.rs", base_test)]);
+    // The scenario is about Cargo's sccache-backed metadata, so the project opts into Cargo.
+    let (_origin_checkout, origin) = checkout(&[
+        ("Cargo.toml", manifest),
+        ("prod-code.toml", "[rust]\nrunner = \"cargo\"\n"),
+        ("tests/proposed.rs", base_test),
+    ]);
     let gateway = Gateway::start_with_sccache(None, Some(&sccache));
     let warm = tool(gateway.addr, &origin, "code_check", serde_json::json!({}))
         .await
@@ -676,8 +680,8 @@ pub fn base() -> Base {
             .await
             .expect("the committed fixture warms cargo check");
         assert!(
-            warm_base.contains("cargo check --workspace --all-targets"),
-            "the warm base used cargo check: {warm_base}"
+            warm_base.contains("mitts check --workspace --all-targets"),
+            "the warm base used mitts check: {warm_base}"
         );
         assert_snapshot(&root, &before);
         assert_snapshot(&server_copy(gateway._storage.path()), &before);

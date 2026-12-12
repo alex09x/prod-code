@@ -126,8 +126,15 @@ fn the_nested_file_wins_as_a_whole() {
 }
 
 #[test]
-fn without_a_root_file_the_nested_plan_is_cargo() {
+fn without_a_root_file_the_nested_plan_is_mitts() {
     let (dir, hint) = workspace(None);
     let test = plan(&dir, &hint, VerifyKind::Test, Some("price"));
+    assert_eq!(test[..2], ["mitts", "test"], "{test:?}");
+}
+
+#[test]
+fn a_root_cargo_runner_reaches_the_nested_project() {
+    let (dir, hint) = workspace(Some("[rust]\nrunner = \"cargo\"\n"));
+    let test = plan(&dir, &hint, VerifyKind::Test, None);
     assert_eq!(test[..2], ["cargo", "test"], "{test:?}");
 }

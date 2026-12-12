@@ -166,6 +166,8 @@ pub fn workspace() -> tempfile::TempDir {
         std::fs::create_dir_all(temp.path().join(dir)).unwrap();
     }
     for (path, text) in [
+        // The fixture runs real Cargo commands, so it opts into Cargo.
+        ("prod-code.toml", "[rust]\nrunner = \"cargo\"\n"),
         (
             "Cargo.toml",
             "[workspace]\nmembers = [\"selected\", \"other\"]\nresolver = \"2\"\n",

@@ -103,6 +103,8 @@ async fn a_failed_test_run_names_its_cause() {
         "[package]\nname = \"noisy\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     )
     .unwrap();
+    // The expected texts are Cargo's output, so the fixture opts into Cargo.
+    std::fs::write(root.join("prod-code.toml"), "[rust]\nrunner = \"cargo\"\n").unwrap();
     git(&root, &["init", "-q"]);
 
     let unit = |body: &str| {
