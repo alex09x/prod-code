@@ -58,6 +58,15 @@ const DECLARING: &[&str] = &[
     "internal",
 ];
 
+/// [`sole_top_level_declaration`] off the async executor, for a search still waiting on its server.
+pub(super) async fn sole_declaration_while_loading(root: &Path, name: &str) -> Option<SymbolHit> {
+    let (scan_root, scan_name) = (root.to_path_buf(), name.to_string());
+    tokio::task::spawn_blocking(move || sole_top_level_declaration(&scan_root, &scan_name))
+        .await
+        .ok()
+        .flatten()
+}
+
 /// The one declaration of exactly `name` in the checkout's sources, when it is the only one and
 /// stands at the top of its file. A member, a field, a nested binding or a second candidate is
 /// left to the server, whose kinds, owners and ranking the sources do not give.

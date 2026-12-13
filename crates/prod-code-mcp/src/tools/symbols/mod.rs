@@ -18,6 +18,7 @@ pub(crate) mod bindings;
 mod cold;
 pub mod declared_at;
 mod dependencies;
+mod files_naming;
 mod imported;
 pub mod matching;
 pub(crate) mod module_items;
@@ -35,6 +36,9 @@ pub mod type_members;
 pub mod types;
 pub(crate) mod unanswered;
 pub mod unindexed;
+
+#[cfg(test)]
+mod typescript_exports_tests;
 
 pub use matching::DEFAULT_AMBIGUOUS_CANDIDATE_LIMIT;
 pub use resolve::{resolve_symbol, resolve_symbol_candidates};
