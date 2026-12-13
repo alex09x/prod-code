@@ -51,15 +51,7 @@ async fn issue1349_nested_command_directory_does_not_edit_outer_shadow() {
         assert_eq!(request.command[..2], ["mitts", "clippy"]);
         assert_eq!(
             request.command[2..],
-            [
-                "-p",
-                "fixture",
-                "--all-targets",
-                "--message-format=json",
-                "--",
-                "-D",
-                "warnings"
-            ]
+            ["-p", "fixture", "--all-targets", "--message-format=json"]
         );
     }
     println!(
