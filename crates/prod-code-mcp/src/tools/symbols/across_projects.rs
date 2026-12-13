@@ -8,13 +8,13 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+pub(crate) use super::files_naming::files_naming_qualified;
 use super::matching::{bare_symbol_name, match_rank, qualifier_matches};
 pub(crate) use super::nested_projects::{names_word, read_name_scan_text};
-use super::nested_projects::{nested_project_anchors, projects_naming, source_files};
+use super::nested_projects::{nested_project_anchors, projects_naming};
 pub(crate) use super::search::declarations_in;
 use super::search::{workspace_symbol_search, workspace_symbol_search_auxiliary};
 use super::types::{SymbolHit, is_malformed_lsp_coordinate};
-use super::unindexed::declared_at;
 use anyhow::Result;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -63,10 +63,9 @@ pub(crate) async fn symbol_search_across_projects(
         })
     };
 
-    // Fast-path for explicit file hints: if the caller pointed at a specific source file
-    // that contains the symbol name, check its outline first (#1033, #1036). A dependency
-    // source can exist only on the node; its explicit path still names the authoritative
-    // outline, so that query is not gated on a local read (#1141).
+    // Explicit file hint that holds the name: check its outline first (#1033, #1036). A
+    // dependency source may exist only on the node, so that query is not gated on a local
+    // read (#1141).
     if let Some(hint_path) = hint
         && ((hint_path.is_file()
             && read_name_scan_text(hint_path).is_some_and(|text| names_word(&text, name)))
@@ -125,17 +124,9 @@ pub(crate) async fn symbol_search_across_projects(
         {
             Ok(answered) => Some(answered),
             Err(_) => {
-                // A server still loading its project (a fresh copy of a TypeScript tree takes
-                // 4-5 s) kept a caller with a 5 s budget waiting for nothing: the one top-level
-                // declaration of exactly this name answers a bare name meanwhile (#2115).
-                let (scan_root, scan_name) = (root.to_path_buf(), name.to_string());
-                let sole = tokio::task::spawn_blocking(move || {
-                    super::cold::sole_top_level_declaration(&scan_root, &scan_name)
-                })
-                .await
-                .ok()
-                .flatten();
-                if let Some(hit) = sole {
+                // A server still loading its project: the one top-level declaration of exactly
+                // this name answers a bare name meanwhile (#2115).
+                if let Some(hit) = super::cold::sole_declaration_while_loading(root, name).await {
                     tracing::info!(
                         query,
                         "workspace symbol search still loading; answered from the declaration"
@@ -213,7 +204,8 @@ pub(crate) async fn symbol_search_across_projects(
         return Ok(hits);
     }
     if let Some(root_engine) = crate::sync::expected_engine(root)
-        && (root_engine == "swift" || (!qualifiers.is_empty() && !named(&hits)))
+        && (root_engine == "swift"
+            || ((!qualifiers.is_empty() || root_engine == "typescript") && !named(&hits)))
         && tokio::time::Instant::now() < deadline
     {
         let decl_deadline =
@@ -242,9 +234,7 @@ pub(crate) async fn symbol_search_across_projects(
         return Ok(hits);
     }
     // Prefix or substring matches in the root still leave an exact declaration in a nested
-    // project to find, but only in a project that declares the name (any case), found within
-    // a short scan: querying every nested project that merely mentions it took 20-47 s
-    // (#1124).
+    // project to find, only in a project that declares the name, within a short scan (#1124).
     let has_relevant_hits = hits.iter().any(|hit| match_rank(&hit.name, query) < 4);
     let anchors_deadline = if has_relevant_hits {
         deadline.min(tokio::time::Instant::now() + std::time::Duration::from_secs(2))
@@ -405,70 +395,6 @@ pub(crate) async fn symbol_search_across_projects(
     Ok(hits)
 }
 
-/// Files of `engine`'s language under `dir` whose text has `name` as a word, prioritizing files
-/// that declare `name` (and optionally also mention `qualifier`).
-pub(crate) fn files_naming_qualified(
-    dir: &Path,
-    engine: &str,
-    name: &str,
-    qualifier: Option<&str>,
-    deadline: tokio::time::Instant,
-) -> Vec<std::path::PathBuf> {
-    let mut files: Vec<(bool, bool, std::path::PathBuf)> = Vec::new();
-    for path in source_files(dir).filter(|path| crate::sync::engine_for_file(path) == Some(engine))
-    {
-        if tokio::time::Instant::now() >= deadline {
-            break;
-        }
-        let Some(text) = read_name_scan_text(&path) else {
-            continue;
-        };
-        if !names_word(&text, name) {
-            continue;
-        }
-        let has_qual = qualifier.is_none_or(|q| names_word(&text, q));
-        let has_decl = text.lines().any(|line| declared_at(line, name).is_some());
-        files.push((has_qual, has_decl, path));
-        if files.iter().filter(|(q, d, _)| *q && *d).count() >= MAX_OUTLINED_FILES {
-            break;
-        }
-        if files.len() >= MAX_OUTLINED_FILES * 4 {
-            break;
-        }
-    }
-    files.sort_by(|a, b| {
-        b.0.cmp(&a.0)
-            .then_with(|| b.1.cmp(&a.1))
-            .then_with(|| a.2.cmp(&b.2))
-    });
-    let any_qual = files.iter().any(|(q, _, _)| *q);
-    let any_decl = files
-        .iter()
-        .filter(|(q, _, _)| !any_qual || *q)
-        .any(|(_, d, _)| *d);
-    files
-        .into_iter()
-        .filter(|(q, d, _)| (!any_qual || *q) && (!any_decl || *d))
-        .map(|(_, _, p)| p)
-        .take(MAX_OUTLINED_FILES)
-        .collect()
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn whitespace_only_query_fast_bails_without_hitting_network() {
-        let dummy_addr: SocketAddr = "127.0.0.1:9".parse().unwrap();
-        let dummy_path = Path::new("/dummy");
-        let result =
-            symbol_search_across_projects(dummy_addr, dummy_path, "   \t \n  ", None, 30).await;
-        assert!(result.is_ok());
-        assert!(result.unwrap().is_empty());
-
-        let result2 = symbol_search_across_projects(dummy_addr, dummy_path, "", None, 30).await;
-        assert!(result2.is_ok());
-        assert!(result2.unwrap().is_empty());
-    }
-}
+#[path = "across_projects_tests.rs"]
+mod tests;
