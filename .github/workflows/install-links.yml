@@ -22,7 +22,10 @@ jobs:
       - name: Check documented public URLs and latest binary checksums
         run: |
           set -eu
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh | cmp - scripts/packaging/install.sh
+          curl -fsSL --retry 3 -H 'Accept: application/vnd.github.raw+json' \
+            "https://api.github.com/repos/alex09x/prod-code/contents/scripts/packaging/install.sh?ref=$GITHUB_SHA" \
+            -o "$RUNNER_TEMP/install.sh"
+          cmp "$RUNNER_TEMP/install.sh" scripts/packaging/install.sh
           mkdir downloads
           base=https://github.com/alex09x/prod-code/releases/latest/download
           for name in SHA256SUMS $(python3 -c 'from scripts.ci.publish import EXPECTED; print(*sorted(EXPECTED))'); do

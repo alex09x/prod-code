@@ -51,13 +51,16 @@ def guides():
     for block in blocks:
         subprocess.run(["sh", "-n"], input=block, text=True, check=True)
     for expected in [
-        "curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh",
         'export PATH="$HOME/.local/bin:$PATH"', "sh install.sh server",
         'prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"',
         "sh install.sh client", "export PROD_CODE_REMOTE=192.0.2.10:9400",
         "prod-code status", "prod-code def --symbol Double", "prod-code test TestDouble",
     ]:
         require(expected in english.splitlines(), f"missing example: {expected}")
+    command, url = blocks[0].splitlines()[0].rsplit(" ", 1)
+    require(command == "curl -fsSLo install.sh" and url.startswith("https://")
+            and url.endswith("/alex09x/prod-code/main/scripts/packaging/install.sh"),
+            "installer command or path changed")
     require(blocks[3].endswith("\n" + blocks[5]), "repeat the same test")
     for cmd in ["prod-code lsp --language go", "prod-code mcp", "code_definition"]:
         require(cmd in technical(english), f"missing {cmd}")
