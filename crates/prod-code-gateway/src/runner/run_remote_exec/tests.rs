@@ -12,6 +12,7 @@ use super::*;
 use prod_code_protocol::ExecChanges;
 
 mod missing_mitts;
+mod runner_rule;
 
 struct Run {
     storage: tempfile::TempDir,
