@@ -25,8 +25,9 @@ into a read-only mirror, `~/Library/Caches/prod-code/remote/<node>/`, and open f
 
 ## Install
 
-1. Install the `prod-code` client (see the main README) and configure your nodes. `prod-code
-   cluster` in a checkout should show where it is placed.
+1. Follow the [two-machine guide](../../README.md#install). Install the client on the
+   machine running Zed. Make sure Zed inherits the client’s PATH and
+   `PROD_CODE_REMOTE`. Run `prod-code status` in the checkout to check connectivity.
 2. In Zed, run `zed: install dev extension` and choose this directory (`editors/zed`). Zed
    builds it with the Rust toolchain installed through rustup.
 3. Choose the servers per language in `settings.json`:

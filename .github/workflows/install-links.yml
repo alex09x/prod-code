@@ -1,0 +1,31 @@
+# prod-code — Remote code intelligence
+# Copyright (c) 2026 Alexander Panasenko
+# Contact: alex@prod.codes
+# Author: https://prod.codes/about/
+# Project: https://github.com/alex09x/prod-code
+# SPDX-License-Identifier: MIT OR Apache-2.0
+name: Published install links
+on:
+  schedule:
+    - cron: '17 8 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  latest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check documented public URLs and latest binary checksums
+        run: |
+          set -eu
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh | cmp - scripts/packaging/install.sh
+          mkdir downloads
+          base=https://github.com/alex09x/prod-code/releases/latest/download
+          for name in SHA256SUMS $(python3 -c 'from scripts.ci.publish import EXPECTED; print(*sorted(EXPECTED))'); do
+            curl -fsSL --retry 3 "$base/$name" -o "downloads/$name"
+          done
+          python3 scripts/ci/check_guide.py downloads
