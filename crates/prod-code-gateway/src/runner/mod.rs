@@ -16,6 +16,7 @@ pub mod missing_mitts;
 pub mod process_group;
 pub(crate) mod project_toolchain;
 pub mod ram_cache;
+pub mod remote_exec_argv;
 pub mod run_exec;
 pub mod run_remote_exec;
 pub mod snapshot;
