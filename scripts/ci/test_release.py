@@ -19,7 +19,60 @@ from pathlib import Path
 from unittest.mock import patch
 
 from plan import release_input, require_integration_targets, run_tests, test_matrix
-from publish import EXPECTED, collect
+from publish import EXPECTED, collect, release_notes, verify_notes
+
+
+class ReleaseNotes(unittest.TestCase):
+    @patch("publish.gh")
+    def test_missing_draft_notes_stop_publication(self, gh):
+        from publish import publish
+
+        gh.side_effect = ["[]", "", json.dumps({"body": "Downloads only"})]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            # Verify text before downloading any assets or making the draft public.
+            with self.assertRaisesRegex(ValueError, "notes"):
+                publish("v1.2.3", output, "Fix the installer")
+        create = gh.call_args_list[1].args
+        self.assertEqual(create[create.index("--notes") + 1], "Fix the installer")
+        self.assertFalse(any(call.args[:2] == ("release", "edit") for call in gh.call_args_list))
+
+    def test_only_the_matching_version_and_link_targets(self):
+        changes = """## Unreleased
+- Future feature
+## v1.2.30 — later
+- Other change
+## v1.2.3 — 2026-12-14
+### Fixed
+- Read the [guide](docs/setup.md#start) and [site](https://example.org).
+### Changed
+- Keep #123.
+## v1.2.2
+- Earlier fix
+"""
+        notes = release_notes("v1.2.3", changes)
+        self.assertIn("### Fixed", notes)
+        self.assertIn("### Changed\n- Keep #123.", notes)
+        self.assertIn("https://github.com/alex09x/prod-code/blob/v1.2.3/docs/setup.md#start", notes)
+        self.assertIn("[site](https://example.org)", notes)
+        self.assertIn("SHA256SUMS", notes)
+        for unrelated in ("Future feature", "Other change", "Earlier fix"):
+            self.assertNotIn(unrelated, notes)
+
+    def test_no_placeholder_or_duplicate_notes(self):
+        for text in ("## v1.2.30\n- Wrong", "## v1.2.3\n### Fixed\n<!-- TODO -->",
+                     "## v1.2.3\n## v1.2.2\n- Old",
+                     "## v1.2.3\n- A\n## v1.2.3\n- B"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                release_notes("v1.2.3", text)
+
+    @patch("publish.gh")
+    def test_rejects_missing_change_text_on_github(self, gh):
+        gh.return_value = json.dumps({"body": "Downloads only"})
+        with self.assertRaisesRegex(ValueError, "notes"):
+            verify_notes("v1.2.3", "Bug fixes")
+        gh.return_value = json.dumps({"body": "Bug fixes\r\nMore.\r\n"})
+        verify_notes("v1.2.3", "Bug fixes\nMore.")
 
 
 class ReleaseBoundaries(unittest.TestCase):

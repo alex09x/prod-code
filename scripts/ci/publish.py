@@ -86,9 +86,33 @@ def gh(*args):
     return subprocess.check_output(["gh", *args], text=True).strip()
 
 
-def publish(tag, output):
+def release_notes(tag, changelog):
+    """Select a single release, preserving its Markdown and pinning guide links."""
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError("invalid release tag")
+    sections = re.split(r"^##[ \t]+", changelog, flags=re.MULTILINE)[1:]
+    matches = [s.partition("\n")[2].strip() for s in sections
+               if s.split(maxsplit=1)[:1] == [tag]]
+    if len(matches) != 1:
+        raise ValueError(f"expected one CHANGELOG.md section for {tag}")
+    body = re.sub(r"<!--.*?-->", "", matches[0], flags=re.DOTALL).strip()
+    if not any(line.strip() and not line.lstrip().startswith("#") for line in body.splitlines()):
+        raise ValueError(f"empty release notes for {tag}")
+    base = f"https://github.com/alex09x/prod-code/blob/{tag}/"
+    body = re.sub(r"\]\((?![a-zA-Z][\w+.-]*:|/|#)([^)\s]+)\)",
+                  lambda m: f"]({base}{m[1]})", body)
+    return (body + "\n\n### Downloads\n\n"
+            "Verify the client and gateway binaries with `SHA256SUMS`. "
+            "The macOS binaries are signed with Developer ID and notarized by Apple.")
+
+
+def verify_notes(tag, expected):
+    actual = json.loads(gh("release", "view", tag, "--json", "body"))["body"]
+    if not actual or actual.replace("\r\n", "\n").strip() != expected.strip():
+        raise ValueError(f"GitHub release notes differ from the changelog for {tag}")
+
+
+def publish(tag, output, notes):
     existing = json.loads(
         gh("release", "list", "--limit", "100", "--json", "tagName,isDraft")
     )
@@ -115,10 +139,10 @@ def publish(tag, output):
         "--title",
         tag,
         "--notes",
-        "Native client and gateway builds. macOS binaries are Developer ID signed "
-        "and Apple notarized. Verify the six binaries using SHA256SUMS.",
+        notes,
         *[str(output / name) for name in sorted(EXPECTED | {"SHA256SUMS"})],
     )
+    verify_notes(tag, notes)
     with tempfile.TemporaryDirectory() as directory:
         gh("release", "download", tag, "--dir", directory)
         downloaded = Path(directory)
@@ -130,6 +154,7 @@ def publish(tag, output):
                     "downloaded draft asset digest differs; draft retained"
                 )
     gh("release", "edit", tag, "--draft=false", "--latest")
+    verify_notes(tag, notes)
     retained = sorted(
         [tag] + [r["tagName"] for r in stable],
         key=lambda item: tuple(map(int, item[1:].split("."))),
@@ -144,12 +169,19 @@ def publish(tag, output):
 
 
 if __name__ == "__main__":
+    tag = os.environ["RELEASE_TAG"]
+    commit = os.environ["RELEASE_COMMIT"]
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("expected the release plan's commit")
+    changes = subprocess.check_output(["git", "show", f"{commit}:CHANGELOG.md"], text=True)
+    notes = release_notes(tag, changes)
     root = Path(os.environ["RUNNER_TEMP"])
     out = root / "release"
     manifest = collect(root / "incoming", out)
     subprocess.run(["python3", "scripts/ci/check_guide.py", str(out)], check=True)
     print(manifest)
     if os.environ.get("PUBLISH_RELEASE") == "true":
-        publish(os.environ["RELEASE_TAG"], out)
+        publish(tag, out, notes)
     else:
+        print(notes)
         print("Dry run: no GitHub release created or changed")
