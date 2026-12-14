@@ -123,6 +123,13 @@ where
     };
     let needs_macos = detected_engine == Some("swift") || macos_cgo.is_some();
 
+    #[cfg(unix)]
+    match crate::cluster::coordinator::choose(&seeds[1..], &crate::sync::workspace_identity(workspace_root).name, detected_engine, needs_macos.then_some("macos"), None).await {
+        Ok(Some(node)) => return Some(node),
+        Err(_) => return None,
+        Ok(None) => {}
+    }
+
     let mut candidates = Vec::new();
     for seed in seeds {
         if seed == old {

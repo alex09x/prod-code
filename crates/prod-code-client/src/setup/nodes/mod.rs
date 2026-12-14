@@ -137,6 +137,7 @@ pub(super) fn routes() -> Result<Option<String>> {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(",");
+    prod_code_mcp::cluster::coordinator::register(dir.join("control.sock"))?;
     prod_code_protocol::transport::install_worker_routes(routes);
     Ok(Some(endpoints))
 }
@@ -233,8 +234,13 @@ pub async fn run(action: &Action) -> Result<()> {
             let online = supervisor::running(&dir).await;
             for worker in workers {
                 let status = if online {
-                    fs::read_to_string(dir.join(format!("{}.status", worker.id)))
-                        .unwrap_or_else(|_| "starting".into())
+                    let path=dir.join(format!("{}.status",worker.id));
+                    let age=path.metadata().and_then(|m|m.modified()).ok().and_then(|t|t.elapsed().ok());
+                    match age {
+                        Some(age) if age.as_secs()>15 => format!("stale ({}s ago)",age.as_secs()),
+                        Some(age) => format!("{} · {}s ago",fs::read_to_string(path).unwrap_or_default(),age.as_secs()),
+                        None => "starting".into()
+                    }
                 } else {
                     "coordinator stopped".into()
                 };
