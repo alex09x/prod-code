@@ -135,8 +135,19 @@ def monorepo(root, env):
     assert "packages/core/index.ts:1:" in result.stdout
 
 
+def typescript_class(root, env):
+    write(root, {
+        "package.json": '{"name":"example"}',
+        "tsconfig.json": '{"compilerOptions":{"target":"ES2022"}}',
+        "index.ts": "export class Example {\n  #run() { return 42; }\n  run() { return this.#run(); }\n}\n",
+    })
+    for symbol, line in [("Example", 1), ("Example::#run", 2)]:
+        result, elapsed = query(root, env, "--symbol", symbol, timeout=10)
+        assert elapsed < 10 and result.returncode == 0 and f"index.ts:{line}:" in result.stdout
+
+
 CASES = {"2196": trait_methods, "2204": iterator_method, "2205": git_dependency,
-         "2194": monorepo}
+         "2194": monorepo, "2212": typescript_class}
 
 
 if __name__ == "__main__":
