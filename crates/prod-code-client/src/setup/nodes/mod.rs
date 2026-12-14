@@ -1,0 +1,253 @@
+/*
+ * prod-code — Remote code intelligence
+ * Copyright (c) 2026 Alexander Panasenko
+ *
+ * Contact: alex@prod.codes
+ * Author: https://prod.codes/about/
+ * Project: https://github.com/alex09x/prod-code
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
+
+//! Per-user registry. Endpoint numbers are stable routing IDs, never TCP listeners.
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs,
+    net::SocketAddr,
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::{Path, PathBuf},
+};
+
+mod supervisor;
+
+#[derive(Debug, clap::Subcommand)]
+pub enum Action {
+    /// Register an existing SSH gateway or start an opt-in local worker.
+    Add {
+        #[arg(long, required_unless_present = "ssh", conflicts_with = "ssh")]
+        local: bool,
+        #[arg(long)]
+        ssh: Option<String>,
+        /// Engine allowlist for the local worker, for example swift or go,rust.
+        #[arg(long, requires = "local", value_delimiter = ',')]
+        engines: Vec<String>,
+        /// Loopback port of the existing SSH host's gateway.
+        #[arg(long, default_value_t=9400, value_parser=clap::value_parser!(u16).range(1..))]
+        port: u16,
+        /// Forward to an absolute private socket on the SSH host, including a Docker worker.
+        #[arg(long, requires = "ssh", conflicts_with = "port")]
+        remote_socket: Option<String>,
+    },
+    /// Print the cached health of all workers.
+    List,
+    /// Remove a registered worker without deleting project data.
+    Remove { name: String },
+    /// Start the coordinator in the background.
+    Start,
+    /// Run the coordinator in the foreground.
+    Serve,
+    /// Stop the coordinator and its managed children.
+    Stop,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+struct Worker {
+    id: u16,
+    name: String,
+    ssh: Option<String>,
+    port: u16,
+    engines: Vec<String>,
+    #[serde(default)]
+    remote_socket: Option<String>,
+}
+
+impl Worker {
+    fn address(&self) -> SocketAddr {
+        ([127, 0, 0, 1], self.id).into()
+    }
+    fn socket(&self, root: &Path) -> PathBuf {
+        root.join(format!("{}.sock", self.id))
+    }
+}
+
+fn root() -> Result<PathBuf> {
+    Ok(
+        PathBuf::from(std::env::var_os("HOME").context("HOME is required")?)
+            .join(".prod-code/nodes"),
+    )
+}
+
+fn read(dir: &Path) -> Result<Vec<Worker>> {
+    let bytes = match fs::read(dir.join("workers.json")) {
+        Ok(data) => data,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let workers: Vec<Worker> = serde_json::from_slice(&bytes)?;
+    for w in &workers {
+        match &w.ssh {
+            Some(s) => ensure!(
+                valid_alias(s) && s == &w.name && s != "local",
+                "invalid SSH worker"
+            ),
+            None => ensure!(w.name == "local", "invalid local worker"),
+        }
+    }
+    Ok(workers)
+}
+
+fn valid_alias(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-._".contains(&c))
+}
+
+fn valid_socket(path: &str) -> bool {
+    path.starts_with('/')
+        && path.len() < 104
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/-._".contains(&b))
+}
+
+pub(super) fn routes() -> Result<Option<String>> {
+    if std::env::var_os("HOME").is_none() {
+        return Ok(None);
+    }
+    let dir = root()?;
+    let mut workers = read(&dir)?;
+    if let Ok(name) = std::env::var("PROD_CODE_NODE") {
+        workers.retain(|w| w.name == name);
+        ensure!(!workers.is_empty(), "unknown registered worker {name}");
+    }
+    if workers.is_empty() {
+        return Ok(None);
+    }
+    ensure!(
+        dir.join("control.sock").exists(),
+        "coordinator stopped. Run prod-code node start"
+    );
+    let routes: BTreeMap<_, _> = workers
+        .iter()
+        .map(|w| (w.address(), w.socket(&dir)))
+        .collect();
+    let endpoints = routes
+        .keys()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    prod_code_protocol::transport::install_worker_routes(routes);
+    Ok(Some(endpoints))
+}
+
+fn save(dir: &Path, workers: &[Worker]) -> Result<()> {
+    let tmp = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer_pretty(tmp.as_file(), workers)?;
+    tmp.persist(dir.join("workers.json"))?;
+    Ok(())
+}
+
+pub async fn run(action: &Action) -> Result<()> {
+    let dir = root()?;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)?;
+    let info = fs::symlink_metadata(&dir)?;
+    ensure!(
+        info.is_dir() && info.permissions().mode() & 0o077 == 0,
+        "worker registry must be a private directory (0700)"
+    );
+    if matches!(action, Action::Serve) {
+        return supervisor::serve(&dir).await;
+    }
+    let lock = fs::File::create(dir.join("edit.lock"))?;
+    lock.try_lock()
+        .context("another node command is updating the registry")?;
+    let mut workers = read(&dir)?;
+    match action {
+        Action::Add {
+            local,
+            ssh,
+            engines,
+            port,
+            remote_socket,
+        } => {
+            let name = ssh.as_deref().unwrap_or("local");
+            ensure!(
+                *local || (valid_alias(name) && name != "local"),
+                "supply one SSH alias other than local"
+            );
+            ensure!(
+                engines.iter().all(|e| !e.trim().is_empty()),
+                "empty engine name"
+            );
+            let id = if let Some(w) = workers.iter().find(|w| w.name == name) {
+                w.id
+            } else {
+                let next =
+                    fs::read_to_string(dir.join("next")).map_or(Ok(20000u16), |s| s.parse())?;
+                fs::write(
+                    dir.join("next"),
+                    next.checked_add(1)
+                        .context("worker ID space exhausted")?
+                        .to_string(),
+                )?;
+                next
+            };
+            ensure!(
+                remote_socket.as_deref().is_none_or(valid_socket),
+                "invalid remote socket path"
+            );
+            let new = Worker {
+                id,
+                name: name.to_owned(),
+                ssh: ssh.clone(),
+                port: *port,
+                engines: engines.clone(),
+                remote_socket: remote_socket.clone(),
+            };
+            workers.retain(|w| w.name != name);
+            workers.push(new.clone());
+            save(&dir, &workers)?;
+            supervisor::start(&dir).await?;
+            println!(
+                "Registered {name} ({}) · check readiness with prod-code node list",
+                new.address()
+            );
+        }
+        Action::Remove { name } => {
+            let n = workers.len();
+            workers.retain(|w| &w.name != name);
+            ensure!(workers.len() != n, "no such worker");
+            save(&dir, &workers)?;
+        }
+        Action::Start => supervisor::start(&dir).await?,
+        Action::Stop => supervisor::stop(&dir).await?,
+        Action::List => {
+            if workers.is_empty() {
+                println!("No registered workers");
+                return Ok(());
+            }
+            let online = supervisor::running(&dir).await;
+            for worker in workers {
+                let status = if online {
+                    fs::read_to_string(dir.join(format!("{}.status", worker.id)))
+                        .unwrap_or_else(|_| "starting".into())
+                } else {
+                    "coordinator stopped".into()
+                };
+                println!(
+                    "{} {} {} {}",
+                    worker.name,
+                    worker.address(),
+                    if worker.ssh.is_some() { "ssh" } else { "unix" },
+                    status
+                );
+            }
+        }
+        Action::Serve => bail!("already serving"),
+    }
+    Ok(())
+}

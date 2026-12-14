@@ -1,0 +1,77 @@
+# Workers in 0.4.0
+
+Use matching client and gateway builds. These commands are for 0.4.0 and
+are absent from the 0.3.76 release. Existing network listeners must migrate
+to loopback with SSH or to mutual TLS before upgrading. Workers no longer
+announce themselves via UDP. Register each one explicitly.
+
+## A remote build machine
+
+Install the [gateway](distribution.md) and tools on the build machine.
+Keep the gateway listening on 127.0.0.1:9400. On your laptop, check that
+your SSH alias already works without a password prompt and that the host key
+has been verified. Use a dedicated unprivileged account. Clients can run
+commands with that account's permissions.
+
+```sh
+prod-code node add --ssh build-box
+prod-code node list
+```
+
+Registration starts a per-user coordinator. It keeps an OpenSSH forward
+from a private Unix socket to the worker's loopback interface. Use
+`--port 9500` if the remote worker uses port 9500. Retry delays grow to
+30 seconds. The coordinator checks readiness every five seconds and reports
+each worker's version, sessions and engines. Registration alone does not
+verify readiness. For a one-off install see the [SSH trial](ssh-trial.md).
+
+## An optional worker on this machine
+
+Install prod-code-server beside prod-code on a machine where you intend
+to run builds. For example, on a Mac with Xcode, run
+
+```sh
+prod-code node add --local --engines swift
+prod-code node list
+```
+
+The local worker listens on a Unix socket only. Omitting the engine list
+enables all installed engines. The coordinator does not run a local worker
+unless you register one. Repeating an identical registration keeps one entry.
+
+## Choose a worker
+
+Unset old `PROD_CODE_REMOTE` and `PROD_CODE_PIN_NODE` settings before using
+the registry. Restart long-lived clients after changing the list. The client
+chooses among the registered endpoints. Set `PROD_CODE_NODE=build-box` to
+select one. Explicit `--remote` connects independently of registrations.
+Addresses shown beside registered names are routing IDs, not TCP listeners.
+
+Run `prod-code node stop` before upgrading. Run `prod-code node start` after
+login or to restart the registered workers. Use `prod-code node serve` for
+foreground supervision. `prod-code node remove local` removes only the local
+registration. Remote gateways and project data stay on their hosts.
+See `~/.prod-code/nodes/coordinator.log` for SSH startup errors.
+
+## Isolated Linux worker
+
+On the Linux host, run the [Docker launcher](../scripts/packaging/docker-worker.sh)
+as a non-root user with a trusted local image containing your toolchain,
+glibc and dependencies. Use a local Docker engine. The container has no
+network, no Docker socket and no mount of your home directory. Its writable
+workspace lives in memory and disappears on exit. Dependencies must already
+be available offline. The launcher limits CPU, memory and process count.
+Containers share the host kernel. Use a dedicated VM for untrusted builds.
+
+```sh
+sh scripts/packaging/docker-worker.sh my-toolchain:local
+```
+
+Keep it open. On the laptop, replace the path below with the exact socket
+printed by the launcher. The SSH server must permit Unix socket forwarding.
+
+```sh
+prod-code node add --ssh build-box --remote-socket /tmp/prod-code-worker.EXAMPLE/worker.sock
+```
+
+Remove the registration and stop the launcher with Ctrl-C after the trial.

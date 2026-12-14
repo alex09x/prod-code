@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
-[English @ 482488f7](../README.md)
+<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
+[English @ f246e75f](../README.md)
 
 <p align="center">
   <picture>
@@ -32,7 +32,9 @@
 
 تتوفر [ملفات تنفيذية](https://github.com/alex09x/prod-code/releases/latest) للعميل والبوابة على GNU/Linux بمعماريتي x86-64 وARM64 مع glibc 2.35+، وعلى macOS بمعالجات Apple Silicon. ثبّت Go 1.22+ وإصدارًا متوافقًا من `gopls` على جهاز البناء. يحتاج الحاسوب المحمول إلى Git.
 
-استخدم شبكة خاصة موثوقة. يستطيع العملاء رفع الشيفرة وتنفيذ الأوامر بصلاحيات مستخدم البوابة. اقصر الوصول إلى منفذ TCP 9400 على العملاء الموثوقين. على الجهازين استبدل `192.0.2.10` بعنوان IP الخاص بجهاز البناء.
+استخدم جهازين موثوقين. يمكن للعميل نسخ الشيفرة وتنفيذ الأوامر بصلاحيات مستخدم البوابة. افتح طرفية أخرى على الحاسوب المحمول واستبدل `build-box` باسم مضيف SSH ثم نفّذ الأمر التالي واترك الطرفية مفتوحة.
+
+`ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box`
 
 نزّل السكربت على الجهازين وراجعه قبل تشغيله. يتحقق من قيمة SHA-256 للإصدار ويثبّت الملف في `~/.local/bin`.
 
@@ -45,14 +47,15 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 sh install.sh server
-prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 ```
 
 ### الحاسوب المحمول · أبقِ هذه الطرفية مفتوحة
 
 ```sh
 sh install.sh client
-export PROD_CODE_REMOTE=192.0.2.10:9400
+export PROD_CODE_REMOTE=127.0.0.1:19400
+export PROD_CODE_PIN_NODE=remote
 prod-code status
 ```
 

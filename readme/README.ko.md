@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
-[English @ 482488f7](../README.md)
+<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
+[English @ f246e75f](../README.md)
 
 <p align="center">
   <picture>
@@ -32,7 +32,9 @@
 
 클라이언트와 게이트웨이 모두 GNU/Linux x86-64 및 ARM64(glibc 2.35+), Apple Silicon 기반 macOS용 [바이너리](https://github.com/alex09x/prod-code/releases/latest)를 제공합니다. 빌드 머신에 Go 1.22+와 호환되는 `gopls`를 설치하세요. 노트북에는 Git이 필요합니다.
 
-신뢰할 수 있는 사설 네트워크를 사용하세요. 클라이언트는 소스 코드를 올리고 게이트웨이 사용자 권한으로 명령을 실행할 수 있습니다. 신뢰하는 클라이언트에만 TCP 9400 포트를 허용하세요. 두 컴퓨터 모두에서 `192.0.2.10`을 빌드 머신의 사설 IP로 바꾸세요.
+신뢰할 수 있는 두 컴퓨터를 사용하세요. 클라이언트는 코드를 복사하고 게이트웨이 사용자 권한으로 명령을 실행할 수 있습니다. 노트북의 별도 터미널에서 `build-box` 대신 SSH 호스트 이름을 넣고 다음 명령을 실행한 채로 두세요.
+
+`ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box`
 
 두 컴퓨터에서 스크립트를 내려받고 내용을 확인한 뒤 실행하세요. 릴리스의 SHA-256을 검증하고 `~/.local/bin`에 설치합니다.
 
@@ -45,14 +47,15 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 sh install.sh server
-prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 ```
 
 ### 노트북 · 이 터미널을 열어 두세요
 
 ```sh
 sh install.sh client
-export PROD_CODE_REMOTE=192.0.2.10:9400
+export PROD_CODE_REMOTE=127.0.0.1:19400
+export PROD_CODE_PIN_NODE=remote
 prod-code status
 ```
 

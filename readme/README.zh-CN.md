@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
-[English @ 482488f7](../README.md)
+<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
+[English @ f246e75f](../README.md)
 
 <p align="center">
   <picture>
@@ -32,7 +32,9 @@
 
 客户端和网关均提供适用于 GNU/Linux x86-64 和 ARM64（glibc 2.35+）以及 Apple Silicon 版 macOS 的[预编译文件](https://github.com/alex09x/prod-code/releases/latest)。请在构建机上安装 Go 1.22+ 和兼容的 `gopls`。笔记本需要 Git。
 
-请使用可信的专用网络。客户端可以上传源码并以网关用户的身份运行命令。仅允许可信客户端访问 TCP 9400 端口。将两台机器上的 `192.0.2.10` 替换为构建机的内网 IP。
+请使用两台可信的机器。客户端可复制源码并以网关用户的身份运行命令。在笔记本上另开终端，将 `build-box` 换成 SSH 主机名，运行以下命令并保持终端打开。
+
+`ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box`
 
 在两台机器上下载脚本，检查内容后再运行。脚本会核对发行版的 SHA-256，并将文件安装到 `~/.local/bin`。
 
@@ -45,14 +47,15 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 sh install.sh server
-prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 ```
 
 ### 笔记本 · 保持当前终端打开
 
 ```sh
 sh install.sh client
-export PROD_CODE_REMOTE=192.0.2.10:9400
+export PROD_CODE_REMOTE=127.0.0.1:19400
+export PROD_CODE_PIN_NODE=remote
 prod-code status
 ```
 

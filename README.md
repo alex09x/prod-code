@@ -29,7 +29,9 @@
 
 Both roles have [native downloads](https://github.com/alex09x/prod-code/releases/latest) for GNU/Linux x86-64 and ARM64 (glibc 2.35+) and macOS on Apple Silicon. Install Go 1.22+ and a compatible `gopls` on the build machine for this example. The laptop needs Git.
 
-Use a trusted private network. Clients can upload source and run commands as the gateway user. Restrict TCP 9400 to trusted clients. Replace `192.0.2.10` on both machines with the build machine’s private IP.
+Use two trusted machines. Clients can copy source and run commands as the gateway user. In a separate laptop terminal, replace `build-box` with your SSH host, run the command below and leave it open.
+
+`ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box`
 
 On each machine, download and inspect the script before running it. It checks the release SHA-256 and installs in `~/.local/bin`.
 
@@ -42,14 +44,15 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 sh install.sh server
-prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 ```
 
 ### Laptop · keep this shell open
 
 ```sh
 sh install.sh client
-export PROD_CODE_REMOTE=192.0.2.10:9400
+export PROD_CODE_REMOTE=127.0.0.1:19400
+export PROD_CODE_PIN_NODE=remote
 prod-code status
 ```
 

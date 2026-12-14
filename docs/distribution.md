@@ -69,8 +69,7 @@ release tag to pin both machines. Set `PROD_CODE_INSTALL_DIR` to override
 
 Install the compiler and language server on the build machine. The [Go example](../README.md#install)
 needs Go 1.22+ and gopls. For Rust, see [the toolchain guide](build-node-toolchains.md).
-Use a trusted network and replace `192.0.2.10` with the gateway's private IP.
-Only allow trusted clients to reach TCP 9400. They can upload source and run
+Keep port 9400 on loopback. Trusted clients can upload source and run
 commands as the gateway user. Choose a writable storage directory with room
 for project copies and build outputs.
 
@@ -78,14 +77,21 @@ On the build machine, leave this process running in the foreground.
 
 ```sh
 prod-code-server --version
-prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 ```
 
-On the laptop, check that the versions match and the selected gateway answers.
+On the laptop, substitute your SSH alias for `build-box` and leave the tunnel open.
+
+```sh
+ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box
+```
+
+In a second terminal, check the versions and the forwarded gateway.
 
 ```sh
 prod-code --version
-export PROD_CODE_REMOTE=192.0.2.10:9400
+export PROD_CODE_REMOTE=127.0.0.1:19400
+export PROD_CODE_PIN_NODE=remote
 prod-code status --remote "$PROD_CODE_REMOTE" --pin-node remote
 ```
 

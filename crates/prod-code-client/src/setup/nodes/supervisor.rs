@@ -1,0 +1,238 @@
+/*
+ * prod-code — Remote code intelligence
+ * Copyright (c) 2026 Alexander Panasenko
+ *
+ * Contact: alex@prod.codes
+ * Author: https://prod.codes/about/
+ * Project: https://github.com/alex09x/prod-code
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
+
+//! One per-user supervisor for Unix workers and private OpenSSH forwards.
+use super::*;
+use std::{process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{UnixListener, UnixStream},
+    process::Command,
+    time::{sleep, timeout},
+};
+
+pub(super) async fn running(dir: &Path) -> bool {
+    UnixStream::connect(dir.join("control.sock")).await.is_ok()
+}
+
+pub(super) async fn start(dir: &Path) -> Result<()> {
+    if running(dir).await {
+        return Ok(());
+    }
+    let log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("coordinator.log"))?;
+    let mut cmd = Command::new(std::env::current_exe()?);
+    cmd.as_std_mut().process_group(0);
+    let mut child = cmd
+        .args(["node", "serve"])
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log)
+        .spawn()?;
+    for _ in 0..60 {
+        if running(dir).await {
+            return Ok(());
+        }
+        if child.try_wait()?.is_some() {
+            break;
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    let _ = child.kill().await;
+    bail!(
+        "could not start the coordinator. Check {}",
+        dir.join("coordinator.log").display()
+    )
+}
+
+pub(super) async fn stop(dir: &Path) -> Result<()> {
+    let mut stream = UnixStream::connect(dir.join("control.sock")).await?;
+    stream.write_all(b"stop").await?;
+    let mut ack = [0; 2];
+    timeout(Duration::from_secs(10), stream.read_exact(&mut ack)).await??;
+    ensure!(&ack == b"ok", "invalid shutdown acknowledgement");
+    Ok(())
+}
+
+use std::os::unix::process::CommandExt;
+
+fn command(dir: &Path, w: &Worker) -> Result<Command> {
+    let path = w.socket(dir);
+    let mut cmd = if let Some(alias) = &w.ssh {
+        let target = w
+            .remote_socket
+            .clone()
+            .unwrap_or_else(|| format!("127.0.0.1:{}", w.port));
+        let mut ssh = Command::new("ssh");
+        ssh.args([
+            "-NT",
+            "-oBatchMode=yes",
+            "-oStrictHostKeyChecking=yes",
+            "-oControlMaster=no",
+            "-oControlPath=none",
+            "-oServerAliveInterval=10",
+            "-oServerAliveCountMax=2",
+            "-oExitOnForwardFailure=yes",
+            "-oConnectTimeout=10",
+            "-L",
+            &format!("{}:{target}", path.display()),
+            alias,
+        ]);
+        ssh
+    } else {
+        let binary = std::env::current_exe()?.with_file_name("prod-code-server");
+        ensure!(
+            binary.is_file(),
+            "install prod-code-server next to prod-code"
+        );
+        let mut worker = Command::new(binary);
+        worker
+            .args(["--socket-only", "--bind", "127.0.0.1:0", "--socket-path"])
+            .arg(&path)
+            .arg("--storage")
+            .arg(dir.join("workspaces"))
+            .arg("--advertise")
+            .arg(w.address().to_string());
+        if !w.engines.is_empty() {
+            worker.arg("--engines").arg(w.engines.join(","));
+        }
+        worker
+    };
+    cmd.current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .kill_on_drop(true);
+    Ok(cmd)
+}
+
+async fn status(path: &Path) -> Result<String> {
+    use futures_util::{SinkExt, StreamExt};
+    use prod_code_protocol::{ProdCodeCodec, WireMessage};
+    let stream = prod_code_protocol::transport::connect_unix(path).await?;
+    let mut rpc = tokio_util::codec::Framed::new(stream, ProdCodeCodec::new());
+    rpc.send(WireMessage::StatusRequest).await?;
+    match rpc.next().await {
+        Some(Ok(WireMessage::StatusResponse(s))) => Ok(format!(
+            "{} {} {} sessions {}",
+            if s.host.pressure().is_some() {
+                "busy"
+            } else {
+                "ready"
+            },
+            s.version.unwrap_or_default(),
+            s.active_sessions,
+            s.detected_engines.join(", ")
+        )),
+        _ => bail!("unexpected status response"),
+    }
+}
+
+async fn watch(dir: PathBuf, w: Worker, mut quit: tokio::sync::oneshot::Receiver<()>) {
+    let socket = w.socket(&dir);
+    let file = dir.join(format!("{}.status", w.id));
+    let mut backoff = 1;
+    loop {
+        let _ = fs::remove_file(&socket);
+        let _ = fs::write(&file, "starting");
+        match command(&dir, &w).and_then(|mut c| Ok(c.spawn()?)) {
+            Err(e) => eprintln!("{}: {e}", w.name),
+            Ok(mut child) => {
+                let mut interval = tokio::time::interval(Duration::from_secs(5));
+                let mut starting = true;
+                loop {
+                    tokio::select! {
+                        _=&mut quit=>{
+                            let _=child.kill().await;
+                            let _=fs::remove_file(&socket);
+                            let _=fs::remove_file(&file);
+                            return;
+                        }
+                        _=child.wait()=>break,
+                        _=interval.tick()=>{
+                            let state=match timeout(Duration::from_secs(2),status(&socket)).await {
+                                Ok(Ok(s))=>{backoff=1;starting=false;s}
+                                _ if starting => {
+                                    interval.reset_after(Duration::from_secs(1));
+                                    "starting".to_string()
+                                }
+                                _=>"unavailable".to_string(),
+                            };
+                            let _=fs::write(&file,state);
+                        }
+                    }
+                }
+            }
+        }
+        let _ = fs::write(&file, "reconnecting");
+        tokio::select! {_=&mut quit=>break,_=sleep(Duration::from_secs(backoff))=>{}}
+        backoff = (backoff * 2).min(30);
+    }
+    let _ = fs::remove_file(socket);
+    let _ = fs::remove_file(file);
+}
+
+pub(super) async fn serve(dir: &Path) -> Result<()> {
+    let lock = fs::File::create(dir.join("serve.lock"))?;
+    lock.try_lock().context("coordinator already running")?;
+    let path = dir.join("control.sock");
+    let _ = fs::remove_file(&path);
+    let control = UnixListener::bind(&path)?;
+    let mut tasks = BTreeMap::<
+        u16,
+        (
+            Worker,
+            tokio::sync::oneshot::Sender<()>,
+            tokio::task::JoinHandle<()>,
+        ),
+    >::new();
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let reply = loop {
+        tokio::select! {
+            _=tokio::signal::ctrl_c()=>break None,
+            _=term.recv()=>break None,
+            accepted=control.accept()=>{
+                let (mut client,_)=accepted?;
+                let mut buf=[0;4];
+                if let Ok(Ok(_))=timeout(Duration::from_millis(500),client.read_exact(&mut buf)).await
+                    && &buf==b"stop" {break Some(client)}
+            }
+            _=tick.tick()=>{
+                let workers=read(dir)?;
+                let ended:Vec<_>=tasks.iter().filter(|(_, (w,_,task))|!workers.contains(w)||task.is_finished()).map(|(id,_)|*id).collect();
+                for id in ended {
+                    if let Some((_,stop,task))=tasks.remove(&id){
+                        let _=stop.send(());
+                        let _=task.await;
+                    }
+                }
+                for w in workers {
+                    tasks.entry(w.id).or_insert_with(||{
+                        let (tx,rx)=tokio::sync::oneshot::channel();
+                        let task=tokio::spawn(watch(dir.to_owned(),w.clone(),rx));
+                        (w,tx,task)
+                    });
+                }
+            }
+        }
+    };
+    for (_, stop, task) in tasks.into_values() {
+        let _ = stop.send(());
+        let _ = task.await;
+    }
+    fs::remove_file(path)?;
+    if let Some(mut client) = reply {
+        client.write_all(b"ok").await?;
+    }
+    Ok(())
+}

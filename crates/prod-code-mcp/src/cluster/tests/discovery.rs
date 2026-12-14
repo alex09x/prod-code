@@ -40,8 +40,15 @@ async fn stale_placement_and_cache_cannot_enroll_an_unlisted_node() {
     assert_eq!(discovered, [seed]);
 
     let registered = discover_nodes_with_paths(&[seed, mac], Some(&placement), None).await;
-    let picked = pick_node_with(&registered, "ws#swift", Some("swift"), None, Some(&placement))
-        .await.unwrap();
+    let picked = pick_node_with(
+        &registered,
+        "ws#swift",
+        Some("swift"),
+        None,
+        Some(&placement),
+    )
+    .await
+    .unwrap();
     assert_eq!(picked, mac);
 }
 

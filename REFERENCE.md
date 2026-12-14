@@ -117,7 +117,7 @@ flowchart TD
 1. **Mirroring over Mounting**: Workspaces synchronize fast Base64 diffs over 10 GbE LAN instead of network-mounting filesystems (NFS/SSHFS), keeping filesystem operations local and fast.
 2. **Worktree Isolation**: Rust worktree mirrors attach isolated overlays to a shared base compiler database (`SharedWorkspace::with_base`), while child language servers run isolated per-process, avoiding cross-session state corruption.
 3. **Validation Engines**: Proposed edits use private validation engines for generic LSP engines and normally for Rust. Rust can fall back to its main engine; Go and other non-generic, non-Rust views use the shared view. See the validation details below.
-4. **Polyglot Cluster Gossip**: Nodes discover each other via UDP gossip on `:9401`, evaluate load and memory pressure, and route requests to capable nodes (including automatic rerouting of Swift subprojects to macOS nodes).
+4. **Registered workers**. The [local coordinator](docs/workers.md) maintains private sockets for explicitly registered workers. The client chooses an eligible worker by language and load.
 
 ## Requirements
 
@@ -196,9 +196,8 @@ repository root before invoking the server (the client source-install step insta
 # Build the gateway on this worker host
 mitts build --release -p prod-code-gateway --bin prod-code-server
 
-# Start gateway server directly
-prod-code-server --bind 0.0.0.0:9400 --storage /srv/prod-code/workspaces \
-  --advertise 192.0.2.10:9400 --peers 192.0.2.11:9400,192.0.2.12:9400
+# Start the gateway on the worker for SSH forwarding
+target/release/prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 
 # Or run with declarative gateway.toml
 prod-code-server --config /etc/prod-code/gateway.toml
@@ -492,7 +491,7 @@ can also keep them under an unignored `fixtures/`, `testdata/` or `tests/fixture
 the size limit) or pin the workspace to one node (see
 [Pinning a Workspace to One Node](#pinning-a-workspace-to-one-node)).
 
-**Several nodes.** Gateways gossip every 5 s; a client needs one seed address. A checkout is
+**Several nodes.** Register each worker with [prod-code node](docs/workers.md). A checkout is
 placed on the node that already holds it, otherwise on the quietest one that serves its
 language. `--engines rust,go` restricts a node to what it should serve, so a macOS node can be
 Swift-only and placement never sends Rust work to a workstation. A request that names a path in a
@@ -541,9 +540,7 @@ prod-code drop --path ~/work/old-app --wait 60
 The MCP tool is `code_drop` with `path`, `key` and `wait_secs`; with no argument it drops the
 configured checkout's copy.
 
-- **Every node is asked**, concurrently: the configured seeds and the cluster they lead to. One
-  seed is enough, typed with `--remote` or configured (`PROD_CODE_REMOTE`); the nodes its gossip
-  names are asked as well.
+- **Every configured node is asked** concurrently. Cached addresses cannot add a worker.
   One line per node: `removed, <size> freed`, `no such copy`, `busy`, `unreachable`, or `does not
   support drop (update the gateway)` for a gateway older than the command, which answers nothing
   within 10 seconds (plus any `--wait`) and does not hold up the others. A checkout pinned to one node is still
@@ -619,8 +616,8 @@ CLI flags and environment variables always override values specified in `gateway
 
 ```toml
 [server]
-# Network bind address for RPC connections (default: 0.0.0.0:9400)
-bind = "0.0.0.0:9400"
+# Private endpoint for SSH forwarding
+bind = "127.0.0.1:9400"
 
 # Optional Unix domain socket path
 # socket_path = "/run/prod-code/gateway.sock"
@@ -628,11 +625,7 @@ bind = "0.0.0.0:9400"
 # Workspace storage root directory on server
 storage = "/srv/prod-code/workspaces"
 
-# Advertised host:port for gossip peers and clients
-advertise = "192.0.2.10:9400"
-
-# Cluster peer addresses for gossip discovery
-peers = "192.0.2.11:9400,192.0.2.12:9400"
+# Register workers on the client with prod-code node add.
 
 # Languages served (empty array serves all installed language engines)
 engines = ["rust", "go", "cpp", "python", "typescript"]
@@ -767,7 +760,9 @@ The client and gateway respect the following environment variables:
 |---|---|---|
 | `PROD_CODE_REMOTE` | Client | Remote gateway address(es) (`host:port[,host:port...]`), defaults to `127.0.0.1:9400`. Rendezvous hashing picks the target node with automatic failover. |
 | `PROD_CODE_PIN_NODE` | Client | Pins the workspace to one gateway endpoint, as `--pin-node` does (see [Pinning a Workspace to One Node](#pinning-a-workspace-to-one-node)); `auto` turns a `prod-code.toml` pin off. |
-| `PROD_CODE_AUTH_TOKEN` | Client / Gateway | Shared bearer authentication token for secure RPC connections across untrusted networks. |
+| `PROD_CODE_NODE` | Client | Select one registered worker by name, for example `local` or an SSH alias. |
+| `PROD_CODE_TLS_MODE` | Client / Gateway | Use `mutual` and configure certificates on both ends for a non-loopback listener. |
+| `PROD_CODE_AUTH_TOKEN` | Client / Gateway | Optional shared authentication token. Use SSH or mutual TLS for encryption. |
 | `PROD_CODE_ENGINES` | Gateway | Comma-separated list of engines the node is permitted to serve (e.g. `swift` on macOS nodes, `rust,go` on Linux). |
 | `PROD_CODE_SIGN_IDENTITY` | Gateway (macOS) | Developer ID / ad-hoc signing identity for macOS gateway daemons to preserve Local Network permissions across updates. |
 | `PROD_CODE_LOCAL` | Build Hook | Optional escape hatch bypassing the local-build guard hook (`prod-code-local-build-guard.py`) for commands that must compile locally. |

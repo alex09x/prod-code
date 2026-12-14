@@ -12,8 +12,6 @@ use std::net::{SocketAddr, ToSocketAddrs};
 
 use anyhow::{Result, anyhow};
 
-
-
 #[cfg(test)]
 #[path = "parse_tests.rs"]
 mod tests;
@@ -92,18 +90,18 @@ pub fn discover_auto_nodes_sync() -> Vec<prod_code_protocol::discovery::Discover
     let seeds = discovery_seeds(None, &specs);
     let mut discovered = Vec::new();
     for seed in seeds {
-            discovered.push(prod_code_protocol::discovery::DiscoveredNode {
-                addr: seed,
-                engines: Vec::new(),
-                rss_mb: 0,
-                load_per_cpu: 0.0,
-                cpus: 1,
-                mem_total_mb: 0,
-                mem_avail_mb: 0,
-                sessions: 0,
-                workspaces: Vec::new(),
-                nonce: None,
-            });
+        discovered.push(prod_code_protocol::discovery::DiscoveredNode {
+            addr: seed,
+            engines: Vec::new(),
+            rss_mb: 0,
+            load_per_cpu: 0.0,
+            cpus: 1,
+            mem_total_mb: 0,
+            mem_avail_mb: 0,
+            sessions: 0,
+            workspaces: Vec::new(),
+            nonce: None,
+        });
     }
 
     discovered

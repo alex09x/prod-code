@@ -38,10 +38,37 @@ pub struct Trial {
     dry_run: bool,
 }
 
-pub async fn early(cli: &Cli, explicit: bool) -> Option<Result<()>> {
+#[cfg(unix)]
+pub mod nodes;
+
+pub async fn early(cli: &mut Cli, explicit: &mut bool) -> Option<Result<()>> {
+    #[cfg(unix)]
+    if let Some(Commands::Ops(OpsCommands::Node { action })) = cli.command.as_ref() {
+        return Some(nodes::run(action).await);
+    }
+    #[cfg(unix)]
+    if !*explicit
+        && (std::env::var_os("PROD_CODE_REMOTE").is_none()
+            || std::env::var_os("PROD_CODE_NODE").is_some())
+        && !matches!(
+            cli.command,
+            Some(Commands::Ops(
+                OpsCommands::Doctor { .. } | OpsCommands::Setup(_)
+            ))
+        )
+    {
+        match nodes::routes() {
+            Ok(Some(addresses)) => {
+                cli.remote = addresses;
+                *explicit = true;
+            }
+            Ok(None) => {}
+            Err(error) => return Some(Err(error)),
+        }
+    }
     match cli.command.as_ref()? {
         Commands::Ops(OpsCommands::Doctor { language }) => {
-            Some(doctor::run(cli, explicit, language.as_deref()).await)
+            Some(doctor::run(cli, *explicit, language.as_deref()).await)
         }
         Commands::Ops(OpsCommands::Setup(options)) => Some(options.run().await),
         _ => None,

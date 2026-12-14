@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
-[English @ 482488f7](../README.md)
+<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
+[English @ f246e75f](../README.md)
 
 <p align="center">
   <picture>
@@ -32,7 +32,9 @@
 
 Hay [binarios](https://github.com/alex09x/prod-code/releases/latest) de cliente y servidor para GNU/Linux x86-64 y ARM64 (glibc 2.35+) y macOS con Apple Silicon. Instala Go 1.22+ y una versión compatible de `gopls` en la máquina de compilación. El portátil necesita Git.
 
-Usa una red privada de confianza. Los clientes pueden subir código y ejecutar comandos con la cuenta del servidor. Limita el puerto TCP 9400 a clientes de confianza. En ambas máquinas, sustituye `192.0.2.10` por la IP privada de la máquina de compilación.
+Usa dos equipos de confianza. El cliente puede copiar código y ejecutar comandos como el usuario de la puerta de enlace. En otra terminal del portátil, sustituye `build-box` por tu host SSH, ejecuta el comando y deja la terminal abierta.
+
+`ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box`
 
 Descarga y revisa el script en ambas máquinas antes de ejecutarlo. Comprueba el SHA-256 de la versión e instala el archivo en `~/.local/bin`.
 
@@ -45,14 +47,15 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 sh install.sh server
-prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 ```
 
 ### Portátil · mantén abierta esta terminal
 
 ```sh
 sh install.sh client
-export PROD_CODE_REMOTE=192.0.2.10:9400
+export PROD_CODE_REMOTE=127.0.0.1:19400
+export PROD_CODE_PIN_NODE=remote
 prod-code status
 ```
 

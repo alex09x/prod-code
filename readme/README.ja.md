@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
-[English @ 482488f7](../README.md)
+<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
+[English @ f246e75f](../README.md)
 
 <p align="center">
   <picture>
@@ -32,7 +32,9 @@
 
 クライアントとゲートウェイの[バイナリ](https://github.com/alex09x/prod-code/releases/latest)は GNU/Linux x86-64・ARM64（glibc 2.35+）と Apple Silicon 搭載の macOS 向けです。ビルドマシンに Go 1.22+ と対応する `gopls` をインストールします。ノートパソコンには Git が必要です。
 
-信頼できるプライベートネットワークを使ってください。クライアントはソースコードを送信し、ゲートウェイのユーザー権限でコマンドを実行できます。TCP 9400 への接続は信頼できるクライアントに限定します。両方のマシンで `192.0.2.10` をビルドマシンのプライベート IP に置き換えてください。
+信頼できる2台を使います。クライアントはソースをコピーし、ゲートウェイのユーザー権限でコマンドを実行できます。ノート PC の別の端末で `build-box` を SSH ホスト名に置き換え、次のコマンドを実行したままにしてください。
+
+`ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box`
 
 両方のマシンでスクリプトをダウンロードし、内容を確認してから実行します。リリースの SHA-256 を照合し、`~/.local/bin` にインストールします。
 
@@ -45,14 +47,15 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 sh install.sh server
-prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 ```
 
 ### ノートパソコン · この端末を開いたままにします
 
 ```sh
 sh install.sh client
-export PROD_CODE_REMOTE=192.0.2.10:9400
+export PROD_CODE_REMOTE=127.0.0.1:19400
+export PROD_CODE_PIN_NODE=remote
 prod-code status
 ```
 
