@@ -129,8 +129,13 @@ fn actual_compiler_export_and_runtime_control() {
             String::from_utf8_lossy(&compile.stderr)
         ));
         assert!(compile.status.success(), "{transcript}");
+        let flags = if cfg!(target_os = "macos") {
+            ["-g", "-U"]
+        } else {
+            ["-D", "--defined-only"]
+        };
         let nm = Command::new("nm")
-            .args(["-D", "--defined-only"])
+            .args(flags)
             .arg(&library)
             .output()
             .unwrap();

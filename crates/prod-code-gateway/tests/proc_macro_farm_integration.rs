@@ -133,6 +133,23 @@ echo "TMPDIR='$TMPDIR'"
         .arg("--version")
         .output()
         .unwrap();
+    if cfg!(target_os = "macos")
+        && !std::process::Command::new("/bin/sh")
+            .args(["-c", "ulimit -v 2097152"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    {
+        assert_eq!(out.status.code(), Some(125));
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr).trim(),
+            "FATAL: prod-code sandbox failed to enforce virtual memory limit (2097152 KB)"
+        );
+        std::fs::remove_file(wrapper_path).unwrap();
+        return;
+    }
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("rust-analyzer-proc-macro-srv 1.95.0-mock"));

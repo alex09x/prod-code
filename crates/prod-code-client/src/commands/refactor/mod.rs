@@ -211,15 +211,16 @@ mod safe_delete_tests {
     #[test]
     fn the_target_files_checkout_owns_the_edit() {
         let dir = tempfile::tempdir().unwrap();
-        let a = dir.path().join("a");
-        let b = dir.path().join("b");
+        let root = dir.path().canonicalize().unwrap();
+        let a = root.join("a");
+        let b = root.join("b");
         for repo in [&a, &b] {
             std::fs::create_dir_all(repo.join(".git")).unwrap();
             std::fs::create_dir_all(repo.join("src")).unwrap();
         }
         let target = b.join("src/lib.rs");
         std::fs::write(&target, "pub fn unused() {}\n").unwrap();
-        let outside = dir.path().join("plain");
+        let outside = root.join("plain");
         std::fs::create_dir_all(&outside).unwrap();
         assert_eq!(super::safe_delete_root(&target, &a.join("src")), b);
         assert_eq!(super::safe_delete_root(&target, &outside), b);

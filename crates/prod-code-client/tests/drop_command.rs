@@ -73,6 +73,10 @@ impl Node {
                 tokio::spawn(async move {
                     let mut framed = Framed::new(socket, ProdCodeCodec::new());
                     while let Some(Ok(message)) = framed.next().await {
+                        if let WireMessage::Auth(token) = &message {
+                            assert_eq!(token.0, format!("test-{}", std::process::id()));
+                            continue;
+                        }
                         let name: String = format!("{message:?}")
                             .chars()
                             .take_while(|c| c.is_alphanumeric())
@@ -158,6 +162,13 @@ async fn drop_cli(home: &Path, args: &[&str], envs: &[(&str, String)]) -> std::p
         .env_remove("PROD_CODE_REMOTE")
         .env_remove("PROD_CODE_CLUSTER")
         .env_remove("PROD_CODE_SEEDS")
+        // Only the fixture's TCP seeds and their gossip belong to this test.
+        // Real gateways on the LAN must not participate in a drop.
+        .env_remove("PROD_CODE_AUTH_TOKEN_FILE")
+        .env(
+            "PROD_CODE_AUTH_TOKEN",
+            format!("test-{}", std::process::id()),
+        )
         .current_dir(home)
         .kill_on_drop(true);
     for (key, value) in envs {

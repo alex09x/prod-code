@@ -188,12 +188,16 @@ async fn shadow_in_memory_requests_run_wherever_the_node_can_host_them() {
     req.command = vec!["sh".into(), "-c".into(), "printf ram".into()];
     let (result, response) = run_once(&state, req).await;
     result.unwrap();
+    if let Some(reason) = crate::shadow::overlay_unavailable() {
+        let error = response
+            .error
+            .expect("an explicit RAM request must fail closed");
+        assert!(error.contains(reason) && error.contains("without --ram"));
+        assert!(response.results.is_empty() && response.mode.is_empty());
+        return;
+    }
     assert_eq!(response.error, None);
-    let expected: &[&str] = if crate::shadow::overlay_unavailable().is_some() {
-        &["in-place"]
-    } else {
-        &["overlay", "overlay-ram"]
-    };
+    let expected = ["overlay", "overlay-ram"];
     assert!(
         expected.contains(&response.mode.as_str()),
         "{}",

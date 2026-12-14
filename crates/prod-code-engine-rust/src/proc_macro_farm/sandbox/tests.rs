@@ -104,6 +104,10 @@ fn launcher_reuses_valid_file_and_replaces_tampering() {
         .arg("argument with spaces")
         .output()
         .unwrap();
+    if super::super::tests::assert_unsupported_limit_refused(&output) {
+        std::fs::remove_file(wrapper).unwrap();
+        return;
+    }
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(output.stdout, b"this is unstable\nargument with spaces\n");
     assert_eq!(output.stderr, b"");

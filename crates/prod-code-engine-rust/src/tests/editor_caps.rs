@@ -51,7 +51,7 @@ fn fixture() -> (tempfile::TempDir, RustEngine, String) {
     std::fs::create_dir_all(temp.path().join("src")).unwrap();
     let lib = temp.path().join("src/lib.rs");
     std::fs::write(&lib, SUBJECT).unwrap();
-    let engine = RustEngine::load(temp.path()).expect("Must load fixture");
+    let engine = RustEngine::load(&temp.path().canonicalize().unwrap()).expect("Must load fixture");
     let uri = crate::editor::lines::uri_of(&std::fs::canonicalize(&lib).unwrap());
     (temp, engine, uri)
 }

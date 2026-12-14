@@ -162,6 +162,29 @@ fn test_farm_metrics_snapshot() {
     drop(permit);
 }
 
+/// Some macOS shells expose -v but reject setting it. Check the exact
+/// fail-closed behavior there, without running a worker outside its sandbox.
+#[cfg(unix)]
+pub(super) fn assert_unsupported_limit_refused(out: &std::process::Output) -> bool {
+    if !cfg!(target_os = "macos")
+        || std::process::Command::new("/bin/sh")
+            .args(["-c", "ulimit -v 1048576"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    {
+        return false;
+    }
+    assert_eq!(out.status.code(), Some(125));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim(),
+        "FATAL: prod-code sandbox failed to enforce virtual memory limit (1048576 KB)"
+    );
+    true
+}
+
 #[cfg(unix)]
 #[test]
 fn test_prepare_sandboxed_srv_execution_and_secret_scrubbing() {
@@ -196,6 +219,10 @@ echo "TMP='$TMPDIR'"
         .arg("--version")
         .output()
         .unwrap();
+    if assert_unsupported_limit_refused(&out) {
+        std::fs::remove_file(wrapper).unwrap();
+        return;
+    }
     assert!(out.status.success());
     let version_str = String::from_utf8_lossy(&out.stdout);
     assert!(version_str.contains("fake-proc-macro-srv 1.0.0"));
