@@ -8,12 +8,12 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+use super::DiscoveredNode;
 use super::types::{
     CODE_INTERNAL_ROOT, CODE_INTERNAL_SUFFIX, DnsAnswer, DnsQueryType, DnsRecordData, DnsSrvRecord,
     SRV_SERVICE_DOMAIN,
 };
 use super::wire::{format_dns_response, parse_dns_query};
-use crate::discovery::DiscoveredNode;
 use crate::messages::content_hash;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 

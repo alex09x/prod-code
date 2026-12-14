@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::cluster::{
     AuthToken, ClusterResponse, ForgetPeerRequest, ForgetPeerResponse, MetricsRequest,
-    MetricsResponse, NodeGossip, PlaceRequest, PlaceResponse, ReadFileRequest, ReadFileResponse,
+    MetricsResponse, PlaceRequest, PlaceResponse, ReadFileRequest, ReadFileResponse,
 };
 use super::drop_copy::{DropWorkspaceRequest, DropWorkspaceResponse};
 use super::exec::{ExecChanges, ExecChunk, ExecExit, ExecRequest};
@@ -71,9 +71,7 @@ pub enum WireMessage {
     /// Retrieve a chunk of an owned checkout file without starting an analyzer.
     PullFileRequest(PullFileRequest),
     PullFileResponse(PullFileResponse),
-    /// Node-to-node heartbeat: a gateway's status, loaded workspaces and known peers. The
-    /// receiving node answers with its own `Gossip`.
-    Gossip(NodeGossip),
+
     /// A client asks any node for the whole cluster as that node sees it.
     ClusterRequest,
     ClusterResponse(ClusterResponse),

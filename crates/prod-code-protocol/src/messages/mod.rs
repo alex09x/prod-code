@@ -28,9 +28,8 @@ mod tests;
 
 pub use cluster::{
     AuthToken, ClusterResponse, ExecMetric, ForgetPeerRequest, ForgetPeerResponse,
-    LoadedWorkspaceInfo, MetricsRequest, MetricsResponse, NodeGossip, PeerInfo, PlaceRequest,
-    PlaceResponse, QueryMetric, ReadFileRequest, ReadFileResponse, client_host,
-    detect_client_agent, platform,
+    LoadedWorkspaceInfo, MetricsRequest, MetricsResponse, PeerInfo, PlaceRequest, PlaceResponse,
+    QueryMetric, ReadFileRequest, ReadFileResponse, client_host, detect_client_agent, platform,
 };
 pub use drop_copy::{DropOutcome, DropWorkspaceRequest, DropWorkspaceResponse};
 pub use exec::{ExecChanges, ExecChunk, ExecExit, ExecRequest, ExecUsage};

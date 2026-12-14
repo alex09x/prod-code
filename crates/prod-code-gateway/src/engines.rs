@@ -12,7 +12,7 @@ use crate::*;
 
 /// How long a probe for installed engines is reused. Engines appear when somebody installs
 /// one, which is rare; the probe costs a `npm root -g` and half a dozen `which` calls, which
-/// is 200 ms and more, and it used to run on every status, gossip and placement request.
+/// is 200 ms and more, and it used to run on every status and placement request.
 pub(crate) const ENGINE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// The probe's answer and the moment it stops being used. An expiry rather than the time of
@@ -149,7 +149,7 @@ fn a_node_without_a_launchable_ridx_does_not_list_rust() {
 #[cfg(test)]
 #[test]
 fn a_status_without_rust_is_not_chosen_for_rust_while_another_node_lists_it() {
-    use crate::gossip::cluster_supports_engine;
+    use crate::worker_status::cluster_supports_engine;
     let status = |engines: Vec<String>| prod_code_protocol::StatusResponse {
         detected_engines: engines,
         ..Default::default()

@@ -8,26 +8,14 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! Forgetting a peer address by hand (#1973): a node that came back under another address stays
-//! listed under the old one as offline, because the nodes hand the address back to one another
-//! even after each has dropped it. The tombstone here stops that, and the request is passed on to
-//! every other node so that no one is left to hand it back.
+//! Explicit removal of a configured endpoint.
 
 use crate::*;
 use prod_code_protocol::{ForgetPeerRequest, ForgetPeerResponse};
 
-/// How long other nodes' gossip is not believed about a forgotten address.
-const FORGET_FOR: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
-
 impl ServerState {
-    /// Drops `addr` from the listing and from the peers this node gossips with, and refuses to
-    /// learn it from other nodes' gossip from now on. Whether the address was known.
+    /// Remove an endpoint from the current local view.
     pub async fn forget_peer(&self, addr: &str) -> bool {
-        let mut forgotten = self.forgotten.write().await;
-        let now = Instant::now();
-        // An entry is the moment it stops holding: no clock is read backwards from it.
-        forgotten.retain(|_, until| *until > now);
-        forgotten.insert(addr.to_string(), now + FORGET_FOR);
         let in_cluster = self.cluster.write().await.remove(addr).is_some();
         let in_peers = self.peers.write().await.remove(addr);
         in_cluster || in_peers
@@ -113,72 +101,20 @@ impl ServerState {
 mod tests {
     use super::*;
 
-    fn gossip(addr: &str, peers: &[&str]) -> NodeGossip {
-        let mut gossip = NodeGossip {
-            addr: addr.into(),
-            status: crate::tests::common::peer(addr, "linux", &[], 0.1).status,
-            workspaces: vec![],
-            peers: peers.iter().map(|p| p.to_string()).collect(),
-            sent_at_ms: 0,
-        };
-        gossip.addr = addr.into();
-        gossip
-    }
-
     fn state() -> (tempfile::TempDir, ServerState) {
         let temp = tempfile::tempdir().unwrap();
         let state = ServerState::new(temp.path().join("storage"));
         (temp, state)
     }
 
-    /// The address survives each node dropping it, because they hand it back to one another; once
-    /// forgotten, a third node naming it does not bring it back, and the peer itself speaking does.
     #[tokio::test]
-    async fn a_forgotten_address_is_not_brought_back_by_other_nodes_gossip() {
+    async fn removing_a_configured_peer_is_idempotent() {
         let (_temp, state) = state();
-        *state.advertise.write().await = "192.0.2.1:9400".into();
-        state
-            .absorb_gossip(gossip("192.0.2.2:9400", &["192.0.2.9:9400"]))
-            .await;
-        assert!(state.peers.read().await.contains("192.0.2.9:9400"));
-
-        assert!(state.forget_peer("192.0.2.9:9400").await, "it was known");
-        assert!(!state.peers.read().await.contains("192.0.2.9:9400"));
-        assert!(!state.forget_peer("192.0.2.7:9400").await, "never heard of");
-
-        state
-            .absorb_gossip(gossip("192.0.2.2:9400", &["192.0.2.9:9400"]))
-            .await;
-        assert!(
-            !state.peers.read().await.contains("192.0.2.9:9400"),
-            "a third node naming it does not bring it back"
-        );
-
-        state.absorb_gossip(gossip("192.0.2.9:9400", &[])).await;
-        assert!(state.peers.read().await.contains("192.0.2.9:9400"));
-        assert!(state.cluster.read().await.contains_key("192.0.2.9:9400"));
-        assert!(state.forgotten.read().await.get("192.0.2.9:9400").is_none());
-    }
-
-    /// A tombstone holds for a time, not for ever: once it ran out other nodes' gossip is believed
-    /// again, without another forget being needed to sweep it away.
-    #[tokio::test]
-    async fn a_tombstone_runs_out() {
-        let (_temp, state) = state();
-        *state.advertise.write().await = "192.0.2.1:9400".into();
-        state
-            .forgotten
-            .write()
-            .await
-            .insert("192.0.2.9:9400".into(), Instant::now());
-        state
-            .absorb_gossip(gossip("192.0.2.2:9400", &["192.0.2.9:9400"]))
-            .await;
-        assert!(state.peers.read().await.contains("192.0.2.9:9400"));
-        assert!(
-            state.forgotten.read().await.is_empty(),
-            "the old entry is gone"
-        );
+        let addr = "192.0.2.9:9400";
+        state.peers.write().await.insert(addr.into());
+        assert!(state.forget_peer(addr).await);
+        assert!(!state.forget_peer(addr).await);
+        assert!(state.peers.read().await.is_empty());
     }
 
     /// Unreachable targets are asked together: ten of them take one timeout, not ten.
@@ -223,8 +159,10 @@ mod tests {
         let (_temp, state) = state();
         *state.advertise.write().await = "127.0.0.1:1".into();
         state
-            .absorb_gossip(gossip("127.0.0.1:2", &["127.0.0.1:3"]))
-            .await;
+            .peers
+            .write()
+            .await
+            .extend(["127.0.0.1:2".to_owned(), "127.0.0.1:3".to_owned()]);
         let targets = state.forget_targets("127.0.0.1:3").await;
         assert_eq!(
             targets,

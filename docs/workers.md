@@ -3,7 +3,10 @@
 Use matching client and gateway builds. These commands are for 0.4.0 and
 are absent from the 0.3.76 release. Existing network listeners must migrate
 to loopback with SSH or to mutual TLS before upgrading. Workers no longer
-announce themselves via UDP. Register each one explicitly.
+announce themselves via UDP. Register each one explicitly. There is no
+multicast listener or peer heartbeat exchange. Old `Gossip` messages are
+rejected. Upgrade both ends and read `nodes` in `prod-code cluster --json`.
+An address remembered from an earlier placement cannot expand your worker list.
 
 ## A remote build machine
 

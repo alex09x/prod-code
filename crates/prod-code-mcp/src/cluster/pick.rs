@@ -13,7 +13,7 @@ use std::path::Path;
 
 use anyhow::{Result, anyhow};
 
-use super::discover::{ask_placement, node_status};
+use super::discover::node_status;
 use super::placement::{load_placement, placement_path, save_placement};
 use super::rebalance::evaluate_cluster_rebalance_with;
 use super::selection::{
@@ -53,41 +53,22 @@ pub async fn pick_node(
     .await
 }
 
-pub async fn pick_node_with(
-    nodes: &[SocketAddr],
-    workspace_name: &str,
-    engine: Option<&str>,
-    os: Option<&str>,
-    placement_file: Option<&Path>,
-) -> Result<SocketAddr> {
-    pick_node_policy(nodes, workspace_name, engine, os, placement_file, true).await
-}
-
-/// Selects only among explicitly configured endpoints, including DNS alternatives.
+/// Pinned DNS results use the same closed endpoint set as ordinary placement.
 pub async fn pick_pinned_node(
     nodes: &[SocketAddr],
     workspace_name: &str,
     engine: Option<&str>,
     os: Option<&str>,
 ) -> Result<SocketAddr> {
-    pick_node_policy(
-        nodes,
-        workspace_name,
-        engine,
-        os,
-        placement_path().as_deref(),
-        false,
-    )
-    .await
+    pick_node(nodes, workspace_name, engine, os).await
 }
 
-pub(crate) async fn pick_node_policy(
+pub async fn pick_node_with(
     nodes: &[SocketAddr],
     workspace_name: &str,
     engine: Option<&str>,
     os: Option<&str>,
     placement_file: Option<&Path>,
-    allow_unlisted: bool,
 ) -> Result<SocketAddr> {
     let listed = |nodes: &[SocketAddr]| {
         nodes
@@ -129,7 +110,7 @@ pub(crate) async fn pick_node_policy(
                             os,
                         )
                         .await
-                        .filter(|(node, _)| allow_unlisted || nodes.contains(node))
+                        .filter(|(node, _)| nodes.contains(node))
                         {
                             if let Some(path) = placement_file {
                                 placement
@@ -151,69 +132,7 @@ pub(crate) async fn pick_node_policy(
                 save_placement(path, &placement);
             }
         }
-        // Ask the cluster first: any live node knows (by gossip) who already holds the
-        // workspace and who is quietest, and it can move an idle workspace off an
-        // overloaded node.
-        let placement_seeds = if allow_unlisted {
-            rendezvous_order(nodes, workspace_name)
-        } else {
-            Vec::new()
-        };
-        for seed in placement_seeds {
-            let Ok(answer) = ask_placement(seed, workspace_name, engine, os).await else {
-                continue;
-            };
-            // An older gateway ignores the OS the request names, so its choice is checked.
-            if let Some(chosen) = answer
-                .node
-                .as_deref()
-                .and_then(|a| a.parse::<SocketAddr>().ok())
-                && (allow_unlisted || nodes.contains(&chosen))
-                && node_fits(chosen, engine, os).await
-            {
-                if let Ok(status) = node_status(chosen).await {
-                    if !status_fits(&status, engine, os)
-                        || prefer_non_mac(nodes, chosen, &status, engine, os).await
-                    {
-                        continue;
-                    }
-                    if status.host.pressure().is_some() && nodes.len() > 1 {
-                        continue;
-                    }
-                    if status.congestion_score() >= 0.80
-                        && nodes.len() > 1
-                        && let Some((better, _)) = evaluate_cluster_rebalance_with(
-                            nodes,
-                            chosen,
-                            workspace_name,
-                            engine,
-                            os,
-                        )
-                        .await
-                        .filter(|(node, _)| allow_unlisted || nodes.contains(node))
-                    {
-                        if let Some(path) = placement_file {
-                            placement
-                                .workspaces
-                                .insert(workspace_name.to_string(), better);
-                            save_placement(path, &placement);
-                        }
-                        return Ok(better);
-                    }
-                }
-                tracing::debug!(%chosen, reason = %answer.reason, "cluster placement");
-                if let Some(path) = placement_file {
-                    placement
-                        .workspaces
-                        .insert(workspace_name.to_string(), chosen);
-                    save_placement(path, &placement);
-                }
-                return Ok(chosen);
-            }
-            break;
-        }
-        // Fallback without a cluster view: prefer the quietest, roomiest node (by congestion score) among
-        // the ones that answer and can serve the engine, rendezvous order as tie-break.
+        // Prefer the least congested compatible worker. Only configured endpoints qualify.
         let mut candidates = Vec::new();
         let mut unsupported = Vec::new();
         let mut on_macos = Vec::new();
@@ -303,20 +222,7 @@ pub(crate) async fn pick_node_policy(
             },
         );
     };
-    let loopback: SocketAddr = "127.0.0.1:9400".parse().unwrap();
-    if allow_unlisted
-        && *only == loopback
-        && (!is_alive(*only).await || (engine.is_some() && !node_fits(*only, engine, os).await))
-        && let Some(path) = placement_file
-    {
-        let placement = load_placement(path);
-        if let Some(remembered) = placement.workspaces.get(workspace_name).copied()
-            && remembered != loopback
-            && node_fits(remembered, engine, os).await
-        {
-            return Ok(remembered);
-        }
-    }
+
     // One node is used without asking, unless the checkout needs an OS it has to be shown to
     // run: a build there would fail on headers that do not exist (#248).
     if let Some(os) = os {

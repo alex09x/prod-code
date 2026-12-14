@@ -45,13 +45,7 @@ async fn pressure_redirects_active_sessions_to_a_compatible_peer_including_swift
         state.cluster.write().await.insert(
             peer.addr.clone(),
             PeerEntry {
-                gossip: NodeGossip {
-                    addr: peer.addr,
-                    status: peer.status,
-                    workspaces: vec![],
-                    peers: vec![],
-                    sent_at_ms: 0,
-                },
+                info: peer,
                 last_seen: Instant::now(),
             },
         );

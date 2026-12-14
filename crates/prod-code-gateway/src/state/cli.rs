@@ -119,8 +119,7 @@ pub struct ServerCli {
     #[arg(long, env = "PROD_CODE_PEERS", default_value = "")]
     pub peers: String,
 
-    /// The address peers and clients reach this gateway at (`host:port`); detected from the
-    /// primary interface when absent.
+    /// Address shown in status replies. Defaults to the bound address.
     #[arg(long, env = "PROD_CODE_ADVERTISE")]
     pub advertise: Option<String>,
 

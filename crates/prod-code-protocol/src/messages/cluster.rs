@@ -74,21 +74,6 @@ pub struct LoadedWorkspaceInfo {
     pub sessions: usize,
 }
 
-/// One gateway's heartbeat.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct NodeGossip {
-    /// The address other nodes and clients reach this gateway at (`host:port`).
-    pub addr: String,
-    pub status: StatusResponse,
-    #[serde(default)]
-    pub workspaces: Vec<LoadedWorkspaceInfo>,
-    /// Every peer address this node knows, so membership spreads transitively.
-    #[serde(default)]
-    pub peers: Vec<String>,
-    #[serde(default)]
-    pub sent_at_ms: u64,
-}
-
 /// A peer as seen by the answering node.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PeerInfo {
@@ -132,8 +117,7 @@ pub struct PlaceResponse {
     pub notified_sessions: usize,
 }
 
-/// Asks a node to forget a peer address: drop it from the cluster listing and from the peers it
-/// gossips with, and refuse to learn it again from other nodes' gossip (#1973).
+/// Drop a configured peer address from the local listing (#1973).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ForgetPeerRequest {
     /// The `host:port` the peer was listed under.

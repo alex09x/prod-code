@@ -56,10 +56,7 @@ pub fn drop_seeds(seeds: &[SocketAddr], pinned_remote: Option<&str>) -> Vec<Sock
 /// Drops the copy `target` names on every node of the cluster `seeds` belong to, and prints one
 /// line per node. A pinned checkout still reaches every node: the pin limits where work runs,
 /// not where its copy is removed, so the seeds the pin left out are added by the caller.
-/// The cluster is learned from the seeds however they were given, typed with `--remote` or
-/// configured: a node only a seed's gossip names holds copies too, and one that is not asked
-/// keeps its copy. Exits with status 1 when a node was busy or failed, or no node could be
-/// reached.
+/// Unregistered addresses receive no request. A busy or unreachable worker is reported.
 pub async fn run_drop(
     target: Option<&str>,
     path: Option<&Path>,

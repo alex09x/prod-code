@@ -15,7 +15,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 
 use super::discover::node_status;
-use super::pick::{pick_node_policy, pick_node_with};
+use super::pick::pick_node_with;
 use super::pin::{NodePolicy, PinMode};
 use super::placement::placement_path;
 use super::selection::{node_fits, supports_engine};
@@ -97,14 +97,13 @@ pub(crate) async fn route_with(
     // On the heap: every tool call that names a path awaits this, and in a debug build the
     // extra layer of an inline future overflowed the stack of deep callers such as the Go
     // reorder tool.
-    Box::pin(route_in_policy(
+    Box::pin(route_in(
         &routing.nodes,
         &workspace,
         default,
         root,
         path,
         placement_file,
-        !policy.is_pinned(),
     ))
     .await
 }
@@ -157,15 +156,7 @@ async fn checkout_node_listed(
         return Ok(default);
     }
     let (_, engine) = crate::sync::engine_project(root, root);
-    pick_node_policy(
-        nodes,
-        &name,
-        engine,
-        None,
-        placement_path().as_deref(),
-        false,
-    )
-    .await
+    pick_node_with(nodes, &name, engine, None, placement_path().as_deref()).await
 }
 
 /// [`route_for_checkout`] over an explicit cluster, remembering placements in `placement_file`.
@@ -199,20 +190,6 @@ pub async fn route_in(
     path: &str,
     placement_file: Option<&Path>,
 ) -> Result<SocketAddr> {
-    route_in_policy(nodes, workspace, default, root, path, placement_file, true).await
-}
-
-/// [`route_in`]; with `allow_unlisted` false the call moves only among `nodes`, and asks no
-/// node for a placement (#1793).
-pub(crate) async fn route_in_policy(
-    nodes: &[SocketAddr],
-    workspace: &str,
-    default: SocketAddr,
-    root: &Path,
-    path: &str,
-    placement_file: Option<&Path>,
-    allow_unlisted: bool,
-) -> Result<SocketAddr> {
     let hint = root.join(path);
     let (project, _) = crate::sync::engine_project(root, &hint);
     let engine = engine_for_path(root, path);
@@ -236,23 +213,16 @@ pub(crate) async fn route_in_policy(
         return Ok(default);
     }
     let key = format!("{workspace}#{engine}");
-    pick_node_policy(
-        nodes,
-        &key,
-        Some(engine),
-        os,
-        placement_file,
-        allow_unlisted,
-    )
-    .await
-    .map_err(|error| {
-        if engine == "rust" {
-            super::rust_unavailable::explain(error)
-        } else {
-            error
-        }
-    })
-    .with_context(|| format!("`{path}` is in a {engine} project"))
+    pick_node_with(nodes, &key, Some(engine), os, placement_file)
+        .await
+        .map_err(|error| {
+            if engine == "rust" {
+                super::rust_unavailable::explain(error)
+            } else {
+                error
+            }
+        })
+        .with_context(|| format!("`{path}` is in a {engine} project"))
 }
 
 /// The engine of the nested project `path` is in, when that is not the checkout's own project:

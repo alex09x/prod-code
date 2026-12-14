@@ -699,8 +699,7 @@ async fn cli_reports_status_as_json() {
     assert_eq!(snapshot["pressure"], "memory 95% used");
 }
 
-/// `cluster --json` holds the gossip view, every configured node's status and the checkout's
-/// placement (#398).
+/// Cluster JSON reports each configured worker and the checkout placement (#398).
 #[tokio::test]
 async fn cli_reports_cluster_as_json() {
     let ws = make_workspace();
@@ -709,7 +708,7 @@ async fn cli_reports_cluster_as_json() {
     assert!(out.status.success(), "{}", stderr_of(&out));
     let snapshot: serde_json::Value =
         serde_json::from_str(&stdout_of(&out)).expect("cluster --json is one JSON object");
-    assert!(snapshot["gossip"]["nodes"].is_array(), "{snapshot}");
+    assert!(snapshot.get("gossip").is_none(), "{snapshot}");
     let node = &snapshot["nodes"][0];
     assert_eq!(node["remote"], gw.addr.to_string());
     assert_eq!(node["up"], true);

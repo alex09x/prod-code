@@ -55,15 +55,14 @@ pub enum OpsCommands {
     },
     /// Show every configured gateway node, its status, and where this checkout is placed.
     Cluster {
-        /// One JSON object: the gossip view, each node's status or error, and the placement
+        /// One JSON object with each configured worker's status or error and the placement
         #[arg(long)]
         json: bool,
         /// Force rebalancing of the active workspace to the quietest roomiest node across the cluster.
         #[arg(long, default_value_t = false)]
         rebalance: bool,
     },
-    /// Forget a peer address that stays listed as offline (a node that came back under another
-    /// address): this node and every other node drop it and do not learn it again from gossip.
+    /// Forget a stale peer address from legacy configuration.
     /// A gateway whose unit still names it in `--peers` brings it back at its next restart.
     ForgetPeer {
         /// The `host:port` the peer is listed under (see `prod-code cluster`).

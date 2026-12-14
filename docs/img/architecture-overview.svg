@@ -7,7 +7,7 @@
 </defs>
 <rect width='960' height='480' fill='white'/>
 <text x='16' y='24' font-size='15' font-weight='bold' fill='#1f2328'>Architecture: developer workstation to 9-node cluster, isolated worktree overlays</text>
-<text x='16' y='42' fill='#6a737d'>Mirroring over mounting · Base64 delta sync · In-memory shadow validation · Gossip routing</text>
+<text x='16' y='42' fill='#6a737d'>Incremental sync · Private sockets · Registered workers</text>
 <rect x='16' y='56' width='310' height='260' rx='10' fill='#f6f8fa' stroke='#d0d7de'/><text x='28' y='76' fill='#1f2328' font-weight='bold' font-size='13'>developer workstation (0% CPU load)</text>
 <rect x='28' y='86' width='134' height='40' rx='6' fill='#f3e8ff' stroke='#6f42c1' stroke-width='1.5'/><text x='95.0' y='104.0' text-anchor='middle' fill='#1f2328' font-size='11' font-weight='bold'>AI agents</text><text x='95.0' y='118.0' text-anchor='middle' fill='#6a737d' font-size='9.5'>Claude, Codex, AGY</text>
 <rect x='174' y='86' width='138' height='40' rx='6' fill='white' stroke='#1f2328' stroke-width='1.5'/><text x='243.0' y='104.0' text-anchor='middle' fill='#1f2328' font-size='11' font-weight='bold'>editors &amp; CLI</text><text x='243.0' y='118.0' text-anchor='middle' fill='#6a737d' font-size='9.5'>Zed, VSCode, Neovim</text>
@@ -24,13 +24,13 @@
 <line x1='312' y1='232' x2='514' y2='232' stroke='#1d4ed8' stroke-width='1.5' marker-end='url(#n)'/><text x='413.0' y='225' text-anchor='middle' fill='#1d4ed8' font-size='11'>Base64 delta</text>
 <line x1='514' y1='166' x2='312' y2='166' stroke='#1d4ed8' stroke-width='1.5' marker-end='url(#n)'/><text x='413.0' y='159' text-anchor='middle' fill='#1d4ed8' font-size='11'>AST responses</text>
 <text x='420' y='125' text-anchor='middle' fill='#1d4ed8' font-size='10'>RPC: :9400</text>
-<text x='420' y='140' text-anchor='middle' fill='#1d4ed8' font-size='10'>Gossip: :9401 UDP</text>
+<text x='420' y='140' text-anchor='middle' fill='#1d4ed8' font-size='10'>SSH / mTLS</text>
 <text x='420' y='198' text-anchor='middle' fill='#6a737d' font-size='10'>rendezvous hashing</text>
 <text x='420' y='212' text-anchor='middle' fill='#6a737d' font-size='10'>failover on dead node</text>
 <text x='420' y='265' text-anchor='middle' fill='#1d4ed8' font-weight='bold' font-size='11'>&lt; 1 ms RTT</text>
 <text x='420' y='280' text-anchor='middle' fill='#6a737d' font-size='10'>direct socket buffers</text>
 <rect x='514' y='56' width='430' height='260' rx='10' fill='#f6f8fa' stroke='#d0d7de'/><text x='526' y='76' fill='#1f2328' font-weight='bold' font-size='13'>cluster gateway node (1 of 9 · 355 cpus total)</text>
-<rect x='526' y='86' width='120' height='38' rx='6' fill='#fef3c7' stroke='#b45309' stroke-width='1.5'/><text x='586.0' y='103.0' text-anchor='middle' fill='#1f2328' font-size='11' font-weight='bold'>gossip router</text><text x='586.0' y='117.0' text-anchor='middle' fill='#6a737d' font-size='9.5'>UDP broadcast</text>
+<rect x='526' y='86' width='120' height='38' rx='6' fill='#fef3c7' stroke='#b45309' stroke-width='1.5'/><text x='586.0' y='103.0' text-anchor='middle' fill='#1f2328' font-size='11' font-weight='bold'>worker status</text><text x='586.0' y='117.0' text-anchor='middle' fill='#6a737d' font-size='9.5'>private socket</text>
 <line x1='646' y1='105' x2='676' y2='105' stroke='#1f2328' stroke-width='1.5' marker-end='url(#a)'/>
 <rect x='676' y='86' width='134' height='38' rx='6' fill='white' stroke='#1f2328' stroke-width='1.5'/><text x='743.0' y='103.0' text-anchor='middle' fill='#1f2328' font-size='11' font-weight='bold'>worktree mirror</text><text x='743.0' y='117.0' text-anchor='middle' fill='#6a737d' font-size='9.5'>&lt;repo&gt;--wt-&lt;hash&gt;</text>
 <line x1='810' y1='105' x2='836' y2='105' stroke='#1f2328' stroke-width='1.5' marker-end='url(#a)'/>

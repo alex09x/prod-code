@@ -82,7 +82,7 @@ fn parse_remotes_with(
 }
 
 /// Return only endpoints explicitly listed by the operator.
-pub fn discover_auto_nodes_sync() -> Vec<prod_code_protocol::discovery::DiscoveredNode> {
+pub fn discover_auto_nodes_sync() -> Vec<prod_code_protocol::dns::DiscoveredNode> {
     let specs: Vec<_> = ["PROD_CODE_SEEDS", "PROD_CODE_CLUSTER"]
         .iter()
         .filter_map(|name| std::env::var(name).ok())
@@ -90,17 +90,11 @@ pub fn discover_auto_nodes_sync() -> Vec<prod_code_protocol::discovery::Discover
     let seeds = discovery_seeds(None, &specs);
     let mut discovered = Vec::new();
     for seed in seeds {
-        discovered.push(prod_code_protocol::discovery::DiscoveredNode {
+        discovered.push(prod_code_protocol::dns::DiscoveredNode {
             addr: seed,
-            engines: Vec::new(),
-            rss_mb: 0,
             load_per_cpu: 0.0,
-            cpus: 1,
-            mem_total_mb: 0,
             mem_avail_mb: 0,
-            sessions: 0,
             workspaces: Vec::new(),
-            nonce: None,
         });
     }
 

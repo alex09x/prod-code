@@ -12,7 +12,7 @@ use super::super::*;
 use super::common::peer;
 use futures_util::{SinkExt, StreamExt};
 use prod_code_protocol::{
-    HostResources, LoadedWorkspaceInfo, NodeGossip, PROTOCOL_VERSION, PlaceRequest, WireMessage,
+    HostResources, LoadedWorkspaceInfo, PROTOCOL_VERSION, PlaceRequest, WireMessage,
 };
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -241,17 +241,10 @@ async fn active_placement_preview_returns_target_without_redirecting_sessions() 
     state.engine_allowlist = vec!["rust".to_string()];
     state.active_sessions.store(10, Ordering::Relaxed);
     let quiet = peer("quiet:9400", "macos aarch64", &["rust (ra_ap_ide)"], 0.1);
-    let gossip = NodeGossip {
-        addr: quiet.addr.clone(),
-        status: quiet.status,
-        workspaces: quiet.workspaces,
-        peers: Vec::new(),
-        sent_at_ms: 0,
-    };
     state.cluster.write().await.insert(
-        gossip.addr.clone(),
+        quiet.addr.clone(),
         crate::state::PeerEntry {
-            gossip,
+            info: quiet,
             last_seen: Instant::now(),
         },
     );
