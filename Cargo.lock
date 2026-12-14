@@ -1727,6 +1727,7 @@ dependencies = [
  "clap",
  "futures-util",
  "ignore",
+ "libc",
  "prod-code-mcp",
  "prod-code-protocol",
  "prod-code-testkit",

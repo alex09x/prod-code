@@ -108,11 +108,32 @@ fn command(dir: &Path, w: &Worker) -> Result<Command> {
         }
         worker
     };
+    cmd.as_std_mut().process_group(0);
     cmd.current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .kill_on_drop(true);
     Ok(cmd)
+}
+
+/// Terminate the private worker group, including toolchain probes that may
+/// still be populating caches after the gateway returns its first status.
+async fn shutdown(child: &mut tokio::process::Child) {
+    let Some(pid) = child.id().filter(|id| *id > 1) else {
+        return;
+    };
+    // SAFETY: command() puts this owned child in a new process group. Its
+    // group ID is its PID and the child has not yet been reaped.
+    unsafe {
+        libc::killpg(pid as libc::pid_t, libc::SIGTERM);
+    }
+    if timeout(Duration::from_secs(4), child.wait()).await.is_err() {
+        // SAFETY: a timed-out wait leaves the child owned and unreaped.
+        unsafe {
+            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
+        }
+        let _ = child.wait().await;
+    }
 }
 
 type SharedRouter = std::sync::Arc<std::sync::Mutex<prod_code_mcp::cluster::coordinator::Router>>;
@@ -177,7 +198,7 @@ async fn watch(
                     tokio::select! {
                         _=&mut quit=>{
                             update(None);
-                            let _=child.kill().await;
+                            shutdown(&mut child).await;
                             let _=fs::remove_file(&socket);
                             let _=fs::remove_file(&file);
                             return;
@@ -260,10 +281,11 @@ pub(super) async fn serve(dir: &Path) -> Result<()> {
             }
         }
     };
-    for (_, stop, task) in tasks.into_values() {
+    let stopping = tasks.into_values().map(|(_, stop, task)| {
         let _ = stop.send(());
-        let _ = task.await;
-    }
+        task
+    });
+    let _ = futures_util::future::join_all(stopping).await;
     fs::remove_file(path)?;
     drop(control);
     drop(lock);
@@ -271,4 +293,28 @@ pub(super) async fn serve(dir: &Path) -> Result<()> {
         client.write_all(b"ok").await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn worker_shutdown_signals_its_probe_processes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cmd = Command::new("sh");
+        cmd.as_std_mut().process_group(0);
+        let mut child=cmd.current_dir(dir.path()).kill_on_drop(true)
+            .args(["-c", "trap 'wait; exit' TERM; (trap 'touch stopped; exit' TERM; touch started; while :; do sleep 1; done) & wait"])
+            .spawn().unwrap();
+        timeout(Duration::from_secs(4), async {
+            while !dir.path().join("started").exists() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        shutdown(&mut child).await;
+        assert!(dir.path().join("stopped").exists());
+    }
 }
