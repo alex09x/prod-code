@@ -9,8 +9,8 @@
 # and rewrite requests and fixes for rename, macros and unsaved buffers.
 set -euo pipefail
 : "${RUNNER_TEMP:?}"
-revision=8bfc3aae7464810f37354a8211b18ae07d5b735b
-checksum=50721b9b03cbabe0765b1b00c413ce54dd46f45b552139ff06391c152fdfb345
+revision=2f41b74839d33afed0d1fa9f40b747aec475344e
+checksum=444d50444fa862f568432733f0e3ff533a4762fa925d3412f3c7c64080a63533
 bin="$RUNNER_TEMP/test-language-tools/bin"
 mkdir -p "$bin"
 if test -x "$bin/ridx-driver" && test -x "$bin/ridx" &&
