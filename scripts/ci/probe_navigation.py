@@ -146,8 +146,23 @@ def typescript_class(root, env):
         assert elapsed < 10 and result.returncode == 0 and f"index.ts:{line}:" in result.stdout
 
 
+def typescript_batch(root, env):
+    names = [f"computeItem{i:02}" for i in range(15)]
+    files = {f"src/{name}.ts": f"export function {name}() {{ return {i}; }}\n"
+             for i, name in enumerate(names)}
+    files.update({"package.json": '{"name":"example"}', "tsconfig.json": '{"include":["src"]}'})
+    write(root, files)
+    args = [word for name in names for word in ("--symbol", name)]
+    result, elapsed = query(root, env, *args, timeout=10)
+    assert elapsed < 10 and result.returncode == 0, result.stdout
+    sections = result.stdout.split("=== [")[1:]
+    assert len(sections) == len(names), result.stdout
+    for section, name in zip(sections, names, strict=True):
+        assert f"src/{name}.ts:1:" in section, section
+
+
 CASES = {"2196": trait_methods, "2204": iterator_method, "2205": git_dependency,
-         "2194": monorepo, "2212": typescript_class}
+         "2194": monorepo, "2212": typescript_class, "2213": typescript_batch}
 
 
 if __name__ == "__main__":
