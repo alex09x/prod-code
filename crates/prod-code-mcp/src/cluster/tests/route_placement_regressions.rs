@@ -45,8 +45,8 @@ async fn issue_1330_remembered_mac_moves_when_linux_returns() {
     assert_eq!(chosen, linux.addr);
     assert_eq!(
         mac.requests.lock().unwrap().len(),
-        1,
-        "stale recommendation was exercised"
+        0,
+        "the worker must not choose its replacement"
     );
     assert_eq!(load_placement(&path).workspaces[&key], linux.addr);
     assert_eq!(
@@ -71,7 +71,8 @@ async fn issue_1330_recommendation_respects_preference_and_pressure() {
             .unwrap(),
         linux.addr
     );
-    assert_eq!(mac.requests.lock().unwrap().len(), 1);
+    assert!(mac.requests.lock().unwrap().is_empty());
+    assert!(linux.requests.lock().unwrap().is_empty());
     linux.state.lock().unwrap().host.storage_free_millis = Some(1);
     assert_eq!(
         pick_node_with(&nodes, &key, Some("go"), None, None)
