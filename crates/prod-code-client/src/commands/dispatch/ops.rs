@@ -20,6 +20,7 @@ use std::path::PathBuf;
 
 pub async fn dispatch_ops(cmd: Commands, cx: &DispatchContext<'_>) -> Result<()> {
     match cmd {
+        Commands::Setup(_) => unreachable!("handled before placement"),
         Commands::Lsp {
             reconnect,
             watchdog_secs,

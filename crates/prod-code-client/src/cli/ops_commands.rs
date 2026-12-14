@@ -16,6 +16,8 @@ use std::path::PathBuf;
 /// Process, cluster and maintenance commands.
 #[derive(Subcommand, Debug)]
 pub enum OpsCommands {
+    /// Try a gateway over SSH until Ctrl-C. Only the named SSH alias is used.
+    Setup(crate::setup::Trial),
     /// Check one explicit --remote without syncing this checkout.
     Doctor {
         /// Run an isolated failing test, definition lookup and passing test.

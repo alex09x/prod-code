@@ -20,6 +20,7 @@ mod doctor;
 mod lsp_bridge;
 mod package;
 mod pin;
+mod setup;
 mod timing;
 mod update;
 mod validation;
@@ -46,11 +47,10 @@ async fn main() {
 }
 
 async fn run_cli() -> Result<()> {
-    // Measure startup separately from the query under `PROD_CODE_TIMING=1`.
     let mut startup = QueryTiming::labelled("startup");
     let (cli, remote_typed, drop) = cli::argv::parse_any(env::args().collect());
-    if let Some(Commands::Ops(OpsCommands::Doctor { language })) = &cli.command {
-        return doctor::run(&cli, remote_typed, language.as_deref()).await;
+    if let Some(result) = setup::early(&cli, remote_typed).await {
+        return result;
     }
     startup.mark("parse_args");
 

@@ -29,7 +29,7 @@ pub async fn run(cli: &crate::Cli, explicit: bool, language: Option<&str>) -> Re
         .next()
         .context("no address for the requested gateway")?
         .to_string();
-    probe(&address, language).await
+    probe(&address, language, None).await
 }
 
 async fn call(dir: &Path, address: &str, args: &[&str]) -> Result<Output> {
@@ -69,7 +69,7 @@ fn executor(report: &Value, address: &str) -> Result<String> {
         .to_owned())
 }
 
-pub(crate) async fn probe(address: &str, language: Option<&str>) -> Result<()> {
+pub(crate) async fn probe(address: &str, language: Option<&str>, pid: Option<u32>) -> Result<()> {
     let dir = tempfile::Builder::new()
         .prefix("prod-code-doctor-")
         .tempdir()?;
@@ -81,6 +81,12 @@ pub(crate) async fn probe(address: &str, language: Option<&str>) -> Result<()> {
         "status came from an unexpected node"
     );
     let version = status["version"].as_str().unwrap_or("unknown");
+    if let Some(pid) = pid {
+        ensure!(
+            status["server_pid"] == pid && version == env!("CARGO_PKG_VERSION"),
+            "the forwarded gateway does not match the trial process"
+        );
+    }
     println!(
         "Gateway {address} · {version} · {}",
         status["detected_engines"]
