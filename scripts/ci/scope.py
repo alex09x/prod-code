@@ -188,7 +188,16 @@ VALID_FLAGS = {"true", "false"}
 VALID_SCOPES = {"docs", "version", "affected", "full"}
 
 
-def verify_ci_results(needs: dict) -> None:
+def verify_ci_results(needs: dict, event: str = "") -> None:
+    reuse = needs.get("reuse", {})
+    run_id = (reuse.get("outputs") or {}).get("run_id")
+    if run_id:
+        if event != "push" or reuse.get("result") != "success" or not re.fullmatch("[1-9][0-9]*", run_id):
+            raise AssertionError("Invalid source for reused checks")
+        for job in ("plan", "lint", "warm", "test", "macos-signatures"):
+            if needs.get(job, {}).get("result") != "skipped":
+                raise AssertionError(f"Unexpected {job} result during reuse")
+        return
     if needs.get("plan", {}).get("result") != "success":
         raise AssertionError(f"plan did not succeed: {needs}")
     outputs = needs["plan"].get("outputs") or {}

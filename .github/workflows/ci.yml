@@ -29,7 +29,30 @@ env:
   GOTOOLCHAIN: go1.27.1
 
 jobs:
+  reuse:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run_id: ${{ steps.match.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: match
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 scripts/ci/reuse.py
+
   plan:
+    needs: reuse
+    if: >-
+      !cancelled() && (needs.reuse.result != 'success' || needs.reuse.outputs.run_id == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -70,7 +93,8 @@ jobs:
 
   lint:
     needs: plan
-    if: needs.plan.outputs.run_lint == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -104,7 +128,8 @@ jobs:
 
   warm:
     needs: plan
-    if: needs.plan.outputs.run_warm == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_warm == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -257,7 +282,8 @@ jobs:
 
   macos-signatures:
     needs: plan
-    if: needs.plan.outputs.run_macos == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_macos == 'true'
     name: Native macOS installer signature acceptance
     runs-on: macos-15
     timeout-minutes: 60
@@ -295,7 +321,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [plan, lint, warm, test, macos-signatures]
+    needs: [reuse, plan, lint, warm, test, macos-signatures]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -310,5 +336,14 @@ jobs:
           import json, os, sys
           sys.path.insert(0, "scripts/ci")
           from scope import verify_ci_results
-          verify_ci_results(json.loads(os.environ["RESULTS"]))
+          verify_ci_results(json.loads(os.environ["RESULTS"]), os.environ["GITHUB_EVENT_NAME"])
           PY
+      - id: tested
+        if: github.event_name == 'pull_request'
+        run: echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+      - name: Verified PR ${{ github.event.pull_request.number }} tree ${{ steps.tested.outputs.tree }}
+        if: github.event_name == 'pull_request'
+        run: echo "Recorded the tested merge tree."
+      - name: Show reused PR checks
+        if: needs.reuse.outputs.run_id != ''
+        run: echo 'Checks from ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ needs.reuse.outputs.run_id }}' >> "$GITHUB_STEP_SUMMARY"
