@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag reachable from main
+        description: Existing release tag, or main to stage the current commit without publishing
         required: true
         type: string
       publish:
@@ -48,6 +48,7 @@ jobs:
       - id: release
         env:
           RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          STAGE_MAIN: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag == 'main' && !inputs.publish }}
         run: python3 scripts/ci/plan.py release
       - name: Require successful main CI before publishing
         if: github.event_name == 'push' || inputs.publish
@@ -151,7 +152,7 @@ jobs:
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ (github.event_name == 'push' || inputs.publish) && github.token || '' }}
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ needs.plan.outputs.tag }}
       RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}
