@@ -19,6 +19,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod clients;
 mod startup;
 mod supervisor;
 
@@ -42,6 +43,15 @@ pub enum Action {
     },
     /// Print the cached health of all workers.
     List,
+    /// Print a client configuration preview. Does not edit settings.
+    Config {
+        #[arg(value_parser=["codex","claude","qwen","antigravity","vscode","zed"])]
+        client: String,
+        #[arg(long)]
+        node: String,
+        #[arg(long, default_value = "rust")]
+        language: String,
+    },
     /// Remove a registered worker without deleting project data.
     Remove { name: String },
     /// Start the coordinator in the background.
@@ -159,6 +169,14 @@ fn save(dir: &Path, workers: &[Worker]) -> Result<()> {
 
 pub async fn run(action: &Action) -> Result<()> {
     let dir = root()?;
+    if let Action::Config {
+        client,
+        node,
+        language,
+    } = action
+    {
+        return clients::preview(client, node, language, &read(&dir)?);
+    }
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -279,6 +297,7 @@ pub async fn run(action: &Action) -> Result<()> {
             }
         }
         Action::Serve => bail!("already serving"),
+        Action::Config { .. } => unreachable!("preview returned before registry edits"),
     }
     Ok(())
 }
