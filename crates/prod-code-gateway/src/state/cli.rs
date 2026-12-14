@@ -21,13 +21,17 @@ mod tests;
     about = "Remote Code Intelligence Gateway"
 )]
 pub struct ServerCli {
-    /// Bind address (IP:port). Defaults to 0.0.0.0:9400.
-    #[arg(short, long, env = "PROD_CODE_BIND", default_value = "0.0.0.0:9400")]
+    /// Bind address. Use loopback behind an SSH tunnel by default.
+    #[arg(short, long, env = "PROD_CODE_BIND", default_value = "127.0.0.1:9400")]
     pub bind: SocketAddr,
 
     /// Optional Unix domain socket path to bind for local transport.
     #[arg(long, env = "PROD_CODE_SOCKET")]
     pub socket_path: Option<PathBuf>,
+
+    /// Serve a private Unix socket without opening any TCP listener.
+    #[arg(long, requires = "socket_path")]
+    pub socket_only: bool,
 
     /// Workspace root storage directory on server.
     #[arg(
@@ -111,8 +115,7 @@ pub struct ServerCli {
     #[arg(long, env = "PROD_CODE_SHADOW_DIR")]
     pub shadow_dir: Option<PathBuf>,
 
-    /// Other gateways of the cluster (`host:port,host:port`); membership then spreads by
-    /// gossip, so listing one live peer is enough.
+    /// Legacy static peer addresses. Workers no longer discover peers.
     #[arg(long, env = "PROD_CODE_PEERS", default_value = "")]
     pub peers: String,
 
@@ -174,6 +177,14 @@ pub struct ServerCli {
 }
 
 impl ServerCli {
+    pub(crate) fn validate_listener(&self, mode: prod_code_protocol::tls::TlsMode) -> Result<()> {
+        anyhow::ensure!(
+            self.bind.ip().is_loopback() || mode == prod_code_protocol::tls::TlsMode::Mutual,
+            "non-loopback bind requires mutual TLS. For SSH use --bind 127.0.0.1:9400"
+        );
+        Ok(())
+    }
+
     /// Effective timeout for pruning stale worktree directories, in seconds (0 disables).
     pub fn effective_prune_worktree_secs(&self) -> u64 {
         match self.prune_worktree_days {

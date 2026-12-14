@@ -24,6 +24,8 @@ pub(crate) async fn run_announcing(
     cli: ServerCli,
     bound_tx: Option<tokio::sync::oneshot::Sender<std::net::SocketAddr>>,
 ) -> Result<()> {
+    let tls_mode = prod_code_protocol::tls::TlsMode::from_env()?;
+    cli.validate_listener(tls_mode)?;
     let auth_token = prod_code_protocol::transport::try_auth_token()?;
     ensure_blocking_stdio();
     prefer_rustup_toolchain();
@@ -119,7 +121,6 @@ pub(crate) async fn run_announcing(
         Some(reason) => tracing::info!(reason, "shadow runs: in-place mode"),
     });
 
-    let tls_mode = prod_code_protocol::tls::TlsMode::from_env()?;
     let server_tls = prod_code_protocol::tls::ServerTlsConfig::from_env()?;
     let tls_acceptor = if let Some(tls_cfg) = server_tls {
         Some(tls_cfg.build_acceptor()?)
@@ -148,11 +149,22 @@ pub(crate) async fn run_announcing(
     );
 
     let state = Arc::new(state);
-    let listener = TcpListener::bind(cli.bind).await?;
-    // The address it actually bound, not the one it was asked for: with a port of 0, or an
-    // interface that resolves to something else, those differ and only this one is reachable.
-    let bound = listener.local_addr().unwrap_or(cli.bind);
-    tracing::info!("prod-code gateway listening on {bound}");
+    let listener = if cli.socket_only {
+        anyhow::ensure!(
+            cli.socket_path.is_some(),
+            "--socket-only requires --socket-path"
+        );
+        None
+    } else {
+        Some(TcpListener::bind(cli.bind).await?)
+    };
+    let bound = if let Some(tcp) = &listener {
+        let bound = tcp.local_addr()?;
+        tracing::info!("prod-code gateway listening on {bound}");
+        bound
+    } else {
+        cli.bind
+    };
 
     let peers: Vec<String> = cli
         .peers
@@ -176,8 +188,6 @@ pub(crate) async fn run_announcing(
         }
     }
     tracing::info!(advertise, peers = ?peers, "cluster identity");
-    tokio::spawn(gossip_loop(Arc::clone(&state)));
-    tokio::spawn(discovery_loop(Arc::clone(&state)));
     // Kept, so that a shutdown waits for the queued telemetry to reach disk (#1486).
     let metrics_writer = state
         .metrics
@@ -310,7 +320,12 @@ pub(crate) async fn run_announcing(
 
     loop {
         tokio::select! {
-            accepted = listener.accept() => {
+            accepted = async {
+                match &listener {
+                    Some(tcp) => tcp.accept().await,
+                    None => std::future::pending().await,
+                }
+            } => {
                 let (socket, addr) = match accepted {
                     Ok(pair) => pair,
                     Err(e) => {

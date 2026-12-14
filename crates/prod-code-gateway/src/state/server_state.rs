@@ -63,10 +63,6 @@ pub struct PeerEntry {
 
 /// How long a silent peer still counts as alive.
 pub(crate) const PEER_ALIVE: std::time::Duration = std::time::Duration::from_secs(30);
-/// How long a silent peer stays in the cluster before eviction.
-pub(crate) const PEER_EVICT: std::time::Duration = std::time::Duration::from_secs(60);
-/// Heartbeat period.
-pub(crate) const GOSSIP_PERIOD: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl ServerState {
     pub fn new(storage_root: PathBuf) -> Self {

@@ -63,7 +63,7 @@ PLIST=$(cat <<PL
     <key>ProgramArguments</key>
     <array>
         <string>__HOME__/.local/bin/prod-code-server</string>
-        <string>--bind</string><string>0.0.0.0:9400</string>
+        <string>--bind</string><string>127.0.0.1:9400</string>
         <string>--storage</string><string>__HOME__/prod-code-storage/workspaces</string>
         <string>--advertise</string><string>$ADV</string>
         <string>--peers</string><string>$PEERS</string>

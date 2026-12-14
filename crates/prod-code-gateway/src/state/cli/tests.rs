@@ -12,6 +12,21 @@ use super::*;
 use crate::state::config::{GatewayConfigFile, PrometheusConfig};
 
 #[test]
+fn network_listeners_require_explicit_trust_or_mutual_tls() {
+    use prod_code_protocol::tls::TlsMode;
+    let mut cli = ServerCli::try_parse_from(["gateway"]).unwrap();
+    assert!(cli.bind.ip().is_loopback());
+    assert!(cli.validate_listener(TlsMode::Auto).is_ok());
+    for addr in ["0.0.0.0:9400", "[::]:9400", "192.0.2.10:9400"] {
+        cli.bind = addr.parse().unwrap();
+        assert!(cli.validate_listener(TlsMode::Auto).is_err());
+        assert!(cli.validate_listener(TlsMode::Disabled).is_err());
+        assert!(cli.validate_listener(TlsMode::Strict).is_err());
+        assert!(cli.validate_listener(TlsMode::Mutual).is_ok());
+    }
+}
+
+#[test]
 fn rust_only_accepts_ridx() {
     assert_eq!(
         ServerCli::try_parse_from(["gateway"]).unwrap().rust_server,
