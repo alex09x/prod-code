@@ -16,6 +16,12 @@ use std::path::PathBuf;
 /// Process, cluster and maintenance commands.
 #[derive(Subcommand, Debug)]
 pub enum OpsCommands {
+    /// Check one explicit --remote without syncing this checkout.
+    Doctor {
+        /// Run an isolated failing test, definition lookup and passing test.
+        #[arg(long, value_parser = ["go", "rust"])]
+        language: Option<String>,
+    },
     /// Run as an editor's language server (stdio LSP). The language server (ridx,
     /// gopls, clangd, basedpyright, the TypeScript server, sourcekit-lsp) runs on the node
     Lsp {

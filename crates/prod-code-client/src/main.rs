@@ -16,6 +16,7 @@ use std::env;
 mod cert;
 mod cli;
 pub mod commands;
+mod doctor;
 mod lsp_bridge;
 mod package;
 mod pin;
@@ -45,11 +46,12 @@ async fn main() {
 }
 
 async fn run_cli() -> Result<()> {
-    // Everything down to the dispatch below runs on every invocation, whatever the
-    // subcommand, and until this timer existed none of it was measured: the query timer
-    // starts after it. See the report on stderr under `PROD_CODE_TIMING=1`.
+    // Measure startup separately from the query under `PROD_CODE_TIMING=1`.
     let mut startup = QueryTiming::labelled("startup");
     let (cli, remote_typed, drop) = cli::argv::parse_any(env::args().collect());
+    if let Some(Commands::Ops(OpsCommands::Doctor { language })) = &cli.command {
+        return doctor::run(&cli, remote_typed, language.as_deref()).await;
+    }
     startup.mark("parse_args");
 
     // The workspace's configuration, its node pin included, is read before any endpoint is
