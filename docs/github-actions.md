@@ -6,6 +6,12 @@ environment; PR jobs have a read-only token and no signing credentials.
 
 ## Pull requests and main
 
+To stage a release before tagging, run **Native release** from main with
+the tag field set to `main` and publication unchecked. This builds the
+checked-out main commit and derives the version from its Cargo manifest.
+Check all native jobs and the generated notes before tagging that same
+commit. Publication still requires a version tag and green push CI.
+
 `CI` runs on pull requests, pushes to main and manual dispatch. It checks Rust
 formatting, runs workspace Clippy and existing Rust unit, binary, integration and
 documentation tests. The integration targets are split into bounded shards to

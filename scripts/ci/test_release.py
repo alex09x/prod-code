@@ -98,6 +98,17 @@ class ReleaseBoundaries(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("tag", "v1.2.3")
 
+    def test_pre_tag_stage_requires_a_main_commit_and_explicit_dry_run(self):
+        self.repository()
+        self.git("tag", "-d", "v1.2.3")
+        stage = release_input(self.root, "main", stage_main=True)
+        self.assertEqual(stage, {"tag": "v1.2.3", "version": "1.2.3", "commit": self.git("rev-parse", "HEAD")})
+        with self.assertRaises(ValueError):
+            release_input(self.root, "main")
+        self.git("commit", "--allow-empty", "-m", "not on main")
+        with self.assertRaises(subprocess.CalledProcessError):
+            release_input(self.root, "main", stage_main=True)
+
     def test_release_tag_must_match_approved_main_commit_and_version(self):
         self.repository()
         self.assertEqual(

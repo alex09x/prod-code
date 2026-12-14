@@ -19,6 +19,7 @@ Register each worker before sending it work. [Worker setup](docs/workers.md) cov
 - Worker selection uses explicitly configured endpoints. Cached addresses and multicast announcements no longer register machines.
 
 ### Added
+- Maintainers can stage a native build from main and inspect release notes before creating the publication tag (#2240).
 - The coordinator chooses registered workers over a private Unix socket. It excludes snapshots older than 15 seconds and prefers workers with the required tools and a warm copy of the project (#2233).
 - Enable login startup with `prod-code node autostart enable` on Linux or macOS. Use `prod-code node restart` after upgrading the client (#2234).
 - Use `prod-code node add --local --engines swift` to opt into a local worker. The coordinator connects to the worker over a private Unix socket (#2228).

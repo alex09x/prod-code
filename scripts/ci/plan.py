@@ -154,10 +154,12 @@ def plan_ci(metadata, root, event_name="", base_sha="", head_sha="HEAD"):
     return full()
 
 
-def release_input(root, tag):
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+def release_input(root, tag, *, stage_main=False):
+    staging = stage_main and tag == "main"
+    if not staging and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError("release tag must be vMAJOR.MINOR.PATCH")
-    commit = command("git", "rev-parse", f"refs/tags/{tag}^{{commit}}", cwd=root)
+    ref = "HEAD" if staging else f"refs/tags/{tag}^{{commit}}"
+    commit = command("git", "rev-parse", ref, cwd=root)
     subprocess.run(
         ["git", "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main"],
         cwd=root,
@@ -166,7 +168,9 @@ def release_input(root, tag):
     manifest = command("git", "show", f"{commit}:Cargo.toml", cwd=root)
     section = manifest.split("[workspace.package]", 1)[1].split("\n[", 1)[0]
     version = re.search(r'^version\s*=\s*"([^"]+)"\s*$', section, re.MULTILINE)
-    if version is None or version[1] != tag[1:]:
+    if staging and version and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version[1]):
+        tag = "v" + version[1]
+    if version is None or version[1] != tag[1:] or tag == "main":
         raise ValueError("tag does not match the committed workspace version")
     return {"tag": tag, "commit": commit, "version": version[1]}
 
@@ -243,7 +247,8 @@ def main():
         for key, value in planned.items():
             emit(key, value)
     elif args.mode == "release":
-        for name, value in release_input(args.root, os.environ["RELEASE_TAG"]).items():
+        stage_main = os.environ.get("STAGE_MAIN") == "true"
+        for name, value in release_input(args.root, os.environ["RELEASE_TAG"], stage_main=stage_main).items():
             emit(name, value)
     else:
         row = json.loads(os.environ["TEST_SHARD"])
