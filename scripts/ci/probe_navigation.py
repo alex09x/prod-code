@@ -81,7 +81,22 @@ impl Manager for Local {
             assert f"fn {method}(&self)" in result.stdout and "fn cancel" not in result.stdout
 
 
-CASES = {"2196": trait_methods}
+def iterator_method(root, env):
+    write(root, {"Cargo.toml": MANIFEST + '[dependencies]\nnuid="=0.5.0"\n',
+                 "src/lib.rs": """pub struct SampleSequence;
+impl Iterator for SampleSequence {
+    type Item = String;
+    fn next(&mut self) -> Option<String> { Some(nuid::next().to_string()) }
+}
+"""})
+    subprocess.run(["mitts", "check"], cwd=root, env=env, check=True, timeout=120)
+    for tail in [[], ["--symbol", "SampleSequence"]]:
+        result, _ = query(root, env, "--no-body", "--symbol", "SampleSequence::next", *tail)
+        assert result.returncode == 0 and "src/lib.rs:4:8" in result.stdout
+        assert "nuid-0.5.0" not in result.stdout
+
+
+CASES = {"2196": trait_methods, "2204": iterator_method}
 
 
 if __name__ == "__main__":
