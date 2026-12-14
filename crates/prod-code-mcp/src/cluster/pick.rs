@@ -21,6 +21,16 @@ use super::selection::{
     rendezvous_order, runs_os, status_fits,
 };
 
+fn engine_hint(engine: &str) -> String {
+    if engine == "shell" {
+        return "for a mixed directory, select a file of the intended language, e.g. \
+                `prod-code lint --path scripts/ci/plan.py`, or run \
+                `prod-code exec --no-pull -- ruff check scripts/ci` for its Python files"
+            .into();
+    }
+    format!("add a node with the {engine} language server installed")
+}
+
 /// Chooses the gateway for `workspace_name` among `nodes`: the remembered placement when it
 /// is still one of the nodes, alive and able to serve `engine`, otherwise the quietest alive
 /// node that can serve `engine`, in rendezvous order, which is then remembered. A single
@@ -263,8 +273,9 @@ pub(crate) async fn pick_node_policy(
                 listed(&unsupported)
             ),
             (None, Some(engine)) if !unsupported.is_empty() => anyhow!(
-                "no reachable gateway serves {engine} (reachable without it: {}); add a node with the {engine} language server installed",
-                listed(&unsupported)
+                "no reachable gateway serves {engine} (reachable without it: {}); {}",
+                listed(&unsupported),
+                engine_hint(engine)
             ),
             _ => match first_failure.as_ref() {
                 Some(why) => {
@@ -330,7 +341,8 @@ pub(crate) async fn pick_node_policy(
         && !status_fits(&status, Some(engine), os)
     {
         return Err(anyhow!(
-            "no reachable gateway serves {engine} (reachable without it: {only}); add a node with the {engine} language server installed"
+            "no reachable gateway serves {engine} (reachable without it: {only}); {}",
+            engine_hint(engine)
         ));
     }
     Ok(*only)
