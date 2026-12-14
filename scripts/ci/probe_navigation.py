@@ -121,7 +121,22 @@ pub fn store() { RemoteCollection::new_param().add(RecordType); }
         print(name, line)
 
 
-CASES = {"2196": trait_methods, "2204": iterator_method, "2205": git_dependency}
+def monorepo(root, env):
+    write(root, {
+        "package.json": '{"private":true,"workspaces":["packages/*"]}',
+        "tsconfig.json": '{"include":["packages/**/*.ts"]}',
+        "packages/core/package.json": '{"name":"core"}',
+        "packages/core/index.ts": "export function readLedger() { return 27; }\n",
+        "packages/app/package.json": '{"name":"app"}',
+        "packages/app/index.ts": "import {readLedger} from '../core';\nreadLedger();\n",
+    })
+    result, elapsed = query(root, env, "--symbol", "readLedger", timeout=10)
+    assert elapsed < 10 and result.returncode == 0
+    assert "packages/core/index.ts:1:" in result.stdout
+
+
+CASES = {"2196": trait_methods, "2204": iterator_method, "2205": git_dependency,
+         "2194": monorepo}
 
 
 if __name__ == "__main__":
