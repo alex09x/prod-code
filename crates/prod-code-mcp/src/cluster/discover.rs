@@ -23,7 +23,7 @@ use tokio_util::codec::Framed;
 
 use super::placement::{load_placement, placement_path, save_placement};
 use super::routing::PROBE_TIMEOUT;
-use super::selection::is_alive;
+
 
 /// Asks one node for the cluster as it sees it (gossip view).
 pub async fn cluster_view(addr: SocketAddr) -> Result<ClusterResponse> {
@@ -120,134 +120,20 @@ pub(crate) struct ClusterCache {
     pub(crate) nodes: Vec<String>,
 }
 
-/// The nodes of the cluster starting from the configured seeds: the first seed that
-/// answers is asked for its gossip view and every live member is added; the result is
-/// cached so a cluster whose seeds are down is still known. One seed address is enough.
+/// Only explicit endpoints participate. Old placements cannot enroll a worker.
 pub async fn discover_nodes(seeds: &[SocketAddr]) -> Vec<SocketAddr> {
-    discover_nodes_with_paths(
-        seeds,
-        placement_path().as_deref(),
-        cluster_cache_path().as_deref(),
-    )
-    .await
+    discover_nodes_with_paths(seeds, None, None).await
 }
 
 pub async fn discover_nodes_with_paths(
     seeds: &[SocketAddr],
-    placement_file: Option<&Path>,
-    cache_file: Option<&Path>,
+    _placement_file: Option<&Path>,
+    _cache_file: Option<&Path>,
 ) -> Vec<SocketAddr> {
-    // Fast path: UDP discovery (multicast + unicast probes, 250ms).
-    let udp_nodes = tokio::task::spawn_blocking({
-        let seeds = seeds.to_vec();
-        move || prod_code_protocol::discovery::discover_addrs(&seeds)
-    })
-    .await
-    .unwrap_or_default();
-
-    let mut nodes: Vec<SocketAddr> = seeds.to_vec();
-    for addr in &udp_nodes {
+    let mut nodes = Vec::new();
+    for addr in seeds {
         if !nodes.contains(addr) {
             nodes.push(*addr);
-        }
-    }
-
-    let mut probe_seeds: Vec<SocketAddr> = seeds.to_vec();
-    let mut remembered_nodes: Vec<SocketAddr> = Vec::new();
-
-    if let Some(path) = placement_file {
-        let placement = load_placement(path);
-        for addr in placement.workspaces.values() {
-            if !remembered_nodes.contains(addr) {
-                remembered_nodes.push(*addr);
-            }
-            if !probe_seeds.contains(addr) {
-                probe_seeds.push(*addr);
-            }
-        }
-    }
-    if let Some(path) = cache_file
-        && let Ok(bytes) = std::fs::read(path)
-        && let Ok(cache) = serde_json::from_slice::<ClusterCache>(&bytes)
-    {
-        for n in cache.nodes {
-            if let Ok(addr) = n.parse::<SocketAddr>()
-                && !probe_seeds.contains(&addr)
-            {
-                probe_seeds.push(addr);
-            }
-        }
-    }
-
-    let mut learned = false;
-    for seed in &probe_seeds {
-        if let Ok(view) = cluster_view(*seed).await {
-            for n in view.nodes.iter().filter(|n| n.alive) {
-                if let Ok(addr) = n.addr.parse::<SocketAddr>()
-                    && !nodes.contains(&addr)
-                {
-                    nodes.push(addr);
-                }
-            }
-            learned = true;
-            break;
-        }
-    }
-
-    let unprobed: Vec<SocketAddr> = remembered_nodes
-        .iter()
-        .copied()
-        .filter(|r| !nodes.contains(r))
-        .collect();
-    if !unprobed.is_empty() {
-        let checks = futures_util::future::join_all(unprobed.iter().map(|r| is_alive(*r))).await;
-        for (remembered, alive) in unprobed.into_iter().zip(checks) {
-            if alive && !nodes.contains(&remembered) {
-                nodes.push(remembered);
-            }
-        }
-    }
-
-    if learned && let Some(path) = placement_file {
-        let mut placement = load_placement(path);
-        let live_addrs: std::collections::HashSet<SocketAddr> = nodes.iter().copied().collect();
-        let before = placement.workspaces.len();
-        placement
-            .workspaces
-            .retain(|_, addr| live_addrs.contains(addr));
-        if placement.workspaces.len() < before {
-            save_placement(path, &placement);
-        }
-    }
-
-    if let Some(path) = cache_file {
-        if learned {
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let cache = ClusterCache {
-                nodes: nodes.iter().map(|n| n.to_string()).collect(),
-            };
-            if let Ok(bytes) = serde_json::to_vec_pretty(&cache) {
-                let _ = std::fs::write(path, bytes);
-            }
-        } else {
-            if let Ok(bytes) = std::fs::read(path)
-                && let Ok(cache) = serde_json::from_slice::<ClusterCache>(&bytes)
-            {
-                for n in cache.nodes {
-                    if let Ok(addr) = n.parse::<SocketAddr>()
-                        && !nodes.contains(&addr)
-                    {
-                        nodes.push(addr);
-                    }
-                }
-            }
-            for addr in &remembered_nodes {
-                if !nodes.contains(addr) {
-                    nodes.push(*addr);
-                }
-            }
         }
     }
     nodes
