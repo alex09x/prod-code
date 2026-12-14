@@ -66,8 +66,7 @@ fn is_busy_analyzer_timeout(msg: &str) -> bool {
         || msg.contains("(including sync and engine load)")
 }
 
-/// Run a 250ms UDP discovery probe (multicast + unicast to the old address) and return
-/// the best live node that can serve this workspace's engine and OS requirements.
+/// Check the configured endpoints for a compatible live worker.
 ///
 /// Routing priority:
 /// 1. Only consider nodes that support the required engine and OS (e.g., Swift requires macOS)
@@ -90,12 +89,7 @@ pub async fn rediscover_node(old: SocketAddr, workspace_root: &Path) -> Option<S
         old,
         workspace_root,
         crate::cluster::known_cluster_nodes(),
-        |seeds| async move {
-            tokio::task::spawn_blocking(move || prod_code_protocol::discovery::discover(&seeds))
-                .await
-                .ok()
-                .unwrap_or_default()
-        },
+        |_| async { Vec::new() },
         crate::cluster::node_status,
     )
     .await

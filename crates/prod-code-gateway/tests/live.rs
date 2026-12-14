@@ -1831,16 +1831,11 @@ async fn an_idle_workspace_is_evicted_and_comes_back() {
     );
 }
 
-/// Two gateways that know about each other: gossip, the merged cluster view, and placing a
-/// workspace on the node that can actually serve it.
+/// A worker knows only itself. The client picks a registered worker by engine.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn two_gateways_find_each_other_and_place_work() {
-    use futures_util::{SinkExt, StreamExt};
-    use prod_code_protocol::{PlaceRequest, ProdCodeCodec, WireMessage};
-    use tokio_util::codec::Framed;
+async fn two_gateways_stay_private_and_the_client_places_work() {
+    use prod_code_mcp::cluster::{cluster_view, pick_node_with};
 
-    // Each one is told the other's address and which engines it is allowed to serve, so the
-    // placement question has a right answer that is not "me".
     let rust_port = free_port();
     let go_port = free_port();
     let rust_node = Gateway::start_with(&[
@@ -1856,70 +1851,15 @@ async fn two_gateways_find_each_other_and_place_work() {
         ("PROD_CODE_ADVERTISE", &go_port.to_string()),
     ]);
 
-    // Gossip runs every few seconds; wait for the Rust node to hear about the Go one.
-    let deadline = Instant::now() + Duration::from_secs(40);
-    let mut nodes = 0usize;
-    let mut listening = false;
-    while Instant::now() < deadline {
-        let Ok(stream) = tokio::net::TcpStream::connect(rust_port).await else {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            continue;
-        };
-        listening = true;
-        let mut framed = Framed::new(stream, ProdCodeCodec::new());
-        framed
-            .send(WireMessage::ClusterRequest)
-            .await
-            .expect("send cluster");
-        if let Some(Ok(WireMessage::ClusterResponse(cluster))) = framed.next().await {
-            nodes = cluster.nodes.len();
-            if nodes >= 2 {
-                let engines: Vec<String> = cluster
-                    .nodes
-                    .iter()
-                    .flat_map(|node| node.status.detected_engines.clone())
-                    .collect();
-                if engines.iter().any(|e| e.contains("go")) {
-                    break;
-                }
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+    let registered = [rust_port, go_port];
+    for addr in registered {
+        let cluster = cluster_view(addr).await.expect("worker responds");
+        assert_eq!(cluster.nodes.len(), 1, "no automatic peer registration");
     }
-    assert!(
-        listening,
-        "the Rust gateway never started listening before the gossip deadline"
-    );
-    assert!(
-        nodes >= 2,
-        "the two gateways never found each other (saw {nodes} node(s))"
-    );
-
-    // Go work does not belong on a Rust-only node, and the answer says where it does belong.
-    let stream = tokio::net::TcpStream::connect(rust_port)
+    let node = pick_node_with(&registered, "a-go-project", Some("go"), None, None)
         .await
-        .expect("connect");
-    let mut framed = Framed::new(stream, ProdCodeCodec::new());
-    framed
-        .send(WireMessage::PlaceRequest(PlaceRequest {
-            workspace_name: "a-go-project".to_string(),
-            engine: Some("go".to_string()),
-            os: None,
-            rebalance_active: false,
-        }))
-        .await
-        .expect("send place");
-    match framed.next().await {
-        Some(Ok(WireMessage::PlaceResponse(place))) => {
-            let node = place.node.unwrap_or_default();
-            assert!(
-                node.contains(&go_port.port().to_string()),
-                "Go work is placed on the Go node, not here: {node} ({})",
-                place.reason
-            );
-        }
-        other => panic!("unexpected answer to a placement request: {other:?}"),
-    }
+        .expect("select the registered Go worker");
+    assert_eq!(node, go_port);
 
     drop(go_node);
     drop(rust_node);

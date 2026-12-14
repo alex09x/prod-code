@@ -495,6 +495,7 @@ instance = "gateway-custom-1"
         socket_path: None,
         storage: std::path::PathBuf::from("/srv/prod-code/workspaces"),
         rust_server: "ridx".into(),
+        socket_only: false,
         idle_evict_secs: 1800,
         engine_reserve_mib: 0,
         no_admission: false,

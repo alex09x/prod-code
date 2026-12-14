@@ -5,7 +5,12 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/prod-code-server
+DynamicUser=yes
+StateDirectory=prod-code
+Environment=HOME=/var/lib/prod-code
+NoNewPrivileges=yes
+PrivateTmp=yes
+ExecStart=/usr/bin/prod-code-server --bind 127.0.0.1:9400 --storage /var/lib/prod-code/workspaces
 Restart=always
 RestartSec=5s
 LimitNOFILE=65536

@@ -12,8 +12,6 @@ use std::net::{SocketAddr, ToSocketAddrs};
 
 use anyhow::{Result, anyhow};
 
-use super::discover::{ClusterCache, cluster_cache_path};
-
 #[cfg(test)]
 #[path = "parse_tests.rs"]
 mod tests;
@@ -83,50 +81,34 @@ fn parse_remotes_with(
     Ok(nodes)
 }
 
-/// Discovers live cluster nodes synchronously using active UDP probes and cached gossip.
+/// Return only endpoints explicitly listed by the operator.
 pub fn discover_auto_nodes_sync() -> Vec<prod_code_protocol::discovery::DiscoveredNode> {
     let specs: Vec<_> = ["PROD_CODE_SEEDS", "PROD_CODE_CLUSTER"]
         .iter()
         .filter_map(|name| std::env::var(name).ok())
         .collect();
-    let seeds = discovery_seeds(cluster_cache_path().as_deref(), &specs);
-    let mut discovered = prod_code_protocol::discovery::discover(&seeds);
-
-    // Also populate stub DiscoveredNode for any cached nodes that didn't reply to UDP in 250ms
+    let seeds = discovery_seeds(None, &specs);
+    let mut discovered = Vec::new();
     for seed in seeds {
-        if !discovered.iter().any(|d| d.addr == seed) {
-            discovered.push(prod_code_protocol::discovery::DiscoveredNode {
-                addr: seed,
-                engines: Vec::new(),
-                rss_mb: 0,
-                load_per_cpu: 0.0,
-                cpus: 1,
-                mem_total_mb: 0,
-                mem_avail_mb: 0,
-                sessions: 0,
-                workspaces: Vec::new(),
-                nonce: None,
-            });
-        }
+        discovered.push(prod_code_protocol::discovery::DiscoveredNode {
+            addr: seed,
+            engines: Vec::new(),
+            rss_mb: 0,
+            load_per_cpu: 0.0,
+            cpus: 1,
+            mem_total_mb: 0,
+            mem_avail_mb: 0,
+            sessions: 0,
+            workspaces: Vec::new(),
+            nonce: None,
+        });
     }
 
     discovered
 }
 
-fn discovery_seeds(cache_path: Option<&std::path::Path>, specs: &[String]) -> Vec<SocketAddr> {
+fn discovery_seeds(_cache_path: Option<&std::path::Path>, specs: &[String]) -> Vec<SocketAddr> {
     let mut seeds = Vec::new();
-    if let Some(path) = cache_path
-        && let Ok(bytes) = std::fs::read(path)
-        && let Ok(cache) = serde_json::from_slice::<ClusterCache>(&bytes)
-    {
-        for n in cache.nodes {
-            if let Ok(addr) = n.parse::<SocketAddr>()
-                && !seeds.contains(&addr)
-            {
-                seeds.push(addr);
-            }
-        }
-    }
     for seeds_spec in specs {
         let spec = seeds_spec.trim();
         if !spec.eq_ignore_ascii_case("auto")
@@ -149,9 +131,7 @@ fn discovery_seeds(cache_path: Option<&std::path::Path>, specs: &[String]) -> Ve
     seeds
 }
 
-/// Resolves cluster seed addresses automatically from UDP multicast discovery,
-/// cached cluster gossip, environment variables (PROD_CODE_CLUSTER, PROD_CODE_SEEDS),
-/// or loopback gateway (Roadmap 5.2).
+/// Use the local coordinator when no endpoints were configured.
 pub fn resolve_auto_remotes() -> Result<Vec<SocketAddr>> {
     let mut nodes = Vec::new();
     let discovered = discover_auto_nodes_sync();
@@ -160,10 +140,8 @@ pub fn resolve_auto_remotes() -> Result<Vec<SocketAddr>> {
             nodes.push(d.addr);
         }
     }
-    // Fallback to default loopback gateway address
-    let loopback: SocketAddr = "127.0.0.1:9400".parse().unwrap();
-    if !nodes.contains(&loopback) {
-        nodes.push(loopback);
+    if nodes.is_empty() {
+        nodes.push("127.0.0.1:9400".parse().unwrap());
     }
     Ok(nodes)
 }

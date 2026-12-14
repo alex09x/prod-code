@@ -33,6 +33,7 @@ fn test_effective_prune_timeouts() {
         socket_path: None,
         storage: PathBuf::from("/tmp/storage"),
         rust_server: "ridx".into(),
+        socket_only: false,
         idle_evict_secs: 1800,
         engine_reserve_mib: 0,
         no_admission: false,

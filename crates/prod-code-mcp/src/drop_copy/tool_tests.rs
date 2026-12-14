@@ -16,9 +16,7 @@ fn text_of(result: &crate::protocol::McpToolCallResult) -> String {
     serde_json::to_string(&result.content).unwrap()
 }
 
-/// The configured checkout is gone: the call still reaches the node with the key the live
-/// checkout had, and the node only that one's gossip names, and nothing but the drop (and a
-/// gossip question) is sent.
+/// A deleted checkout keeps its original key. Only registered nodes receive the drop.
 #[tokio::test]
 async fn code_drop_succeeds_when_the_workspace_root_no_longer_exists() {
     let temp = tempfile::tempdir().unwrap();
@@ -46,20 +44,12 @@ async fn code_drop_succeeds_when_the_workspace_root_no_longer_exists() {
         text.contains(&format!("{}: removed, 2.0 KB freed", node.addr)),
         "{text}"
     );
-    assert!(
-        text.contains(&format!("{}: no such copy", learned.addr)),
-        "the node the seed's gossip names is asked too: {text}"
-    );
-    for asked in [&node, &learned] {
-        let requests = asked.requests.lock().unwrap();
-        assert_eq!(requests.len(), 1, "{}", asked.addr);
-        assert_eq!(requests[0].key, alive_key);
-        assert!(
-            asked.frames_other_than_drop_and_gossip().is_empty(),
-            "{:?}",
-            asked.seen
-        );
-    }
+    assert!(learned.requests.lock().unwrap().is_empty());
+    assert!(!text.contains(&learned.addr.to_string()));
+    let requests = node.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].key, alive_key);
+    assert!(node.frames_other_than_drop_and_gossip().is_empty());
 }
 
 #[tokio::test]

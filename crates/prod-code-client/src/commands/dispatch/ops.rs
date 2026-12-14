@@ -20,6 +20,9 @@ use std::path::PathBuf;
 
 pub async fn dispatch_ops(cmd: Commands, cx: &DispatchContext<'_>) -> Result<()> {
     match cmd {
+        #[cfg(unix)]
+        Commands::Node { .. } => unreachable!("handled before placement"),
+        Commands::Setup(_) => unreachable!("handled before placement"),
         Commands::Lsp {
             reconnect,
             watchdog_secs,
@@ -29,7 +32,9 @@ pub async fn dispatch_ops(cmd: Commands, cx: &DispatchContext<'_>) -> Result<()>
             let reconnect = reconnect || env::var_os("PROD_CODE_RECONNECT").is_none();
             run_lsp_bridge(cx.remote, cx.lsp_engine, reconnect, watchdog_secs).await
         }
-        Commands::Status { .. } => unreachable!("handled before placement"),
+        Commands::Doctor { .. } | Commands::Status { .. } => {
+            unreachable!("handled before placement")
+        }
         Commands::Cluster { json, rebalance } => {
             run_cluster(
                 cx.remotes,

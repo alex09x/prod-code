@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
-[English @ 482488f7](../README.md)
+<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
+[English @ f246e75f](../README.md)
 
 <p align="center">
   <picture>
@@ -32,7 +32,9 @@
 
 Für Client und Gateway gibt es [Binärdateien](https://github.com/alex09x/prod-code/releases/latest) für GNU/Linux auf x86-64 und ARM64 (glibc 2.35+) sowie macOS auf Apple Silicon. Installiere Go 1.22+ und ein passendes `gopls` auf dem Build-Rechner. Auf dem Laptop brauchst du Git.
 
-Verwende ein vertrauenswürdiges privates Netz. Clients können Quellcode hochladen und Befehle mit den Rechten des Gateway-Benutzers ausführen. Gib TCP-Port 9400 nur für vertrauenswürdige Clients frei. Ersetze `192.0.2.10` auf beiden Rechnern durch die private IP des Build-Rechners.
+Nutze zwei vertrauenswürdige Rechner. Der Client kann Quellcode kopieren und Befehle als Gateway-Benutzer ausführen. Ersetze `build-box` in einem zweiten Terminal auf dem Laptop durch deinen SSH-Host, starte den folgenden Befehl und lass das Terminal offen.
+
+`ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box`
 
 Lade das Skript auf beiden Rechnern herunter und lies es vor dem Start. Es prüft die SHA-256-Summe des Releases und installiert die Datei in `~/.local/bin`.
 
@@ -45,14 +47,15 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 sh install.sh server
-prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 ```
 
 ### Laptop · lass dieses Terminal offen
 
 ```sh
 sh install.sh client
-export PROD_CODE_REMOTE=192.0.2.10:9400
+export PROD_CODE_REMOTE=127.0.0.1:19400
+export PROD_CODE_PIN_NODE=remote
 prod-code status
 ```
 

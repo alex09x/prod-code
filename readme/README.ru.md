@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
-[English @ 482488f7](../README.md)
+<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
+[English @ f246e75f](../README.md)
 
 <p align="center">
   <picture>
@@ -32,7 +32,9 @@
 
 [Готовые файлы](https://github.com/alex09x/prod-code/releases/latest) для обеих ролей есть под GNU/Linux x86-64 и ARM64 (glibc 2.35+) и macOS на Apple Silicon. Установите Go 1.22+ и совместимый `gopls` на машину для сборки. На ноутбуке нужен Git.
 
-Используйте доверенную частную сеть. Клиенты могут загружать код и выполнять команды от имени пользователя шлюза. Разрешите доступ к TCP 9400 только доверенным клиентам. На обеих машинах замените `192.0.2.10` на частный IP машины для сборки.
+Используйте две доверенные машины. Клиент может копировать код и выполнять команды от имени пользователя шлюза. В отдельном терминале ноутбука замените `build-box` на имя своего SSH-хоста, запустите команду ниже и оставьте терминал открытым.
+
+`ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box`
 
 На обеих машинах скачайте и прочитайте скрипт перед запуском. Он проверяет SHA-256 из релиза и устанавливает файл в `~/.local/bin`.
 
@@ -45,14 +47,15 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 sh install.sh server
-prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"
 ```
 
 ### Ноутбук · оставьте терминал открытым
 
 ```sh
 sh install.sh client
-export PROD_CODE_REMOTE=192.0.2.10:9400
+export PROD_CODE_REMOTE=127.0.0.1:19400
+export PROD_CODE_PIN_NODE=remote
 prod-code status
 ```
 

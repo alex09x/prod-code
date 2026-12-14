@@ -52,8 +52,10 @@ def guides():
         subprocess.run(["sh", "-n"], input=block, text=True, check=True)
     for expected in [
         'export PATH="$HOME/.local/bin:$PATH"', "sh install.sh server",
-        'prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"',
-        "sh install.sh client", "export PROD_CODE_REMOTE=192.0.2.10:9400",
+        'prod-code-server --bind 127.0.0.1:9400 --storage "$HOME/prod-code-workspaces"',
+        "sh install.sh client", "export PROD_CODE_REMOTE=127.0.0.1:19400",
+        "export PROD_CODE_PIN_NODE=remote",
+        "`ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:19400:127.0.0.1:9400 build-box`",
         "prod-code status", "prod-code def --symbol Double", "prod-code test TestDouble",
     ]:
         require(expected in english.splitlines(), f"missing example: {expected}")

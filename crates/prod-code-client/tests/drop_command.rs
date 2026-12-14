@@ -194,10 +194,9 @@ fn lines_of(text: &str, node: &Node) -> usize {
     text.lines().filter(|l| l.starts_with(&prefix)).count()
 }
 
-/// The seed typed with `--remote` is one node of three: the other two are known only through
-/// its gossip view, and they hold copies too.
+/// Dropping a deleted checkout contacts each explicitly selected worker once.
 #[tokio::test]
-async fn drop_of_a_deleted_path_reaches_every_node_the_typed_seed_leads_to() {
+async fn drop_of_a_deleted_path_reaches_every_registered_worker() {
     let home = tempfile::tempdir().unwrap();
     let checkout = home.path().join("gone");
     std::fs::create_dir_all(&checkout).unwrap();
@@ -212,7 +211,7 @@ async fn drop_of_a_deleted_path_reaches_every_node_the_typed_seed_leads_to() {
         home.path(),
         &[
             "-r",
-            &seed.addr.to_string(),
+            &remotes(&[&seed, &b, &c]),
             "drop",
             "--path",
             checkout.to_str().unwrap(),
@@ -235,8 +234,8 @@ async fn drop_of_a_deleted_path_reaches_every_node_the_typed_seed_leads_to() {
         "{text}"
     );
     assert!(
-        seed.frames().contains(&"ClusterRequest".to_string()),
-        "the seed is asked for the cluster: {:?}",
+        !seed.frames().contains(&"ClusterRequest".to_string()),
+        "a drop must not expand the set through gossip: {:?}",
         seed.frames()
     );
     for node in [&seed, &b, &c] {
@@ -361,7 +360,8 @@ async fn drop_of_a_pinned_checkout_still_reaches_every_node() {
     .await;
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
     let key = prod_code_mcp::sync::workspace_identity(&ws.root()).name;
-    for node in [&pinned, &other, &third, &fourth] {
+    assert!(fourth.frames().is_empty(), "unregistered peer contacted");
+    for node in [&pinned, &other, &third] {
         assert_eq!(node.drops().len(), 1, "{}", node.addr);
         assert_eq!(node.drops()[0].key, key);
         assert!(node.strangers().is_empty(), "{:?}", node.strangers());

@@ -182,6 +182,18 @@ pub type BuiltClientTls = (
 
 static DEFAULT_CLIENT_TLS: RwLock<Option<Option<BuiltClientTls>>> = RwLock::new(None);
 
+#[cfg(unix)]
+static WORKERS: std::sync::OnceLock<std::collections::BTreeMap<SocketAddr, PathBuf>> =
+    std::sync::OnceLock::new();
+
+/// The CLI installs this closed set once, before routing any requests.
+#[cfg(unix)]
+pub fn install_worker_routes(routes: std::collections::BTreeMap<SocketAddr, PathBuf>) {
+    WORKERS
+        .set(routes)
+        .expect("worker routes already installed");
+}
+
 /// Pre-sets or caches built client TLS configuration for the current process.
 pub fn set_default_client_tls_built(built: Option<BuiltClientTls>) {
     if let Ok(mut guard) = DEFAULT_CLIENT_TLS.write() {
@@ -233,7 +245,23 @@ pub async fn connect_stream_with_client_config(
     token: Option<&str>,
     client_config: Option<BuiltClientTls>,
 ) -> std::io::Result<AnyStream> {
+    #[cfg(unix)]
+    if let Some(routes) = WORKERS.get() {
+        let path = routes.get(&addr).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "worker is not registered",
+            )
+        })?;
+        return connect_unix_with(path, token).await.map(AnyStream::Unix);
+    }
     let mode = crate::tls::TlsMode::from_env()?;
+    if !addr.ip().is_loopback() && mode != crate::tls::TlsMode::Mutual {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "remote connections require mutual TLS or a loopback SSH tunnel",
+        ));
+    }
     let configured_tls = match client_config {
         Some(c) => Some(c),
         None => {

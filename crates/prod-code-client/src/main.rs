@@ -16,9 +16,11 @@ use std::env;
 mod cert;
 mod cli;
 pub mod commands;
+mod doctor;
 mod lsp_bridge;
 mod package;
 mod pin;
+mod setup;
 mod timing;
 mod update;
 mod validation;
@@ -45,11 +47,11 @@ async fn main() {
 }
 
 async fn run_cli() -> Result<()> {
-    // Everything down to the dispatch below runs on every invocation, whatever the
-    // subcommand, and until this timer existed none of it was measured: the query timer
-    // starts after it. See the report on stderr under `PROD_CODE_TIMING=1`.
     let mut startup = QueryTiming::labelled("startup");
-    let (cli, remote_typed, drop) = cli::argv::parse_any(env::args().collect());
+    let (mut cli, mut remote_typed, drop) = cli::argv::parse_any(env::args().collect());
+    if let Some(result) = setup::early(&mut cli, &mut remote_typed).await {
+        return result;
+    }
     startup.mark("parse_args");
 
     // The workspace's configuration, its node pin included, is read before any endpoint is
@@ -62,15 +64,14 @@ async fn run_cli() -> Result<()> {
     let pinned = policy.is_pinned();
 
     let mut remote_spec = cli.remote.clone();
-    if !pinned
+    if !remote_typed
+        && !pinned
         && env::var_os("PROD_CODE_REMOTE").is_none()
         && env::var_os("PROD_CODE_CLUSTER").is_some()
     {
         remote_spec = "auto".to_string();
     }
-    // Nodes named with `--remote` on the command line are the ones to use, as given (#125), and a
-    // strict pin uses its one endpoint (#1793); otherwise one seed is enough and the rest of the
-    // cluster comes from its gossip view.
+    // A strict pin narrows the configured endpoint set.
     let seeds = if pinned {
         policy.allowed()
     } else {

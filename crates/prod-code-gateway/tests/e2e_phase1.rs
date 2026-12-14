@@ -288,6 +288,7 @@ async fn unix_socket_local_transport_and_negotiated_capabilities_e2e() {
         socket_path: Some(socket_path.clone()),
         storage,
         rust_server: "ridx".into(),
+        socket_only: false,
         idle_evict_secs: 1800,
         engine_reserve_mib: 0,
         no_admission: false,

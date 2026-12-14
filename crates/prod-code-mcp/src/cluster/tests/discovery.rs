@@ -20,7 +20,7 @@ use crate::cluster::rebalance::evaluate_cluster_rebalance_with;
 use crate::cluster::selection::{choose_best_node, is_alive};
 
 #[tokio::test]
-async fn discover_nodes_preserves_remembered_placement_when_seed_view_omits_it() {
+async fn stale_placement_and_cache_cannot_enroll_an_unlisted_node() {
     let temp = tempfile::tempdir().unwrap();
     let placement = temp.path().join("placement.json");
     let cache = temp.path().join("cluster.json");
@@ -35,19 +35,13 @@ async fn discover_nodes_preserves_remembered_placement_when_seed_view_omits_it()
     rem.workspaces.insert("ws#swift".to_string(), mac);
     save_placement(&placement, &rem);
 
+    std::fs::write(&cache, format!(r#"{{"nodes":["{mac}"]}}"#)).unwrap();
     let discovered = discover_nodes_with_paths(&[seed], Some(&placement), Some(&cache)).await;
+    assert_eq!(discovered, [seed]);
 
-    assert!(
-        discovered.contains(&mac),
-        "discovered nodes must include remembered placement {mac}: {discovered:?}"
-    );
-    assert!(
-        discovered.contains(&seed),
-        "discovered nodes must include seed {seed}: {discovered:?}"
-    );
-
+    let registered = discover_nodes_with_paths(&[seed, mac], Some(&placement), None).await;
     let picked = pick_node_with(
-        &discovered,
+        &registered,
         "ws#swift",
         Some("swift"),
         None,
@@ -55,10 +49,7 @@ async fn discover_nodes_preserves_remembered_placement_when_seed_view_omits_it()
     )
     .await
     .unwrap();
-    assert_eq!(
-        picked, mac,
-        "pick_node_with must choose remembered mac node"
-    );
+    assert_eq!(picked, mac);
 }
 
 /// What the machine remembers of a forgotten address goes with it (#1973): the node cache that
