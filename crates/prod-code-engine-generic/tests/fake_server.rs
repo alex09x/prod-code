@@ -3375,6 +3375,9 @@ async fn server_exit_reports_status_and_stderr() {
     assert!(msg.contains("fatal crash in python server"), "{msg}");
 }
 
+#[path = "fake_server/ridx_diagnostic_timeout.rs"]
+mod ridx_diagnostic_timeout;
+
 /// A fake Rust Intelligence: `experimental.ridx` capabilities with `methods`.
 fn ridx_config(script: &Path, methods: serde_json::Value) -> GenericLspConfig {
     let mut c = config(script);

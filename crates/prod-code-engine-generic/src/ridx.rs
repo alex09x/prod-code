@@ -141,12 +141,28 @@ impl GenericLspEngine {
             .get(uri)
             .and_then(|s| s.version)
             .ok_or_else(|| anyhow!("{uri} was not sent with a version"))?;
-        let answer = self
-            .send_request(
-                "textDocument/diagnostic",
-                serde_json::json!({ "textDocument": { "uri": uri }, "minVersion": version }),
-            )
-            .await?;
+        let request = self.send_request(
+            "textDocument/diagnostic",
+            serde_json::json!({ "textDocument": { "uri": uri }, "minVersion": version }),
+        );
+        let answer = match request.await {
+            Ok(answer) => answer,
+            Err(error) if error.to_string().contains("Timeout waiting for response") => {
+                let limit = std::time::Duration::from_secs(1);
+                let status = tokio::time::timeout(limit, self.ridx_status(limit)).await;
+                let state = match status {
+                    Ok(Ok(value)) => index_failure(&value)
+                        .or_else(|| index_building(&value))
+                        .unwrap_or_else(|| "no rebuild reported".to_string()),
+                    _ => "ridx/status unavailable".to_string(),
+                };
+                return Err(error.context(format!(
+                    "waiting for compiler diagnostics for document version {version}: {state}. \
+                     Check `prod-code status` and retry when indexing finishes. No validation result"
+                )));
+            }
+            Err(error) => return Err(error),
+        };
         if let Some(err) = answer.get("error") {
             anyhow::bail!(
                 "ridx has no diagnostics for version {version} of {uri}: {} {}",
