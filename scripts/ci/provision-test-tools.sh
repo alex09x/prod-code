@@ -48,6 +48,12 @@ if ! test -x "$tools/node_modules/.bin/basedpyright" || ! test -x "$tools/node_m
         typescript@7.0.2 typescript-language-server@6.0.0 basedpyright@1.40.1
 fi
 
+# A prefix install is outside npm's global root. Expose the native TypeScript 7
+# server under the name the gateway probes before it looks for a Node tsserver.
+native_ts="$tools/node_modules/@typescript/typescript-linux-x64/lib/tsc"
+test -x "$native_ts"
+ln -sf "$native_ts" "$tools/bin/tsgo"
+
 if ! test -x "$tools/python/bin/ruff" || ! "$tools/python/bin/ruff" --version | grep -Fq 'ruff 0.16.8'; then
     rm -rf "$tools/python"
     python3 -m venv "$tools/python"
