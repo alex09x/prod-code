@@ -93,7 +93,8 @@ jobs:
 
   lint:
     needs: plan
-    if: needs.plan.outputs.run_lint == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_lint == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -127,7 +128,8 @@ jobs:
 
   warm:
     needs: plan
-    if: needs.plan.outputs.run_warm == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_warm == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -280,7 +282,8 @@ jobs:
 
   macos-signatures:
     needs: plan
-    if: needs.plan.outputs.run_macos == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_macos == 'true'
     name: Native macOS installer signature acceptance
     runs-on: macos-15
     timeout-minutes: 60
