@@ -25,6 +25,7 @@ pub(crate) mod receipt;
 pub mod relevance;
 pub mod scan;
 pub mod types;
+mod upload;
 
 #[cfg(test)]
 mod tests;
