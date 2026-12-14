@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.0
+
+### Changed
+- The gateway listens on loopback by default. Use SSH to reach a remote worker or configure mutual TLS before binding to a network interface. Review existing service arguments before upgrading.
+- Worker selection uses explicitly configured endpoints. Cached addresses and multicast announcements no longer register machines.
+
+### Added
+- Use `prod-code node add --local --engines swift` to opt into a local worker. The coordinator connects to the worker over a private Unix socket.
+- Use `prod-code setup --ssh build-box` for a foreground trial. The [trial guide](docs/ssh-trial.md) covers prerequisites and cleanup.
+- Use `prod-code doctor --remote HOST:PORT --language go` to check an isolated test and definition lookup before mirroring a project.
+
 ## v0.3.76 — 2026-12-12
 
 ### Fixed
