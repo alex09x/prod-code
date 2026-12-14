@@ -87,7 +87,7 @@ pub fn navigation_tools() -> Vec<McpTool> {
                     },
                     "budget_ms": {
                         "type": "integer",
-                        "description": "Shared time budget for symbol resolution and the definition lookup (default 120000 ms; values are capped at 120000 ms). Expiry returns a busy response."
+                        "description": "Shared time budget for resolution and lookup. TypeScript and JavaScript default to 6000 ms, Rust batches to 9000 ms. Other single lookups default to 120000 ms. A timed-out batch keeps completed answers."
                     },
                     "path": {
                         "type": "string",
