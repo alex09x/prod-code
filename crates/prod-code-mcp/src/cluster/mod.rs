@@ -13,6 +13,8 @@
 //! sessions of that checkout keep hitting the node whose engine and build cache are warm, and
 //! a dead node fails over to the next one.
 
+#[cfg(unix)]
+pub mod coordinator;
 pub mod discover;
 pub mod parse;
 pub mod pick;

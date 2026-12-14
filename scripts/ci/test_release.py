@@ -200,6 +200,14 @@ class ReleaseBoundaries(unittest.TestCase):
         marker = work / "glibc-checked"
         gate = work / "automation" / "scripts" / "packaging" / "glibc_compat.py"
         gate.parent.mkdir(parents=True)
+        workers = gate.parents[1] / "ci" / "check_workers.py"
+        workers.parent.mkdir()
+        workers.write_text(
+            "import sys\nfrom pathlib import Path\n"
+            "binaries = Path(sys.argv[1])\n"
+            "assert all((binaries / n).is_file() for n in ['prod-code', 'prod-code-server'])\n"
+            "Path('workers-checked').touch()\n"
+        )
         gate.write_text(
             "import os, sys\nfrom pathlib import Path\n"
             "assert sys.argv[1:3] == ['--baseline', '2.35']\n"
@@ -232,6 +240,7 @@ class ReleaseBoundaries(unittest.TestCase):
         result, runner, marker = self.native_build()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(marker.is_file(), "the GLIBC gate must still run")
+        self.assertTrue((marker.parent / "source/workers-checked").is_file())
         with tarfile.open(runner / "native-assets.tar") as archive:
             self.assertEqual(
                 {m.name.removeprefix("./") for m in archive.getmembers() if m.isfile()},

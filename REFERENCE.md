@@ -152,7 +152,13 @@ does not prove that a running host can call a newly added tool. See
 
 ### Registering with AI Coding Agents
 
-Register `prod-code` once; every repository accessed by your agent gains remote code intelligence tools:
+Register the [worker](docs/workers.md) first. Replace `build-box` with the
+registered alias. Preview settings with `prod-code node config codex --node build-box`.
+The command accepts `codex`, `claude`, `qwen`, `antigravity`, `vscode` and `zed`.
+It prints a fragment, reports client and configuration presence on stderr,
+and does not edit files. Merge only the prod-code entry. Back up the original
+file first. Remove only that entry to undo the change. Client-specific
+discovery and login behavior still need testing in each application.
 
 For related investigation steps, the experimental `code_workflow` MCP tool composes
 lookups with bounded result passing and explicit partial failures. It also accepts
@@ -162,16 +168,17 @@ preview, apply and scoped verification steps. The first experimental slice is in
 
 ```sh
 # Claude Code
-claude mcp add --scope user prod-code -e "PROD_CODE_REMOTE=192.0.2.10:9400" -- prod-code mcp
+claude mcp add --scope user -e PROD_CODE_NODE=build-box prod-code -- prod-code mcp
 
 # OpenAI Codex CLI
-codex mcp add prod-code --env "PROD_CODE_REMOTE=192.0.2.10:9400" -- prod-code mcp
+codex mcp add prod-code --env PROD_CODE_NODE=build-box -- prod-code mcp
 
 # Gemini CLI
-gemini mcp add -s user prod-code prod-code mcp -e "PROD_CODE_REMOTE=192.0.2.10:9400"
+gemini mcp add -s user prod-code prod-code mcp -e "PROD_CODE_NODE=build-box"
 ```
 
-For **Google Antigravity**, add the server definition to `~/.gemini/config/mcp_config.json` (or use `~/.gemini/settings.json` for Gemini CLI):
+For Qwen Code and Antigravity, use the client's MCP settings editor to
+merge the following entry. Do not replace an existing configuration.
 
 ```json
 {
@@ -180,7 +187,7 @@ For **Google Antigravity**, add the server definition to `~/.gemini/config/mcp_c
       "command": "prod-code",
       "args": ["mcp"],
       "env": {
-        "PROD_CODE_REMOTE": "192.0.2.10:9400"
+        "PROD_CODE_NODE": "build-box"
       }
     }
   }
@@ -233,7 +240,7 @@ See the [Zed extension](editors/zed/README.md) for editor setup.
 ### VS Code
 
 After [installing the client](README.md#install), open the checkout and create
-`.vscode/mcp.json`. Replace the example address with your gateway address.
+`.vscode/mcp.json`. Replace `build-box` with your registered worker name.
 The editor needs the client on its PATH. If you start VS Code from the Dock,
 you may need to use the absolute path to the client instead.
 
@@ -244,7 +251,7 @@ you may need to use the absolute path to the client instead.
       "type": "stdio",
       "command": "prod-code",
       "args": ["mcp"],
-      "env": { "PROD_CODE_REMOTE": "192.0.2.10:9400" }
+      "env": { "PROD_CODE_NODE": "build-box" }
     }
   }
 }

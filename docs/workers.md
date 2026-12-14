@@ -25,7 +25,8 @@ Registration starts a per-user coordinator. It keeps an OpenSSH forward
 from a private Unix socket to the worker's loopback interface. Use
 `--port 9500` if the remote worker uses port 9500. Retry delays grow to
 30 seconds. The coordinator checks readiness every five seconds and reports
-each worker's version, sessions and engines. Registration alone does not
+each worker's version, sessions, engines and the age of the last observation.
+Snapshots older than 15 seconds cannot be used for placement. Registration alone does not
 verify readiness. For a one-off install see the [SSH trial](ssh-trial.md).
 
 ## An optional worker on this machine
@@ -46,7 +47,9 @@ unless you register one. Repeating an identical registration keeps one entry.
 
 Unset old `PROD_CODE_REMOTE` and `PROD_CODE_PIN_NODE` settings before using
 the registry. Restart long-lived clients after changing the list. The client
-chooses among the registered endpoints. Set `PROD_CODE_NODE=build-box` to
+asks the coordinator to choose among the registered endpoints over a private
+Unix socket. The coordinator checks the requested engine and OS, pressure,
+load and which worker already has the project open. Set `PROD_CODE_NODE=build-box` to
 select one. Explicit `--remote` connects independently of registrations.
 Addresses shown beside registered names are routing IDs, not TCP listeners.
 
@@ -54,7 +57,46 @@ Run `prod-code node stop` before upgrading. Run `prod-code node start` after
 login or to restart the registered workers. Use `prod-code node serve` for
 foreground supervision. `prod-code node remove local` removes only the local
 registration. Remote gateways and project data stay on their hosts.
-See `~/.prod-code/nodes/coordinator.log` for SSH startup errors.
+Use `prod-code node restart` to reconnect all registered workers. This interrupts
+active sessions, so finish running jobs first. See
+`~/.prod-code/nodes/coordinator.log` for SSH startup errors.
+
+## Start at login
+
+Login startup is optional. Run these commands as the user who owns the registry.
+
+```sh
+prod-code node autostart enable
+prod-code node autostart status
+```
+
+The next login starts the coordinator through a macOS LaunchAgent or a Linux
+systemd user unit. The service uses the installed executable's absolute path.
+Enable it again if you move the client. The service needs access to the same
+SSH configuration and noninteractive key as your terminal. After sleep,
+unreachable workers drop out of placement until a fresh check succeeds.
+Run `prod-code node list` to check their state.
+
+For Linux service output use `journalctl --user -u prod-code-coordinator.service`.
+Use `prod-code node autostart disable` to remove the login definition, then
+`prod-code node stop` to stop this session. Neither command removes registered
+workers, project storage or the SSH configuration.
+
+## Upgrade or roll back
+
+Record `prod-code --version`, `prod-code-server --version` and
+`prod-code node list`. Finish any running jobs and stop the coordinator.
+Keep the previous client and gateway together in a versioned directory.
+Install the new pair into a separate directory using `VERSION` and
+`PROD_CODE_INSTALL_DIR` as described in [the installer guide](distribution.md).
+Run the new client by its absolute path, start the coordinator and check
+each worker's version. Upgrade remote gateways separately on their hosts.
+
+To roll back, stop the new coordinator and run the previous pair from their
+original directory. Re-enable login startup from that directory if needed.
+Versions before 0.4.0 have no node registry. Keep their gateway on loopback
+behind SSH and follow the manual connection instructions. Retain project
+storage and SSH settings when removing a version.
 
 ## Isolated Linux worker
 

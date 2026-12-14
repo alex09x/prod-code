@@ -10,6 +10,21 @@
 
 use std::process::Command;
 
+#[test]
+fn setup_storage_is_an_absolute_remote_directory() {
+    for (path, valid) in [
+        ("build", false),
+        ("/tmp/trial\n", false),
+        ("/vol/build space", true),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_prod-code"))
+            .args(["setup", "--ssh", "test-box", "--storage", path, "--dry-run"])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.success(), valid, "{result:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn setup_rejects_a_disconnect_and_a_busy_local_port() {

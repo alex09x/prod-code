@@ -1,18 +1,31 @@
 # Changelog
 
-## v0.4.0
+## v0.4.0 — 2026-12-14
+
+### Upgrading
+Register each worker before sending it work. [Worker setup](docs/workers.md) covers SSH, local sockets, rollback and Docker. [Manual installation](docs/distribution.md) and the [agent setup guide](docs/agent-setup.md) cover the two roles (#2220, #2225).
+
+### Fixed
+- Use `setup --ssh build-box --storage /vol/builds` to run a trial on a separate workspace disk if the home volume is low on space (#2239).
+- The test toolchain includes the Rust Intelligence fix for a private session opening while another process is writing the first index (#2229, [upstream fix](https://github.com/alex09x/rust-intelligence/pull/52)).
+- The [GitHub guide](README.md) now shows the first test, definition and build in ten languages (#2218). GitHub releases include changes from the exact tagged commit (#2223).
 
 ### Removed
-- UDP worker discovery and the `Gossip` message have been removed. Old heartbeats are rejected. Register every worker explicitly. Scripts reading `prod-code cluster --json` should use `nodes` instead of `gossip.nodes`.
+- UDP worker discovery and the `Gossip` message have been removed. Old heartbeats are rejected. Scripts reading `prod-code cluster --json` should use `nodes` instead of `gossip.nodes` (#2227, #2231).
 
 ### Changed
-- The gateway listens on loopback by default. Use SSH to reach a remote worker or configure mutual TLS before binding to a network interface. Review existing service arguments before upgrading.
+- A matching owner merge reuses the tested pull request tree and links its CI run from the check on main (#2216).
+- The gateway listens on loopback by default. Use SSH to reach a remote worker or configure mutual TLS before binding to a network interface. Review existing service arguments before upgrading (#2226).
 - Worker selection uses explicitly configured endpoints. Cached addresses and multicast announcements no longer register machines.
 
 ### Added
-- Use `prod-code node add --local --engines swift` to opt into a local worker. The coordinator connects to the worker over a private Unix socket.
-- Use `prod-code setup --ssh build-box` for a foreground trial. The [trial guide](docs/ssh-trial.md) covers prerequisites and cleanup.
-- Use `prod-code doctor --remote HOST:PORT --language go` to check an isolated test and definition lookup before mirroring a project.
+- The coordinator chooses registered workers over a private Unix socket. It excludes snapshots older than 15 seconds and prefers workers with the required tools and a warm copy of the project (#2233).
+- Enable login startup with `prod-code node autostart enable` on Linux or macOS. Use `prod-code node restart` after upgrading the client (#2234).
+- Use `prod-code node add --local --engines swift` to opt into a local worker. The coordinator connects to the worker over a private Unix socket (#2228).
+- Use `prod-code setup --ssh build-box` for a foreground trial. The [trial guide](docs/ssh-trial.md) covers prerequisites and cleanup (#2222).
+- Use `prod-code doctor --remote HOST:PORT --language go` to check an isolated test and definition lookup before mirroring a project (#2221).
+- Preview MCP and editor settings with `prod-code node config` without writing to your configuration files (#2237).
+- Native builds now check worker startup before packaging. After download verification, the release workflow prepares a Homebrew formula for the tap maintainer (#2235, #2236).
 
 ## v0.3.76 — 2026-12-12
 

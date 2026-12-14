@@ -19,6 +19,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod clients;
+mod startup;
 mod supervisor;
 
 #[derive(Debug, clap::Subcommand)]
@@ -41,6 +43,15 @@ pub enum Action {
     },
     /// Print the cached health of all workers.
     List,
+    /// Print a client configuration preview. Does not edit settings.
+    Config {
+        #[arg(value_parser=["codex","claude","qwen","antigravity","vscode","zed"])]
+        client: String,
+        #[arg(long)]
+        node: String,
+        #[arg(long, default_value = "rust")]
+        language: String,
+    },
     /// Remove a registered worker without deleting project data.
     Remove { name: String },
     /// Start the coordinator in the background.
@@ -49,6 +60,13 @@ pub enum Action {
     Serve,
     /// Stop the coordinator and its managed children.
     Stop,
+    /// Restart the coordinator and its registered workers.
+    Restart,
+    /// Configure per-user login startup. No admin privileges needed.
+    Autostart {
+        #[arg(value_parser=["enable","disable","status"])]
+        mode: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -137,6 +155,7 @@ pub(super) fn routes() -> Result<Option<String>> {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(",");
+    prod_code_mcp::cluster::coordinator::register(dir.join("control.sock"))?;
     prod_code_protocol::transport::install_worker_routes(routes);
     Ok(Some(endpoints))
 }
@@ -150,6 +169,14 @@ fn save(dir: &Path, workers: &[Worker]) -> Result<()> {
 
 pub async fn run(action: &Action) -> Result<()> {
     let dir = root()?;
+    if let Action::Config {
+        client,
+        node,
+        language,
+    } = action
+    {
+        return clients::preview(client, node, language, &read(&dir)?);
+    }
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -225,6 +252,13 @@ pub async fn run(action: &Action) -> Result<()> {
         }
         Action::Start => supervisor::start(&dir).await?,
         Action::Stop => supervisor::stop(&dir).await?,
+        Action::Restart => {
+            if supervisor::running(&dir).await {
+                supervisor::stop(&dir).await?;
+            }
+            supervisor::start(&dir).await?;
+        }
+        Action::Autostart { mode } => startup::configure(mode)?,
         Action::List => {
             if workers.is_empty() {
                 println!("No registered workers");
@@ -233,8 +267,23 @@ pub async fn run(action: &Action) -> Result<()> {
             let online = supervisor::running(&dir).await;
             for worker in workers {
                 let status = if online {
-                    fs::read_to_string(dir.join(format!("{}.status", worker.id)))
-                        .unwrap_or_else(|_| "starting".into())
+                    let path = dir.join(format!("{}.status", worker.id));
+                    let age = path
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok());
+                    match age {
+                        Some(age) if age.as_secs() > 15 => {
+                            format!("stale ({}s ago)", age.as_secs())
+                        }
+                        Some(age) => format!(
+                            "{} · {}s ago",
+                            fs::read_to_string(path).unwrap_or_default(),
+                            age.as_secs()
+                        ),
+                        None => "starting".into(),
+                    }
                 } else {
                     "coordinator stopped".into()
                 };
@@ -248,6 +297,7 @@ pub async fn run(action: &Action) -> Result<()> {
             }
         }
         Action::Serve => bail!("already serving"),
+        Action::Config { .. } => unreachable!("preview returned before registry edits"),
     }
     Ok(())
 }

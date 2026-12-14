@@ -12,6 +12,35 @@
 use std::process::Command;
 
 #[test]
+fn node_config_preview_preserves_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    std::fs::create_dir_all(path.join(".prod-code/nodes")).unwrap();
+    std::fs::write(
+        path.join(".prod-code/nodes/workers.json"),
+        r#"[{"id":20000,"name":"box","ssh":"box","port":9400,"engines":[]}]"#,
+    )
+    .unwrap();
+    let other = path.join(".claude.json");
+    std::fs::write(&other, "unchanged").unwrap();
+    for name in ["claude", "qwen", "antigravity", "vscode", "zed", "codex"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_prod-code"))
+            .current_dir(path)
+            .env("HOME", path)
+            .args(["node", "config", name, "--node", "box"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("PROD_CODE_NODE") && text.contains("box"));
+        if name != "codex" {
+            serde_json::from_str::<serde_json::Value>(&text).unwrap();
+        }
+    }
+    assert_eq!(std::fs::read_to_string(other).unwrap(), "unchanged");
+}
+
+#[test]
 fn node_missing_registration_never_runs_on_the_default_endpoint() {
     let dir = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_prod-code"))

@@ -40,5 +40,8 @@ if test "$(uname -s)" = Linux; then
     python3 ../automation/scripts/packaging/glibc_compat.py --baseline 2.35 \
         "$out/prod-code-$RELEASE_TARGET" "$out/prod-code-server-$RELEASE_TARGET"
 fi
+if [[ "$RELEASE_VERSION" != 0.[0-3].* ]]; then
+    python3 ../automation/scripts/ci/check_workers.py target/release
+fi
 file "$out"/*
 COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/native-assets.tar" -C "$out" .

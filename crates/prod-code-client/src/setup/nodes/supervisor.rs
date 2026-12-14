@@ -115,29 +115,53 @@ fn command(dir: &Path, w: &Worker) -> Result<Command> {
     Ok(cmd)
 }
 
-async fn status(path: &Path) -> Result<String> {
+type SharedRouter = std::sync::Arc<std::sync::Mutex<prod_code_mcp::cluster::coordinator::Router>>;
+
+async fn status(path: &Path) -> Result<(String, prod_code_protocol::PeerInfo)> {
     use futures_util::{SinkExt, StreamExt};
     use prod_code_protocol::{ProdCodeCodec, WireMessage};
     let stream = prod_code_protocol::transport::connect_unix(path).await?;
     let mut rpc = tokio_util::codec::Framed::new(stream, ProdCodeCodec::new());
-    rpc.send(WireMessage::StatusRequest).await?;
+    rpc.send(WireMessage::ClusterRequest).await?;
     match rpc.next().await {
-        Some(Ok(WireMessage::StatusResponse(s))) => Ok(format!(
-            "{} {} {} sessions {}",
-            if s.host.pressure().is_some() {
-                "busy"
-            } else {
-                "ready"
-            },
-            s.version.unwrap_or_default(),
-            s.active_sessions,
-            s.detected_engines.join(", ")
-        )),
+        Some(Ok(WireMessage::ClusterResponse(view))) => {
+            let peer = view
+                .nodes
+                .into_iter()
+                .find(|p| p.addr == view.this_node)
+                .context("missing worker identity")?;
+            let s = &peer.status;
+            Ok((
+                format!(
+                    "{} {} {} sessions {}",
+                    if s.host.pressure().is_some() {
+                        "busy"
+                    } else {
+                        "ready"
+                    },
+                    s.version.as_deref().unwrap_or("unknown"),
+                    s.active_sessions,
+                    s.detected_engines.join(", ")
+                ),
+                peer,
+            ))
+        }
         _ => bail!("unexpected status response"),
     }
 }
 
-async fn watch(dir: PathBuf, w: Worker, mut quit: tokio::sync::oneshot::Receiver<()>) {
+async fn watch(
+    dir: PathBuf,
+    w: Worker,
+    mut quit: tokio::sync::oneshot::Receiver<()>,
+    router: SharedRouter,
+) {
+    let update = |value| {
+        router
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .update(w.address(), value)
+    };
     let socket = w.socket(&dir);
     let file = dir.join(format!("{}.status", w.id));
     let mut backoff = 1;
@@ -152,6 +176,7 @@ async fn watch(dir: PathBuf, w: Worker, mut quit: tokio::sync::oneshot::Receiver
                 loop {
                     tokio::select! {
                         _=&mut quit=>{
+                            update(None);
                             let _=child.kill().await;
                             let _=fs::remove_file(&socket);
                             let _=fs::remove_file(&file);
@@ -160,12 +185,12 @@ async fn watch(dir: PathBuf, w: Worker, mut quit: tokio::sync::oneshot::Receiver
                         _=child.wait()=>break,
                         _=interval.tick()=>{
                             let state=match timeout(Duration::from_secs(2),status(&socket)).await {
-                                Ok(Ok(s))=>{backoff=1;starting=false;s}
+                                Ok(Ok((s,peer)))=>{backoff=1;starting=false;update(Some(peer));s}
                                 _ if starting => {
                                     interval.reset_after(Duration::from_secs(1));
                                     "starting".to_string()
                                 }
-                                _=>"unavailable".to_string(),
+                                _=>{update(None);"unavailable".to_string()},
                             };
                             let _=fs::write(&file,state);
                         }
@@ -173,6 +198,7 @@ async fn watch(dir: PathBuf, w: Worker, mut quit: tokio::sync::oneshot::Receiver
                 }
             }
         }
+        update(None);
         let _ = fs::write(&file, "reconnecting");
         tokio::select! {_=&mut quit=>break,_=sleep(Duration::from_secs(backoff))=>{}}
         backoff = (backoff * 2).min(30);
@@ -187,6 +213,7 @@ pub(super) async fn serve(dir: &Path) -> Result<()> {
     let path = dir.join("control.sock");
     let _ = fs::remove_file(&path);
     let control = UnixListener::bind(&path)?;
+    let router = SharedRouter::default();
     let mut tasks = BTreeMap::<
         u16,
         (
@@ -204,8 +231,15 @@ pub(super) async fn serve(dir: &Path) -> Result<()> {
             accepted=control.accept()=>{
                 let (mut client,_)=accepted?;
                 let mut buf=[0;4];
-                if let Ok(Ok(_))=timeout(Duration::from_millis(500),client.read_exact(&mut buf)).await
-                    && &buf==b"stop" {break Some(client)}
+                if let Ok(Ok(_))=timeout(Duration::from_millis(500),client.read_exact(&mut buf)).await {
+                    if &buf==b"stop" {break Some(client)}
+                    if &buf==b"pick" {
+                        let cache=router.clone();
+                        tokio::spawn(async move {
+                            let _=timeout(Duration::from_secs(1),prod_code_mcp::cluster::coordinator::answer(client,cache)).await;
+                        });
+                    }
+                }
             }
             _=tick.tick()=>{
                 let workers=read(dir)?;
@@ -219,7 +253,7 @@ pub(super) async fn serve(dir: &Path) -> Result<()> {
                 for w in workers {
                     tasks.entry(w.id).or_insert_with(||{
                         let (tx,rx)=tokio::sync::oneshot::channel();
-                        let task=tokio::spawn(watch(dir.to_owned(),w.clone(),rx));
+                        let task=tokio::spawn(watch(dir.to_owned(),w.clone(),rx,router.clone()));
                         (w,tx,task)
                     });
                 }
@@ -231,6 +265,8 @@ pub(super) async fn serve(dir: &Path) -> Result<()> {
         let _ = task.await;
     }
     fs::remove_file(path)?;
+    drop(control);
+    drop(lock);
     if let Some(mut client) = reply {
         client.write_all(b"ok").await?;
     }
