@@ -13,6 +13,14 @@ fit standard runner disks. Each target runs once; existing ignored/live tests
 remain ignored and are visible in Cargo's summaries. This does not claim GUI,
 LAN or opt-in real-language-server acceptance.
 
+An owner-authored PR from this repository can supply the checks for its merge
+to main. The owner must also merge it. The push checks the PR number, head
+commit and the Git tree recorded by the successful PR workflow. If they match,
+the final `ci` job links to that run and the test matrix stays skipped.
+Release publication still requires successful push CI on the exact main commit.
+Direct pushes, forks, other authors, changed trees and missing evidence use
+the normal workflow.
+
 ### Diagnosing a stalled analyzer test
 
 For #2183, the last line of [the failed run](https://github.com/alex09x/prod-code/actions/runs/48988176924)
