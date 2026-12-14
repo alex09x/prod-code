@@ -96,6 +96,14 @@ impl SignatureChange {
         }
         if let Some(note) = &self.fallback {
             out.push_str(&format!("- call sites: {note}\n"));
+            if !self.unmatched.is_empty() || !self.unexpected.is_empty() {
+                out.push_str(&format!(
+                    "- Incomplete coverage: {} unmatched references, {} unverified edits. \
+                     apply is blocked even with force. Check forwarding macros and function values.\n",
+                    self.unmatched.len(),
+                    self.unexpected.len()
+                ));
+            }
         }
         out.push('\n');
         let mut body = String::new();
@@ -152,6 +160,12 @@ impl SignatureChange {
                 "\nNOT TYPE-CHECKED: {why}. These edits are the planned ones; they were not \
                  checked against the compiler's view of the workspace.\n"
             ));
+        } else if self.diagnostics.is_empty()
+            && (!self.unmatched.is_empty() || !self.unexpected.is_empty())
+        {
+            out.push_str(
+                "\nNo diagnostics for the proposed edits. Reference coverage is incomplete.\n",
+            );
         } else if self.diagnostics.is_empty() {
             out.push_str("\nthe proposal passes validation: 0 errors\n");
         } else {

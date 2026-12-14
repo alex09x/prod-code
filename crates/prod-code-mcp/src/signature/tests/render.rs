@@ -32,6 +32,19 @@ fn change() -> SignatureChange {
 }
 
 #[test]
+fn missing_structural_rpc_reports_incomplete_macro_coverage_before_the_diff() {
+    let mut proposal = change();
+    proposal.fallback = Some("Method not found: prodCode/structuralReplace".into());
+    proposal.unmatched = vec!["lib.rs:9:8 (macro argument)".into(); 20];
+    proposal.unexpected = vec!["lib.rs:1:4".into(); 2];
+    let preview = proposal.render(0);
+    assert!(preview.contains("20 unmatched references, 2 unverified edits"));
+    assert!(preview.contains("apply is blocked"));
+    assert!(!preview.contains("passes validation"));
+    assert!(proposal.ensure_writable(true).is_err());
+}
+
+#[test]
 fn a_plain_change_reports_before_after_and_that_nothing_was_written() {
     assert_eq!(
         change().render(100),
