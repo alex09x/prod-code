@@ -4,6 +4,17 @@ A build node runs a project's commands with the toolchain its `rust-toolchain.to
 rustup installs what is missing the first time a command needs it. This page covers the one
 way that goes wrong and stays wrong until someone repairs the node.
 
+## Rust modules outside the package directory
+
+For modules included through `#[path]`, use Rust Intelligence with
+[the external module fix](https://github.com/alex09x/rust-intelligence/pull/33).
+The published 0.3.27 pair at `6e828e05` can miss a new file when the parent
+declaration arrives in an earlier sync. The [CI installer](../scripts/ci/install-ridx.sh)
+pins both binaries to `e41e8837`, which also corrects trait method navigation.
+Check the commit in `ridx --version` because both builds report 0.3.27.
+Install the matching `ridx-driver` beside it. The gateway puts the service
+user's tool directories first, so check for an older installation there.
+
 ## `detected conflict` while installing a component
 
 `code_test`, `code_check`, `code_lint` or `prod-code exec -- cargo …` ends before building:
