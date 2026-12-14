@@ -140,6 +140,7 @@ mod tests {
             left_alone: vec![],
             unmatched: vec![],
             diagnostics: vec!["unresolved import (dest.rs:1:1)".into()],
+            unchecked: None,
             applied: false,
             created: None,
         };

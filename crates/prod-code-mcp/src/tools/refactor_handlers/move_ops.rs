@@ -61,6 +61,9 @@ pub(crate) async fn handle_move(
     )
     .await?;
     refuse_incomplete(apply, &moved.unmatched)?;
+    if moved.unchecked.is_some() {
+        return Ok(McpToolCallResult::error(moved.render(6000)));
+    }
     let gate = if verify {
         let files = moved.rewritten.clone();
         Some(
