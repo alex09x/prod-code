@@ -22,6 +22,9 @@ use crate::protocol::McpToolCallResult;
 pub(crate) mod body;
 pub(crate) mod html_fallback;
 mod impl_scope;
+mod local_rust;
+#[cfg(test)]
+mod local_rust_tests;
 #[cfg(test)]
 mod qualified_fallback_tests;
 pub(crate) mod range;
@@ -63,6 +66,21 @@ pub(crate) async fn handle_definition(
     // analyzer fails as well as when it finds nothing: a warming sourcekit-lsp cancels
     // requests (#2083).
     let mut analyzer_failure = None;
+    if local_rust::concrete_method(
+        workspace_root,
+        &file_path,
+        line,
+        character,
+        args.get("symbol").and_then(|s| s.as_str()),
+    )? {
+        let mut text = format!("📍 Definition: {file_uri}:{line}:{character}");
+        if body {
+            let code = definition_body(remote, workspace_root, &file_uri, line, character).await?;
+            text.push('\n');
+            text.push_str(&code);
+        }
+        return Ok(McpToolCallResult::text(text));
+    }
     let res = match execute_lsp_query(
         remote,
         workspace_root,
