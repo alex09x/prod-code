@@ -31,6 +31,28 @@ async fn typescript_outline_does_not_wait_a_minute_for_a_cold_gateway() {
     assert!(error.to_string().contains("6000 ms"), "{error:#}");
 }
 
+#[tokio::test]
+async fn typescript_entry_point_explains_why_no_declarations_were_reported() {
+    let ws = prod_code_testkit::Workspace::new(&[
+        ("package.json", "{}"),
+        ("index.ts", "import { start } from './app';\nstart();\n"),
+    ]);
+    let gateway = prod_code_testkit::ScriptedGateway::start(|_, _| serde_json::json!([])).await;
+    let result = outline_file(
+        gateway.addr(),
+        &ws.root(),
+        &ws.path("index.ts"),
+        "index.ts",
+        &OutlineOptions::all(2, false, ""),
+    )
+    .await;
+    let text = format!("{result:?}");
+    assert!(
+        text.contains("imports") && text.contains("statements"),
+        "{text}"
+    );
+}
+
 #[test]
 fn issue_1802_immediate_swift_transport_failure_returns_an_explicit_local_outline() {
     let source = "public struct Demo {\n public func render() {}\n}\n";
