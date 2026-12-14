@@ -12,14 +12,11 @@
 
 use std::path::Path;
 
-/// The error for a node that is set to serve Rust with `ridx` but has none: names the missing
-/// server and the three ways out. Free of host names, addresses and paths on purpose, since it
-/// is sent to clients.
+/// Keep the error portable and free of machine-specific paths.
 pub(crate) fn ridx_unavailable_error() -> anyhow::Error {
     anyhow::anyhow!(
         "the Rust server `ridx` is unavailable on this node: no ridx executable was found. \
-         Install ridx on this node, start the gateway with `--rust-server rust-analyzer`, \
-         or select a node that lists Rust in its engines"
+         Install ridx and ridx-driver on this node or select a node that lists Rust in its engines"
     )
 }
 

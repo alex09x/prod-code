@@ -5,12 +5,12 @@
 # Author: https://prod.codes/about/
 # Project: https://github.com/alex09x/prod-code
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# The published 0.3.27 predates rust-intelligence#33 and #37. Pin both
-# binaries to the same reviewed source until a release contains both fixes.
+# Pin the server and driver together. The published 0.3.27 lacks the module
+# and rewrite requests and fixes for rename, macros and unsaved buffers.
 set -euo pipefail
 : "${RUNNER_TEMP:?}"
-revision=e41e8837d72d046a03d492dec527d0c7623484c0
-checksum=29b7af08f0b2f25ce029a2f6c1bb5c7133554c60207fa34e1ce843fe29f50b9a
+revision=8bfc3aae7464810f37354a8211b18ae07d5b735b
+checksum=50721b9b03cbabe0765b1b00c413ce54dd46f45b552139ff06391c152fdfb345
 bin="$RUNNER_TEMP/test-language-tools/bin"
 mkdir -p "$bin"
 if test -x "$bin/ridx-driver" && test -x "$bin/ridx" &&

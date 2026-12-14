@@ -46,7 +46,7 @@ pub(super) async fn value_names(
         .query_with_text(
             file,
             &text,
-            "rust-analyzer/viewSyntaxTree",
+            "ridx/syntaxTree",
             json!({"textDocument": {"uri": uri}}),
         )
         .await;

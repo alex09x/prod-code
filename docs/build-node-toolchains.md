@@ -10,7 +10,8 @@ For modules included through `#[path]`, use Rust Intelligence with
 [the external module fix](https://github.com/alex09x/rust-intelligence/pull/33).
 The published 0.3.27 pair at `6e828e05` can miss a new file when the parent
 declaration arrives in an earlier sync. The [CI installer](../scripts/ci/install-ridx.sh)
-pins both binaries to `e41e8837`, which also corrects trait method navigation.
+pins both binaries to `8bfc3aae`, which includes the fixes for navigation, module
+renames and macros, plus module paths and structural replacement.
 Check the commit in `ridx --version` because both builds report 0.3.27.
 Install the matching `ridx-driver` beside it. The gateway puts the service
 user's tool directories first, so check for an older installation there.

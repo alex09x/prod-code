@@ -156,7 +156,7 @@ async fn consumer(fixture: &Fixture, addr: SocketAddr) -> Result<String> {
 
 fn check_answers(answers: &[Answer]) {
     for method in [
-        "rust-analyzer/viewSyntaxTree",
+        "ridx/syntaxTree",
         "textDocument/definition",
         "textDocument/hover",
     ] {
@@ -170,13 +170,22 @@ fn check_answers(answers: &[Answer]) {
             assert!(answer.response.get("error").is_none(), "{answer:?}");
             let result = &answer.response["result"];
             assert!(!result.is_null(), "{answer:?}");
-            if method.ends_with("viewSyntaxTree") {
+            if method == "ridx/syntaxTree" {
                 super::check_tree(
                     &serde_json::from_str(result.as_str().unwrap()).unwrap(),
                     ORIGINAL,
                 );
             } else if method.ends_with("definition") {
-                assert!(!result.as_array().unwrap().is_empty(), "{answer:?}");
+                let locations = result
+                    .as_array()
+                    .map_or(std::slice::from_ref(result), Vec::as_slice);
+                assert!(
+                    !locations.is_empty()
+                        && locations.iter().all(|location| {
+                            location["uri"].is_string() && location["range"]["start"].is_object()
+                        }),
+                    "{answer:?}"
+                );
             } else {
                 assert!(result.to_string().contains("u32"), "{answer:?}");
             }

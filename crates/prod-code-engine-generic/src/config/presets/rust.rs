@@ -13,45 +13,8 @@
 
 use prod_code_protocol::readiness::ReadySignal;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use crate::config::types::GenericLspConfig;
-
-/// Which server answers Rust.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RustServer {
-    /// rust-analyzer: the in-process engine for tools, the `rust-analyzer` binary for editors.
-    RustAnalyzer,
-    /// Rust Intelligence: `ridx lsp` for tools and editors alike. The gateway's default.
-    Ridx,
-}
-
-static CONFIGURED: OnceLock<RustServer> = OnceLock::new();
-
-impl RustServer {
-    /// `ridx` or `rust-analyzer`, as `--rust-server` / `PROD_CODE_RUST_SERVER` spell it.
-    pub fn parse(value: &str) -> Result<Self, String> {
-        match value.trim() {
-            v if v.eq_ignore_ascii_case("ridx") => Ok(Self::Ridx),
-            v if v.eq_ignore_ascii_case("rust-analyzer") => Ok(Self::RustAnalyzer),
-            other => Err(format!(
-                "unknown Rust server `{other}`: use `ridx` or `rust-analyzer`"
-            )),
-        }
-    }
-
-    /// Records the server's choice, once, at startup. Later calls are ignored.
-    pub fn configure(self) {
-        let _ = CONFIGURED.set(self);
-    }
-
-    /// The server the gateway was started with. A process that never configured one (a test,
-    /// an embedding) keeps the in-process rust-analyzer engine, so its outcome does not depend
-    /// on whether the node has ridx installed.
-    pub fn configured() -> Self {
-        CONFIGURED.get().copied().unwrap_or(Self::RustAnalyzer)
-    }
-}
 
 /// Where `ridx` is: on `PATH`, else under `~/.local/bin` or `~/.cargo/bin`, where
 /// `cargo install --root ~/.local` and a plain `cargo install` put it. A gateway started by a
@@ -67,20 +30,40 @@ pub fn ridx_binary() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-impl RustServer {
-    /// Whether this server can be started given where `ridx` was found (`None`: nowhere). The
-    /// in-process rust-analyzer needs no binary.
-    pub fn launchable_with(self, ridx: Option<&Path>) -> bool {
-        self == Self::RustAnalyzer || ridx.is_some()
-    }
-
-    /// [`Self::launchable_with`] for the `ridx` this node resolves (see [`ridx_binary`]).
-    pub fn launchable(self) -> bool {
-        self.launchable_with(ridx_binary().as_deref())
-    }
-}
-
 impl GenericLspConfig {
+    /// A server predating restricted indexing could start a build before it
+    /// answers initialize. Check the CLI feature outside the checkout first.
+    pub async fn require_restricted_ridx(program: &str) -> anyhow::Result<()> {
+        use prod_code_protocol::transport::ScrubSecrets;
+        let mut probe = tokio::process::Command::new(program);
+        probe
+            .args(["index", "--help"])
+            .kill_on_drop(true)
+            .scrub_cluster_secrets();
+        let output =
+            tokio::time::timeout(std::time::Duration::from_secs(5), probe.output()).await??;
+        anyhow::ensure!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout)
+                    .split_whitespace()
+                    .any(|word| word == "--no-build-scripts"),
+            "this project forbids build scripts. Install ridx 0.3.12 or newer with restricted indexing"
+        );
+        Ok(())
+    }
+
+    /// Apply policy before the initial index starts and to each validation server.
+    pub fn for_rust_workspace(build_scripts: bool) -> Self {
+        let mut config = Self::for_rust_ridx();
+        if !build_scripts {
+            config
+                .env
+                .insert("RIDX_NO_BUILD_SCRIPTS".into(), "1".into());
+            config.initialization_options = Some(serde_json::json!({"buildScripts": false}));
+        }
+        config
+    }
+
     /// `ridx lsp`. Readiness is its `ridx-index-*` work-done progress: `end` is sent once the
     /// new index is loaded (Rust Intelligence docs/integration.md §2). `ridx-driver` is found
     /// beside `ridx`; the index build runs `cargo` through rustup, so `PATH` gets the binary's
@@ -129,19 +112,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_rust_server_is_named_exactly() {
-        for value in ["ridx", "RIDX", " ridx "] {
-            assert_eq!(RustServer::parse(value), Ok(RustServer::Ridx), "{value:?}");
-        }
+    fn restricted_rust_uses_ridx_with_build_scripts_disabled() {
+        let config = GenericLspConfig::for_rust_workspace(false);
+        assert!(config.is_ridx());
+        assert_eq!(config.env["RIDX_NO_BUILD_SCRIPTS"], "1");
         assert_eq!(
-            RustServer::parse("rust-analyzer"),
-            Ok(RustServer::RustAnalyzer)
+            config.initialization_options.unwrap()["buildScripts"],
+            false
         );
-        for value in ["", "ridx-lsp", "ra"] {
-            assert!(RustServer::parse(value).is_err(), "{value:?}");
-        }
-        // Never configured in this test process: the in-process engine.
-        assert_eq!(RustServer::configured(), RustServer::RustAnalyzer);
+        let ordinary = GenericLspConfig::for_rust_workspace(true);
+        assert!(!ordinary.env.contains_key("RIDX_NO_BUILD_SCRIPTS"));
     }
 
     #[test]

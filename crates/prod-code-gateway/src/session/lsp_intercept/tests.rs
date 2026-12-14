@@ -52,49 +52,34 @@ async fn next_payload(
 #[test]
 fn the_editor_is_told_the_server_capabilities_with_full_sync_and_only_the_servers_save_option() {
     let sync = json!({ "openClose": true, "change": 1 });
-    let rust_defaults = editor_capabilities(None, true);
-    assert_eq!(rust_defaults["hoverProvider"], true);
-    assert_eq!(
-        rust_defaults["completionProvider"]["triggerCharacters"],
-        json!([":", ".", "'", "("])
-    );
-    assert_eq!(rust_defaults["textDocumentSync"], sync);
-    for (name, server, rust, expected) in [
-        (
-            "none, not rust",
-            None,
-            false,
-            json!({ "textDocumentSync": sync }),
-        ),
+    let defaults = editor_capabilities(None);
+    assert_eq!(defaults, json!({"textDocumentSync":sync}));
+    for (name, server, expected) in [
+        ("none, not rust", None, json!({ "textDocumentSync": sync })),
         (
             "null, not rust",
             Some(Value::Null),
-            false,
             json!({ "textDocumentSync": sync }),
         ),
         (
             "server caps kept",
             Some(json!({ "hoverProvider": true, "textDocumentSync": 2 })),
-            true,
             json!({ "hoverProvider": true, "textDocumentSync": sync }),
         ),
         (
             "save option kept",
             Some(json!({ "textDocumentSync": { "change": 2, "save": { "includeText": true } } })),
-            false,
             json!({ "textDocumentSync": { "openClose": true, "change": 1, "save": { "includeText": true } } }),
         ),
         (
             "empty server caps win over rust defaults",
             Some(json!({})),
-            true,
             json!({ "textDocumentSync": sync }),
         ),
     ] {
-        assert_eq!(editor_capabilities(server, rust), expected, "{name}");
+        assert_eq!(editor_capabilities(server), expected, "{name}");
     }
-    let from_non_object = editor_capabilities(Some(json!("text")), true);
-    assert_eq!(from_non_object, rust_defaults);
+    assert_eq!(editor_capabilities(Some(json!("text"))), defaults);
 }
 
 #[tokio::test]

@@ -8,16 +8,12 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::loader::LoadState;
-use super::super::session::{
-    DirectEditLeaseHandle, SessionView, WorkspaceLease, WorktreeOwner,
-    migrate_direct_edits_to_overlays,
-};
+use super::super::session::{DirectEditLeaseHandle, SessionView, WorkspaceLease, WorktreeOwner};
 use super::super::shared::SharedWorkspace;
 use super::types::WorkspaceManager;
 
@@ -89,9 +85,7 @@ impl WorkspaceManager {
         let workspace = Arc::clone(lease.workspace());
         workspace.touch();
 
-        let mut previous_lease = None;
         let is_single_owner = Arc::new(AtomicBool::new(false));
-        let direct_edit_open_files = Arc::new(std::sync::Mutex::new(HashMap::new()));
 
         {
             let mut owners = self
@@ -105,17 +99,10 @@ impl WorkspaceManager {
                 entry.direct_edit_lease = Some(DirectEditLeaseHandle {
                     session_id,
                     is_active: Arc::clone(&is_single_owner),
-                    open_files: Arc::clone(&direct_edit_open_files),
-                    workspace: Arc::clone(&workspace),
                 });
             } else if let Some(existing) = entry.direct_edit_lease.take() {
                 existing.is_active.store(false, Ordering::SeqCst);
-                previous_lease = Some(existing);
             }
-        }
-
-        if let Some(prev) = previous_lease {
-            migrate_direct_edits_to_overlays(prev).await;
         }
 
         SessionView {
@@ -124,8 +111,8 @@ impl WorkspaceManager {
             accounted: Arc::clone(&workspace),
             workspace,
             is_single_owner,
-            direct_edit_open_files,
-            editor_caps: Default::default(),
+            private_ridx: Default::default(),
+            validation_guard: None,
             lease: Some(lease),
             owner: Some(WorktreeOwner {
                 root: worktree_root,

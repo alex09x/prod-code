@@ -95,7 +95,6 @@ impl BackendWorker {
             "backend health response timeout must be greater than zero"
         );
         let binary = match engine {
-            "rust" => "rust-analyzer",
             "go" => "gopls",
             other => anyhow::bail!("no managed backend language server for engine `{other}`"),
         };

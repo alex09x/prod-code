@@ -27,24 +27,12 @@ async fn sync_restore_transaction_review_engine_wait_allows_following_sync_and_p
     .unwrap();
     std::fs::write(root.join("src/lib.rs"), "pub const VALUE: u32 = 1;\n").unwrap();
     workspace::touch_last_used(&root);
-    let engine = Arc::new(tokio::sync::Mutex::new(
-        prod_code_engine_rust::RustEngine::load(&root).unwrap(),
-    ));
     let manager = Arc::new(WorkspaceManager::new());
-    manager
-        .insert_ready_for_test(Arc::new(workspace::SharedWorkspace::new(
-            root.clone(),
-            "rust".into(),
-            Some(engine.clone()),
-            None,
-            None,
-            None,
-        )))
-        .await;
+    let lease = manager.get_or_load(&root, "rust").await.unwrap();
     let started = Instant::now();
     let before = Arc::new(snapshot_tree(&root));
     std::fs::write(root.join("src/lib.rs"), "pub const VALUE: u32 = 99;\n").unwrap();
-    let held_engine = engine.clone().lock_owned().await;
+    let held_engine = lease.generic_validation_session.clone().lock_owned().await;
     let hook = Installation::new(&root, Point::RestoreDisk);
     let mut restore = tokio::spawn({
         let manager = manager.clone();
@@ -125,20 +113,8 @@ async fn sync_restore_transaction_deferred_restore_reads_current_disk_and_invali
     std::fs::write(root.join("Cargo.toml"), manifest).unwrap();
     std::fs::write(root.join("src/lib.rs"), "pub fn original() {}\n").unwrap();
     workspace::touch_last_used(&root);
-    let engine = Arc::new(tokio::sync::Mutex::new(
-        prod_code_engine_rust::RustEngine::load(&root).unwrap(),
-    ));
-    let manager = WorkspaceManager::new();
-    manager
-        .insert_ready_for_test(Arc::new(workspace::SharedWorkspace::new(
-            root.clone(),
-            "rust".into(),
-            Some(engine.clone()),
-            None,
-            None,
-            None,
-        )))
-        .await;
+    let manager = Arc::new(WorkspaceManager::new());
+    let lease = manager.get_or_load(&root, "rust").await.unwrap();
     let started = Instant::now();
     let before = Arc::new(snapshot_tree(&root));
     std::fs::write(root.join("src/lib.rs"), "pub fn command_dirty() {}\n").unwrap();
@@ -147,7 +123,7 @@ async fn sync_restore_transaction_deferred_restore_reads_current_disk_and_invali
         format!("{manifest}\n# command changed manifest\n"),
     )
     .unwrap();
-    let held_engine = engine.clone().lock_owned().await;
+    let held_engine = lease.generic_validation_session.clone().lock_owned().await;
     let restored = tokio::time::timeout(
         Duration::from_secs(7),
         restore_after_lost_client(&manager, &root, before, started),
@@ -159,10 +135,7 @@ async fn sync_restore_transaction_deferred_restore_reads_current_disk_and_invali
         panic!("restore exceeded its bounded engine update wait");
     }
     assert_eq!(restored.unwrap(), 2);
-    assert!(
-        manager.get_loaded(&root).await.is_none(),
-        "restored manifest must invalidate the loaded workspace while its engine is busy"
-    );
+    assert!(manager.is_loaded(&root).await, "ridx follows Cargo changes");
     let newer = "pub fn newer_sync() {}\n";
     let response = tokio::time::timeout(
         Duration::from_secs(2),
@@ -182,17 +155,22 @@ async fn sync_restore_transaction_deferred_restore_reads_current_disk_and_invali
     .unwrap();
     assert_eq!(response.files_updated, 1);
     drop(held_engine);
-    // The deferred restore queued its engine lock before returning. This FIFO acquisition
-    // fences the real update, with no later sync engine update to hide stale restore bytes.
-    let engine = tokio::time::timeout(Duration::from_secs(10), engine.lock())
+    let uri = url::Url::from_file_path(root.join("src/lib.rs")).unwrap();
+    let symbols = lease
+        .generic_engine
+        .as_ref()
+        .unwrap()
+        .send_request(
+            "textDocument/documentSymbol",
+            serde_json::json!({"textDocument":{"uri":uri.to_string()}}),
+        )
         .await
         .unwrap();
-    let symbols = engine.document_symbols(&root.join("src/lib.rs")).unwrap();
     assert!(
-        symbols.iter().any(|symbol| symbol.name == "newer_sync"),
-        "deferred restore must read newer sync bytes under the engine lock: {symbols:?}"
+        symbols["result"].to_string().contains("newer_sync"),
+        "{symbols}"
     );
-    assert!(!symbols.iter().any(|symbol| symbol.name == "original"));
+    assert!(!symbols["result"].to_string().contains("original"));
     assert_eq!(
         std::fs::read_to_string(root.join("Cargo.toml")).unwrap(),
         manifest

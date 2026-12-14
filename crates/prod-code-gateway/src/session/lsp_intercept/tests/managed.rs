@@ -161,7 +161,8 @@ async fn a_refused_document_notification_ends_the_session() {
             &taken,
             &view,
             &out,
-            &translator
+            &translator,
+            &Default::default()
         )
         .await,
         Some(Flow::Next)
@@ -177,7 +178,8 @@ async fn a_refused_document_notification_ends_the_session() {
             &refused,
             &view,
             &out,
-            &translator
+            &translator,
+            &Default::default()
         )
         .await,
         Some(Flow::Stop)

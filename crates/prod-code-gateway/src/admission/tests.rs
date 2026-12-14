@@ -113,7 +113,7 @@ fn a_host_past_the_limit_admits_nothing_and_an_unknown_one_everything() {
 #[test]
 fn engines_reserve_by_kind_unless_one_size_is_configured() {
     let defaults = Admission::host(0);
-    assert_eq!(defaults.reserve_for("rust"), 4 * GIB);
+    assert_eq!(defaults.reserve_for("rust"), GIB);
     assert_eq!(defaults.reserve_for("cpp"), GIB);
     assert_eq!(defaults.reserve_for("text"), 256 * MIB);
     assert_eq!(Admission::host(512).reserve_for("rust"), 512 * MIB);

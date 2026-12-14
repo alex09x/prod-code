@@ -15,9 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 use tokio::sync::{Mutex, broadcast};
 
-use super::types::{
-    RustEngines, WatchedChange, WorkspaceKey, default_max_concurrent_engine_loads, unix_now,
-};
+use super::types::{WatchedChange, WorkspaceKey, default_max_concurrent_engine_loads, unix_now};
 
 /// A loaded base workspace shared across multiple sessions/worktrees.
 pub struct SharedWorkspace {
@@ -30,17 +28,11 @@ pub struct SharedWorkspace {
     /// When the engine was loaded: a session is told its age, so that an empty answer from an
     /// engine still indexing is asked again and one from a warm engine is not (#381).
     pub loaded_at: Instant,
-    pub direct_edit_eligible: AtomicBool,
-    pub rust_engine: Option<Arc<Mutex<prod_code_engine_rust::RustEngine>>>,
+    pub(crate) private_servers:
+        std::sync::Mutex<Vec<std::sync::Weak<prod_code_engine_generic::GenericLspEngine>>>,
     pub go_engine: Option<Arc<prod_code_engine_go::GoEngine>>,
     pub generic_engine: Option<Arc<prod_code_engine_generic::GenericLspEngine>>,
     pub backend: Option<Arc<crate::backend::BackendWorker>>,
-    /// All the Rust engines for this root, `rust_engine` first; see [`RustEngines`].
-    pub rust_engines: RustEngines,
-    /// The second engine validation sessions run on, loaded by the first of them (#73).
-    /// `None` inside once a load failed: validation then falls back to the main engine.
-    pub(crate) validation:
-        tokio::sync::OnceCell<Option<Arc<Mutex<prod_code_engine_rust::RustEngine>>>>,
     /// The second generic server validation sessions run on, started by the first of them.
     /// A full retained-document generation is dropped and replaced as one unit.
     pub(crate) generic_validation: Mutex<Option<Arc<prod_code_engine_generic::GenericLspEngine>>>,
@@ -60,8 +52,6 @@ pub struct SharedWorkspace {
     pub detached: AtomicBool,
     /// Whether this workspace has been unloaded from the manager's active map.
     pub unloaded: AtomicBool,
-    /// Whether this worktree overlay has been attached to the base validation engine.
-    pub validation_attached: AtomicBool,
     /// Broadcast channel for active session dynamic rebalancing redirects.
     pub rebalance_tx: broadcast::Sender<(String, Option<String>)>,
     /// Recorded modification timestamps for project manifests when loaded.
@@ -69,14 +59,7 @@ pub struct SharedWorkspace {
     /// Whether the root's prod-code.toml chain allowed build scripts when it was loaded; a
     /// change makes it unreusable.
     pub(crate) build_scripts_allowed: bool,
-    /// While a validation engine of this root loads, the files changed meanwhile, which the
-    /// engine read before they changed and catches up on once published (#1490). `None` when
-    /// nothing is loading. Shared like `rust_engines` with the views of this root.
-    pub(crate) loading_changes: LoadingChanges,
 }
-
-/// See [`SharedWorkspace::loading_changes`].
-pub(crate) type LoadingChanges = Arc<std::sync::Mutex<Option<std::collections::BTreeSet<PathBuf>>>>;
 
 impl SharedWorkspace {
     /// The semantic index state of this workspace by directory name: `unknown` unless a ridx
@@ -99,7 +82,7 @@ impl SharedWorkspace {
     pub fn new(
         root: PathBuf,
         engine: String,
-        rust_engine: Option<Arc<Mutex<prod_code_engine_rust::RustEngine>>>,
+        rust_engine: Option<Arc<prod_code_engine_generic::GenericLspEngine>>,
         go_engine: Option<Arc<prod_code_engine_go::GoEngine>>,
         generic_engine: Option<Arc<prod_code_engine_generic::GenericLspEngine>>,
         backend: Option<Arc<crate::backend::BackendWorker>>,
@@ -118,18 +101,13 @@ impl SharedWorkspace {
     pub fn with_base(
         root: PathBuf,
         engine: String,
-        rust_engine: Option<Arc<Mutex<prod_code_engine_rust::RustEngine>>>,
+        rust_engine: Option<Arc<prod_code_engine_generic::GenericLspEngine>>,
         go_engine: Option<Arc<prod_code_engine_go::GoEngine>>,
         generic_engine: Option<Arc<prod_code_engine_generic::GenericLspEngine>>,
         backend: Option<Arc<crate::backend::BackendWorker>>,
         base_workspace: Option<Arc<SharedWorkspace>>,
     ) -> Self {
-        let rust_engines = base_workspace
-            .as_ref()
-            .map(|b| Arc::clone(&b.rust_engines))
-            .unwrap_or_else(|| {
-                Arc::new(std::sync::Mutex::new(rust_engine.iter().cloned().collect()))
-            });
+        let generic_engine = rust_engine.or(generic_engine);
         let (rebalance_tx, _) = broadcast::channel(16);
         let rebalance_tx = base_workspace
             .as_ref()
@@ -143,10 +121,6 @@ impl SharedWorkspace {
                     default_max_concurrent_engine_loads(),
                 ))
             });
-        let loading_changes = base_workspace
-            .as_ref()
-            .map(|base| Arc::clone(&base.loading_changes))
-            .unwrap_or_default();
         let mut manifest_mtimes = HashMap::new();
         for cfg in [
             "Cargo.lock",
@@ -175,13 +149,10 @@ impl SharedWorkspace {
             active_sessions: AtomicUsize::new(0),
             last_used: AtomicU64::new(unix_now()),
             loaded_at: Instant::now(),
-            direct_edit_eligible: AtomicBool::new(true),
-            rust_engine,
+            private_servers: Default::default(),
             go_engine,
             generic_engine,
             backend,
-            rust_engines,
-            validation: tokio::sync::OnceCell::new(),
             generic_validation: Mutex::new(None),
             generic_validation_loaded: AtomicBool::new(false),
             generic_validation_session: Arc::default(),
@@ -190,22 +161,9 @@ impl SharedWorkspace {
             attached_worktrees: AtomicUsize::new(0),
             detached: AtomicBool::new(false),
             unloaded: AtomicBool::new(false),
-            validation_attached: AtomicBool::new(false),
             rebalance_tx,
             manifest_mtimes,
             build_scripts_allowed,
-            loading_changes,
-        }
-    }
-
-    /// Records that `changed` (absolute paths) changed on disk, for a validation engine of this
-    /// root that is loading now and read them before (#1490). Called before the engines a
-    /// change reaches are listed, so a change either reaches a published engine or is here.
-    pub(crate) fn note_changes(&self, changed: &[PathBuf]) {
-        if let Ok(mut pending) = self.loading_changes.lock()
-            && let Some(pending) = pending.as_mut()
-        {
-            pending.extend(changed.iter().cloned());
         }
     }
 
@@ -219,14 +177,6 @@ impl SharedWorkspace {
         self.rebalance_tx.subscribe()
     }
 
-    /// Every Rust engine a change to a file under this root must reach.
-    pub fn mirrored_rust_engines(&self) -> Vec<Arc<Mutex<prod_code_engine_rust::RustEngine>>> {
-        self.rust_engines
-            .lock()
-            .map(|engines| engines.clone())
-            .unwrap_or_default()
-    }
-
     pub fn touch(&self) {
         self.last_used.store(unix_now(), Ordering::Relaxed);
     }
@@ -237,9 +187,7 @@ impl SharedWorkspace {
         if self.base_workspace.is_some() || self.attached_worktrees.load(Ordering::Relaxed) > 0 {
             return 0;
         }
-        let engines = if self.validation.get().is_some_and(Option::is_some)
-            || self.generic_validation_loaded.load(Ordering::Relaxed)
-        {
+        let engines = if self.generic_validation_loaded.load(Ordering::Relaxed) {
             2
         } else {
             1
@@ -270,9 +218,7 @@ impl SharedWorkspace {
         if self.has_stale_manifests() {
             return false;
         }
-        // The execution policy the engine was loaded under must still hold: a prod-code.toml
-        // that turned build scripts off (at this root or above it) reloads the workspace, onto
-        // the in-process engine that honours it, and one that turned them on reloads it too.
+        // A changed policy requires a new ridx process and a separate index variant.
         if self.engine == "rust"
             && prod_code_engine_rust::ProdCodeConfig::load(&self.root)
                 .rust
@@ -294,17 +240,6 @@ impl SharedWorkspace {
         {
             return true;
         }
-        if let Some(ref eng_arc) = self.rust_engine
-            && let Ok(eng) = eng_arc.try_lock()
-        {
-            if self.base_workspace.is_some() {
-                if eng.is_worktree_stale(&self.root) {
-                    return true;
-                }
-            } else if eng.is_base_stale() {
-                return true;
-            }
-        }
         // Rust Intelligence follows manifest changes itself: it is told of them as of any synced
         // file and reindexes. Its own index build writes `Cargo.lock`, which would otherwise
         // read as a changed manifest and reload the workspace on the next session.
@@ -323,11 +258,9 @@ impl SharedWorkspace {
     /// Whether this workspace's Rust is served by Rust Intelligence alone, which is told of a
     /// changed `Cargo.toml` or `Cargo.lock` like any synced file and reindexes for it.
     pub(crate) fn follows_cargo_manifests(&self) -> bool {
-        self.rust_engine.is_none()
-            && self
-                .generic_engine
-                .as_ref()
-                .is_some_and(|engine| engine.config.is_ridx())
+        self.generic_engine
+            .as_ref()
+            .is_some_and(|engine| engine.config.is_ridx())
     }
 
     /// Whether a change to the project configuration files `changed` (paths relative to the
@@ -374,7 +307,19 @@ impl SharedWorkspace {
             tracing::warn!(error = %err, workspace = ?self.root, "gopls was not told about synced files");
         }
         let validation = self.generic_validation.lock().await.clone();
-        for server in self.generic_engine.iter().chain(validation.iter()) {
+        let private: Vec<_> = self
+            .private_servers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect();
+        for server in self
+            .generic_engine
+            .iter()
+            .chain(validation.iter())
+            .chain(private.iter())
+        {
             if let Err(err) = server.send_notification(METHOD, params.clone()).await {
                 tracing::warn!(error = %err, workspace = ?self.root, "language server was not told about synced files");
             }
@@ -390,17 +335,8 @@ impl SharedWorkspace {
         if self.detached.swap(true, Ordering::SeqCst) {
             return;
         }
-        let val_attached = self.validation_attached.load(Ordering::SeqCst);
         if let Some(ref base) = self.base_workspace {
             base.attached_worktrees.fetch_sub(1, Ordering::Relaxed);
-            for eng_arc in self.mirrored_rust_engines() {
-                let mut eng = eng_arc.lock().await;
-                eng.detach_worktree(&self.root);
-            }
-            if val_attached && let Some(Some(val_eng)) = base.validation.get() {
-                let mut eng = val_eng.lock().await;
-                eng.detach_worktree(&self.root);
-            }
         }
     }
 }

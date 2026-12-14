@@ -9,15 +9,24 @@
  */
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::fixtures::host;
 use crate::workspace::manager::WorkspaceManager;
 use crate::workspace::paths::worktree_suffix;
 
+async fn wait_for_retirement(engine: std::sync::Weak<prod_code_engine_generic::GenericLspEngine>) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while engine.upgrade().is_some() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the last lease retires its server");
+}
+
 #[tokio::test]
-async fn test_worktree_overlay_preserved_during_unload_while_active_lease_exists() {
+async fn an_unloaded_worktree_keeps_its_ridx_until_the_last_lease_drops() {
     let temp_dir = tempfile::tempdir().unwrap();
     let storage = temp_dir.path();
     let base_dir = storage.join("sample-repo");
@@ -49,71 +58,17 @@ async fn test_worktree_overlay_preserved_during_unload_while_active_lease_exists
     let manager = Arc::new(WorkspaceManager::new());
     let _base_lease = manager.get_or_load(&base_dir, "rust").await.unwrap();
     let wt_lease = manager.get_or_load(&wt_dir, "rust").await.unwrap();
-    let base_ws = Arc::clone(wt_lease.base_workspace.as_ref().unwrap());
-    let base_eng = Arc::clone(base_ws.rust_engine.as_ref().unwrap());
-
-    // Overlay is attached and base worktree count is 1
-    assert!(base_eng.lock().await.has_worktree(&wt_dir));
-    assert_eq!(base_ws.attached_worktrees.load(Ordering::Relaxed), 1);
-    assert_eq!(
-        wt_lease.workspace().active_sessions.load(Ordering::Relaxed),
-        1
-    );
-    let mut invalidation = wt_lease.workspace().rebalance_tx.subscribe();
-    let mut shared_base_invalidation = base_ws.rebalance_tx.subscribe();
-
-    // Unload the worktree workspace while lease is still held (e.g. manifest change during session)
-    let unloaded = manager.unload_under(&wt_dir).await;
-    assert_eq!(unloaded, 1);
+    let engine = Arc::downgrade(wt_lease.generic_engine.as_ref().unwrap());
+    manager.unload_under(&wt_dir).await;
     assert!(!manager.is_loaded(&wt_dir).await);
-    assert_eq!(
-        invalidation.recv().await.unwrap().1.as_deref(),
-        Some(prod_code_protocol::WORKSPACE_MODEL_CHANGED_REASON)
-    );
-    assert_eq!(
-        shared_base_invalidation.recv().await.unwrap().1.as_deref(),
-        Some(prod_code_protocol::WORKSPACE_MODEL_CHANGED_REASON)
-    );
-    assert!(wt_lease.workspace().has_stale_manifests());
-    assert!(
-        !base_ws.has_stale_manifests(),
-        "the base model is still current when only its worktree is unloaded"
-    );
-
-    // CRITICAL: Overlay MUST remain attached and base pin preserved for extant lease
-    assert!(
-        base_eng.lock().await.has_worktree(&wt_dir),
-        "overlay must remain attached while lease is active even after unload_under"
-    );
-    assert_eq!(
-        base_ws.attached_worktrees.load(Ordering::Relaxed),
-        1,
-        "base attached_worktrees must not decrement while lease is active"
-    );
-
-    // Dropping the active lease triggers final detachment
+    assert!(engine.upgrade().unwrap().is_alive());
     drop(wt_lease);
-
-    // Wait briefly for the detachment background task if spawned
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if !base_eng.lock().await.has_worktree(&wt_dir)
-                && base_ws.attached_worktrees.load(Ordering::Relaxed) == 0
-            {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("overlay detachment after final lease drop");
-
-    assert!(!base_eng.lock().await.has_worktree(&wt_dir));
-    assert_eq!(base_ws.attached_worktrees.load(Ordering::Relaxed), 0);
+    wait_for_retirement(engine).await;
+    assert!(manager.is_loaded(&base_dir).await);
 }
 
 #[tokio::test]
-async fn test_repeated_validation_views_do_not_leak_validation_engine_attachment_refcount() {
+async fn repeated_validation_views_reuse_one_private_ridx_per_worktree() {
     let temp_dir = tempfile::tempdir().unwrap();
     let storage = temp_dir.path();
     let base_dir = storage.join("sample-repo");
@@ -146,7 +101,6 @@ async fn test_repeated_validation_views_do_not_leak_validation_engine_attachment
     let _base_lease = manager.get_or_load(&base_dir, "rust").await.unwrap();
     let wt_lease = manager.get_or_load(&wt_dir, "rust").await.unwrap();
     let wt_ws = wt_lease.workspace();
-    let base_ws = Arc::clone(wt_ws.base_workspace.as_ref().unwrap());
 
     let admission = Arc::new(crate::admission::Admission::unbounded());
 
@@ -157,145 +111,41 @@ async fn test_repeated_validation_views_do_not_leak_validation_engine_attachment
         val_views.push(val_ws);
     }
 
-    // Get the validation engine from the base workspace
-    let val_eng_arc = base_ws
-        .validation
-        .get()
-        .and_then(|opt| opt.as_ref())
-        .expect("validation engine must be initialized");
-
-    {
-        let val_eng = val_eng_arc.lock().await;
-        assert!(val_eng.has_worktree(&wt_dir));
-        assert_eq!(
-            val_eng.worktree_attachment_count(&wt_dir),
-            1,
-            "validation engine attachment count must be 1 regardless of repeated validation views"
-        );
-    }
-
-    // Drop transient validation views
-    drop(val_views);
-
-    // Overlay remains attached while worktree workspace is alive
-    assert!(val_eng_arc.lock().await.has_worktree(&wt_dir));
-
-    // Unload and drop lease to trigger detachment
-    drop(wt_lease);
-    let unloaded = manager.unload_under(&wt_dir).await;
-    assert_eq!(unloaded, 1);
-
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if !val_eng_arc.lock().await.has_worktree(&wt_dir) {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("validation engine overlay detachment after worktree unload");
-
+    let validator = val_views[0].generic_engine.as_ref().unwrap();
+    assert!(!Arc::ptr_eq(
+        validator,
+        wt_ws.generic_engine.as_ref().unwrap()
+    ));
     assert!(
-        !val_eng_arc.lock().await.has_worktree(&wt_dir),
-        "validation engine overlay must be detached after worktree is unloaded and retired"
+        val_views
+            .iter()
+            .all(|v| Arc::ptr_eq(v.generic_engine.as_ref().unwrap(), validator))
     );
-    assert_eq!(
-        val_eng_arc.lock().await.worktree_attachment_count(&wt_dir),
-        0
-    );
+    let weak = Arc::downgrade(validator);
+    drop(val_views);
+    manager.unload_under(&wt_dir).await;
+    drop(wt_lease);
+    wait_for_retirement(weak).await;
 }
 
 #[tokio::test]
-async fn test_validation_fallback_does_not_leak_main_engine_attachment() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let storage = temp_dir.path();
-    let base_dir = storage.join("sample-repo");
-    std::fs::create_dir_all(base_dir.join("src")).unwrap();
+async fn validation_capacity_refusal_does_not_share_the_primary_ridx() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
     std::fs::write(
-        base_dir.join("Cargo.toml"),
-        "[package]\nname = \"sample-repo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        root.join("Cargo.toml"),
+        "[package]\nname='isolated'\nversion='1.0.0'\n[lib]\npath='lib.rs'\n",
     )
     .unwrap();
-    std::fs::write(
-        base_dir.join("src/lib.rs"),
-        "pub fn base_func() -> u32 { 42 }\n",
-    )
-    .unwrap();
-
-    let wt_dir = storage.join(format!("sample-repo{}", worktree_suffix("client-wt-path")));
-    std::fs::create_dir_all(wt_dir.join("src")).unwrap();
-    std::fs::write(
-        wt_dir.join("Cargo.toml"),
-        "[package]\nname = \"sample-repo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    )
-    .unwrap();
-    std::fs::write(
-        wt_dir.join("src/lib.rs"),
-        "pub fn base_func() -> u32 { 100 }\n",
-    )
-    .unwrap();
-
+    std::fs::write(root.join("lib.rs"), "pub fn entry() {}").unwrap();
     let manager = Arc::new(WorkspaceManager::new());
-    let _base_lease = manager.get_or_load(&base_dir, "rust").await.unwrap();
-    let wt_lease = manager.get_or_load(&wt_dir, "rust").await.unwrap();
-    let wt_ws = wt_lease.workspace();
-    let main_eng_arc = Arc::clone(wt_ws.rust_engine.as_ref().unwrap());
-
-    // Base worktree attachment count is 1 initially
-    {
-        let eng = main_eng_arc.lock().await;
-        assert!(eng.has_worktree(&wt_dir));
-        assert_eq!(eng.worktree_attachment_count(&wt_dir), 1);
-    }
-
-    // Host has 95 of 100 GiB used, so admission refuses a second validation engine
-    let refused_admission = Arc::new(crate::admission::Admission::with_probe(
-        crate::admission::scripted_probe(vec![host(95, 100)]),
+    let lease = manager.get_or_load(root, "rust").await.unwrap();
+    let admission = Arc::new(crate::admission::Admission::with_probe(
+        crate::admission::scripted_probe(vec![host(99, 100)]),
         2048,
         Duration::ZERO,
     ));
-
-    // Call validation_view when admission has no capacity: falls back to main engine
-    let val_ws = wt_ws.validation_view(&refused_admission).await.unwrap();
-    assert!(Arc::ptr_eq(
-        val_ws.rust_engine.as_ref().unwrap(),
-        &main_eng_arc
-    ));
-
-    // CRITICAL: The main engine attachment count must still be 1 (NOT 2)
-    {
-        let eng = main_eng_arc.lock().await;
-        assert_eq!(
-            eng.worktree_attachment_count(&wt_dir),
-            1,
-            "validation fallback must not acquire a second attachment on the main engine"
-        );
-    }
-
-    drop(val_ws);
-    drop(wt_lease);
-
-    // Unload the worktree
-    let unloaded = manager.unload_under(&wt_dir).await;
-    assert_eq!(unloaded, 1);
-
-    // Detach background task
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if !main_eng_arc.lock().await.has_worktree(&wt_dir) {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("main engine overlay detachment after unload");
-
-    // The overlay must be completely gone and refcount 0
-    {
-        let eng = main_eng_arc.lock().await;
-        assert!(!eng.has_worktree(&wt_dir));
-        assert_eq!(eng.worktree_attachment_count(&wt_dir), 0);
-    }
+    assert!(lease.workspace().validation_view(&admission).await.is_err());
+    assert!(lease.generic_engine.as_ref().unwrap().is_alive());
+    assert!(lease.generic_validation.lock().await.is_none());
 }

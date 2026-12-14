@@ -168,10 +168,9 @@ pub async fn handle_generic_lsp(
     view: &SessionView,
     out_tx: &SharedOutputSender,
     translator: &PathTranslator,
+    cancels: &Arc<crate::state::RequestCancels>,
 ) -> Option<Flow> {
-    let Some(ref generic_eng) = view.workspace.generic_engine else {
-        return None;
-    };
+    let generic_eng = view.session_server()?;
 
     if let (Some("textDocument/rename"), Some(req_id)) = (method, id) {
         let params = val.get("params").cloned().unwrap_or(serde_json::json!({}));
@@ -255,9 +254,33 @@ pub async fn handle_generic_lsp(
         let session_id = view.session_id;
         let method_str = m.to_string();
         let r_id = req_id.clone();
-
+        let cancels = Arc::clone(cancels);
+        let cancelled = cancels.begin(&r_id);
         tokio::task::spawn(async move {
-            let resp_res = generic_eng_clone.send_request(&method_str, params).await;
+            let mut timeout = generic_eng_clone.config.request_timeout;
+            if generic_eng_clone.config.is_ridx()
+                && let Some(ms) = params.get("prodCodeTimeoutMs").and_then(|m| m.as_u64())
+            {
+                timeout = timeout.min(std::time::Duration::from_millis(ms.max(1)));
+            }
+            let cancelled_response = || {
+                serde_json::json!({
+                    "jsonrpc":"2.0","id":r_id,"error":{"code":-32800,"message":"Request cancelled"}
+                })
+            };
+            let resp_res = if cancelled.load(Ordering::Acquire) {
+                Ok(cancelled_response())
+            } else {
+                let result = generic_eng_clone
+                    .send_request_with_timeout(&method_str, params, timeout)
+                    .await;
+                if cancelled.load(Ordering::Acquire) {
+                    Ok(cancelled_response())
+                } else {
+                    result
+                }
+            };
+            cancels.finish(&r_id);
             let duration = start.elapsed();
             let duration_ms = duration.as_secs_f64() * 1000.0;
             let remaining = ACTIVE_QUERIES.fetch_sub(1, Ordering::Relaxed) - 1;

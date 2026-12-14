@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use super::fixtures::{SlowLoader, host, loaded, roomy_admission, slow_loader};
+use super::fixtures::{SlowLoader, host, roomy_admission, slow_loader};
 use crate::workspace::loader::LoadState;
 use crate::workspace::manager::WorkspaceManager;
 use crate::workspace::session::WorkspaceLease;
@@ -269,42 +269,41 @@ async fn a_load_that_panics_answers_its_sessions_and_leaves_no_loading_entry() {
 /// starting a second one beside it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_canceled_validation_session_leaves_one_load_running_with_its_reservation() {
-    let SlowLoader {
-        load,
-        mut started,
-        gate,
-        loads,
-    } = slow_loader();
+    let temp = tempfile::tempdir().unwrap();
+    let (ws, _) = super::fixtures::generic_workspace(temp.path()).await;
     let admission = roomy_admission();
-    let ws = loaded("/srv/ws/validated", 0);
-    let validate = || {
-        let ws = Arc::clone(&ws);
-        let admission = Arc::clone(&admission);
-        let load = Arc::clone(&load);
-        tokio::spawn(async move { ws.validation_engine(&admission, load).await.is_some() })
-    };
-
-    let first = validate();
-    started.recv().await.expect("the load started");
+    let permits = ws.engine_load_semaphore.available_permits() as u32;
+    let gate = ws
+        .engine_load_semaphore
+        .clone()
+        .acquire_many_owned(permits)
+        .await
+        .unwrap();
+    let first = tokio::spawn({
+        let ws = ws.clone();
+        let admission = admission.clone();
+        async move { ws.validation_view(&admission).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while admission.reserved_bytes() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
     first.abort();
-    assert!(first.await.err().is_some_and(|err| err.is_cancelled()));
-    assert_eq!(
-        admission.reserved_bytes(),
-        2 << 30,
-        "the running load keeps its reservation"
-    );
-
-    let second = validate();
-    gate.send(()).unwrap();
-    let validated = tokio::time::timeout(Duration::from_secs(30), second)
+    let _ = first.await;
+    assert_eq!(admission.reserved_bytes(), 2 << 30);
+    drop(gate);
+    let validated = tokio::time::timeout(Duration::from_secs(30), ws.validation_view(&admission))
         .await
         .expect("the second session was answered")
         .unwrap();
-    assert!(
-        !validated,
-        "the scripted load fails: validation stays on the main engine"
-    );
-    assert_eq!(loads.load(Ordering::SeqCst), 1, "one load for both");
+    let again = ws.validation_view(&admission).await.unwrap();
+    assert!(Arc::ptr_eq(
+        validated.generic_engine.as_ref().unwrap(),
+        again.generic_engine.as_ref().unwrap()
+    ));
     assert_eq!(
         admission.reserved_bytes(),
         0,
@@ -316,32 +315,16 @@ async fn a_canceled_validation_session_leaves_one_load_running_with_its_reservat
 /// failed: a later session, once the memory is back, loads it.
 #[tokio::test]
 async fn a_refused_validation_engine_is_asked_for_again() {
-    let SlowLoader {
-        load, gate, loads, ..
-    } = slow_loader();
-    drop(gate);
+    let temp = tempfile::tempdir().unwrap();
+    let (ws, _) = super::fixtures::generic_workspace(temp.path()).await;
     let admission = Arc::new(crate::admission::Admission::with_probe(
         crate::admission::scripted_probe(vec![host(90, 100), host(10, 100)]),
         2048,
         Duration::ZERO,
     ));
-    let ws = loaded("/srv/ws/validated", 0);
-    assert!(
-        ws.validation_engine(&admission, Arc::clone(&load))
-            .await
-            .is_none()
-    );
-    assert_eq!(loads.load(Ordering::SeqCst), 0, "refused before loading");
-    assert!(
-        ws.validation_engine(&admission, Arc::clone(&load))
-            .await
-            .is_none()
-    );
-    assert_eq!(
-        loads.load(Ordering::SeqCst),
-        1,
-        "asked again once memory is back"
-    );
+    assert!(ws.validation_view(&admission).await.is_err());
+    assert!(ws.generic_validation.lock().await.is_none());
+    assert!(ws.validation_view(&admission).await.is_ok());
     assert_eq!(admission.reserved_bytes(), 0);
 }
 
@@ -357,15 +340,14 @@ async fn a_policy_change_during_an_engine_start_starts_it_again_under_the_new_po
     let loads = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&loads);
     let config = checkout.path().join("prod-code.toml");
-    let load: crate::workspace::types::RustLoader = Arc::new(
-        move |_root: &std::path::Path| -> Result<prod_code_engine_rust::RustEngine> {
+    let load: crate::workspace::types::RustLoader =
+        Arc::new(move |_root: &std::path::Path| -> Result<()> {
             // The first start is overtaken by a sync that forbids build scripts.
             if counted.fetch_add(1, Ordering::SeqCst) == 0 {
                 std::fs::write(&config, "[rust]\nbuild_scripts = false\n").unwrap();
             }
-            anyhow::bail!("scripted load")
-        },
-    );
+            Ok(())
+        });
     let manager =
         Arc::new(WorkspaceManager::with_admission(roomy_admission()).with_rust_loader(load));
     let lease = manager.get_or_load(&root, "rust").await;

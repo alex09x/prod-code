@@ -262,8 +262,7 @@ pub(crate) async fn resolve_symbol_ties(
             let bare = bare_symbol_name(&hit.name);
             let mut score = if bare == name { 100 } else { 60 };
             if qualifier.is_some() {
-                // Qualified hits already passed `qualifier_matches`; the score is only for
-                // ordinary tie-breakers such as a caller's path hint.
+                score += super::search::owner_bonus(root, &hit, qualifiers);
             } else if hit.kind == "EnumMember" {
                 // A bare name is the type's, not an enum's variant of the same name, which Rust
                 // reaches as `Enum::Variant` (#325).

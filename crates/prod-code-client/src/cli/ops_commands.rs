@@ -16,7 +16,7 @@ use std::path::PathBuf;
 /// Process, cluster and maintenance commands.
 #[derive(Subcommand, Debug)]
 pub enum OpsCommands {
-    /// Run as an editor's language server (stdio LSP): the language's own server (rust-analyzer,
+    /// Run as an editor's language server (stdio LSP). The language server (ridx,
     /// gopls, clangd, basedpyright, the TypeScript server, sourcekit-lsp) runs on the node
     Lsp {
         /// The language the server is for (rust, go, c, cpp, python, typescript, javascript,

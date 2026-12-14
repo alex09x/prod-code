@@ -8,9 +8,11 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+use super::super::super::shared::SharedWorkspace;
 use super::*;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::Ordering;
 
 mod ahead;
 mod worktrees;
@@ -19,7 +21,6 @@ mod worktrees;
 async fn waiting_sessions_receive_the_leaders_failure_close_or_published_workspace() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("workspace");
-    let base = temp.path().join("base");
     for worktree in [false, true] {
         for outcome in ["failure", "closed", "ready"] {
             let manager = Arc::new(WorkspaceManager::new());
@@ -31,7 +32,7 @@ async fn waiting_sessions_receive_the_leaders_failure_close_or_published_workspa
                 .await
                 .insert(key.clone(), LoadState::Loading(tx.clone()));
             let mut load: Pin<Box<dyn Future<Output = Result<WorkspaceLease>> + '_>> = if worktree {
-                Box::pin(manager.get_or_load_worktree(&root, &base))
+                Box::pin(manager.get_or_load_untracked(&root, "rust"))
             } else {
                 Box::pin(manager.get_or_load_direct(&root, "rust"))
             };
@@ -104,7 +105,7 @@ async fn refused_base_load_releases_the_worktree_loading_slot() {
         .unwrap()
         .to_string();
     let error = manager
-        .get_or_load_worktree(&root, &base)
+        .get_or_load_untracked(&root, "rust")
         .await
         .err()
         .unwrap();

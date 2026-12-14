@@ -16,7 +16,7 @@
 //! produces them. Here nothing is replaced: `prod-code-server` is started as a child process
 //! with its own storage directory, a checkout is synced to it, and the queries go through the
 //! same client code an agent uses. What it proves is the part no unit test can — that a
-//! workspace loads, that rust-analyzer answers through the wire protocol, and that the
+//! workspace loads, that ridx answers through the wire protocol, and that the
 //! dispatch in `main.rs` routes each method to the engine and back.
 //!
 //! It is slower than the rest of the suite (a workspace has to load) and it is worth it.
@@ -659,13 +659,14 @@ async fn real_checkout_scenario() {
         .filter(|path| !path.is_empty() && !path.starts_with(root.to_string_lossy().as_ref()))
         .unwrap_or_else(|| panic!("the definition leaves the checkout: {std_definition}"));
     let source = text_of(
-        &tool(
+        &prod_code_mcp::tools::execute_tool(
             addr,
             &root,
             "code_source",
-            serde_json::json!({ "path": std_path, "around_line": 1, "context": 20 }),
+            serde_json::json!({ "path": std_path, "line": 1, "context": 20 }),
         )
-        .await,
+        .await
+        .unwrap_or_else(|err| panic!("code_source failed for {std_path}: {err:#}")),
     );
     assert!(
         source.contains("String") || source.contains("pub struct") || source.contains("//"),
@@ -2420,14 +2421,12 @@ pub fn run() -> u32 {
 }
 ";
 
-/// An editor on `prod-code lsp` in a Rust checkout gets what it needs beyond navigation from
-/// the in-memory engine (#310): completion with its imports, signature help, inlay hints,
+/// An editor can use the shared Rust server (#310) for completion, signature help, inlay hints,
 /// highlights, code actions with their edits, formatting, and diagnostics pushed after an
 /// edit. A request the engine has no answer for is refused instead of left waiting.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_editor_session_gets_what_an_editor_needs_for_rust() {
-    // The in-memory engine answers an editor only where the node has no rust-analyzer for it;
-    // here it is asked to, whatever the node has. Rust Intelligence completes after `self.`
+    // Exercise shared ridx with dedicated editor processes disabled. It completes after `self.`
     // since 0.3.12 (https://github.com/alex09x/rust-intelligence/issues/3), and a name not yet
     // imported with its `use` since 0.3.13
     // (https://github.com/alex09x/rust-intelligence/issues/8).
@@ -2692,27 +2691,18 @@ async fn an_editor_session_gets_what_an_editor_needs_for_rust() {
 
 /// A crate that moves a value twice (rustc's E0382, which only a build finds) and calls a
 /// macro.
-const MOVED_TWICE: &str = "pub fn first(v: Vec<String>) -> String {
+const MOVED_TWICE: &str = "macro_rules! count { () => { 42 } }
+pub fn first(v: Vec<String>) -> String {
     let s = v;
-    let t = v;
+    let t = v; let _ = count!();
     format!(\"{s:?}{t:?}\")
 }
 ";
 
-/// An editor gets the language's own server on the node (#332): rust-analyzer itself, with
-/// its protocol extensions, its check on save and the editor's own `initialize`.
+/// A real editor session uses ridx and accepts its protocol extensions.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_editor_gets_rust_analyzer_itself_on_the_node() {
-    let has_rust_analyzer = std::process::Command::new("rust-analyzer")
-        .arg("--version")
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if !has_rust_analyzer {
-        eprintln!("skipping: rust-analyzer is not installed (build nodes have it)");
-        return;
-    }
-    // rust-analyzer is the gateway's Rust server only when chosen; ridx is the default.
-    let gateway = Gateway::start_with(&[("PROD_CODE_RUST_SERVER", "rust-analyzer")]);
+async fn an_editor_gets_ridx_on_the_node() {
+    let gateway = Gateway::start();
     let checkout = tempfile::tempdir().expect("checkout");
     let root = std::fs::canonicalize(checkout.path()).expect("canonical");
     std::fs::write(
@@ -2725,10 +2715,7 @@ async fn an_editor_gets_rust_analyzer_itself_on_the_node() {
     commit_in(&root);
 
     let (mut editor, init) = EditorSession::open(gateway.addr, &root).await;
-    assert_eq!(
-        init["result"]["serverInfo"]["name"], "rust-analyzer",
-        "{init}"
-    );
+    assert_eq!(init["result"]["serverInfo"]["name"], "ridx", "{init}");
     let uri = format!("file://{}", root.join("src/lib.rs").display());
     editor
         .notify(
@@ -2737,13 +2724,13 @@ async fn an_editor_gets_rust_analyzer_itself_on_the_node() {
         )
         .await;
 
-    // rust-analyzer's own extension of the protocol, on `format!`.
-    let deadline = Instant::now() + Duration::from_secs(120);
+    // Exercise the server's native macro expansion request.
+    let deadline = Instant::now() + Duration::from_secs(20);
     let expansion = loop {
         let expanded = editor
             .request(
-                "rust-analyzer/expandMacro",
-                serde_json::json!({ "textDocument": { "uri": uri }, "position": { "line": 3, "character": 5 } }),
+                "ridx/expandMacro",
+                serde_json::json!({ "textDocument": { "uri": uri }, "position": { "line": 3, "character": 24 } }),
             )
             .await;
         if expanded["result"]["expansion"].is_string() || Instant::now() > deadline {
@@ -2755,8 +2742,8 @@ async fn an_editor_gets_rust_analyzer_itself_on_the_node() {
     assert!(
         expansion["result"]["expansion"]
             .as_str()
-            .is_some_and(|text| text.contains("format")),
-        "the macro is expanded by rust-analyzer: {expansion}"
+            .is_some_and(|text| text.contains("42")),
+        "the macro is expanded by ridx: {expansion}"
     );
 
     // A save runs `cargo check` on the node, and rustc's error comes back to the editor.
@@ -4256,12 +4243,10 @@ async fn test_gateway_http_health_probe() {
     );
 }
 
-/// A Rust workspace whose `prod-code.toml` forbids build scripts gets no editor server of its
-/// own, neither ridx (its index build runs them) nor the rust-analyzer binary (build scripts and
-/// check-on-save on by default): the in-process engine answers its editor. The policy counts at
-/// the checkout root and at a nested project's root.
+/// Dedicated Rust editor processes respect the build policy at the checkout
+/// root and at nested project roots.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_editor_on_a_workspace_forbidding_build_scripts_runs_no_server_of_its_own() {
+async fn an_editor_on_a_workspace_forbidding_build_scripts_uses_restricted_ridx() {
     let gateway = Gateway::start();
     let cargo = "[package]\nname = \"guarded\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n";
     let forbid = "[rust]\nbuild_scripts = false\n";
@@ -4275,7 +4260,19 @@ async fn an_editor_on_a_workspace_forbidding_build_scripts_runs_no_server_of_its
     std::fs::write(root.join("src/lib.rs"), "pub fn a() {}\n").expect("lib.rs");
     commit_in(&root);
     let (_editor, init) = EditorSession::open(gateway.addr, &root).await;
-    assert_eq!(init["result"]["serverInfo"]["name"], "prod-code", "{init}");
+    let assert_restricted = |reply: &serde_json::Value| {
+        assert_eq!(reply["result"]["serverInfo"]["name"], "ridx", "{reply}");
+        assert!(
+            reply
+                .pointer(
+                    "/result/capabilities/experimental/ridx/initializationOptions/buildScripts"
+                )
+                .and_then(serde_json::Value::as_u64)
+                .is_some_and(|v| v >= 1),
+            "{reply}"
+        );
+    };
+    assert_restricted(&init);
 
     // In a nested project: its own prod-code.toml forbids them, the checkout's does not.
     let outer = tempfile::tempdir().expect("checkout");
@@ -4295,10 +4292,7 @@ async fn an_editor_on_a_workspace_forbidding_build_scripts_runs_no_server_of_its
         Some("tools/guarded".to_string()),
     )
     .await;
-    assert_eq!(
-        nested_init["result"]["serverInfo"]["name"], "prod-code",
-        "{nested_init}"
-    );
+    assert_restricted(&nested_init);
 
     // In a nested project without a prod-code.toml of its own, under a checkout whose
     // prod-code.toml forbids them: the checkout's policy governs it.
@@ -4319,8 +4313,5 @@ async fn an_editor_on_a_workspace_forbidding_build_scripts_runs_no_server_of_its
         Some("crates/inner".to_string()),
     )
     .await;
-    assert_eq!(
-        inner_init["result"]["serverInfo"]["name"], "prod-code",
-        "{inner_init}"
-    );
+    assert_restricted(&inner_init);
 }

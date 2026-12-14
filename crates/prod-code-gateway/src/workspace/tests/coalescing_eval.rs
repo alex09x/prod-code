@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tokio::sync::Mutex;
 
 use crate::workspace::manager::WorkspaceManager;
 use crate::workspace::shared::SharedWorkspace;
@@ -23,7 +22,8 @@ async fn test_leader_follower_coalescing() {
     let manager = Arc::new(WorkspaceManager::with_admission(Arc::new(
         crate::admission::Admission::unbounded(),
     )));
-    let root = PathBuf::from("/test/workspace");
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().to_path_buf();
 
     // Concurrent requests for the same workspace
     let m1 = Arc::clone(&manager);
@@ -49,7 +49,8 @@ async fn test_single_owner_detection() {
     let manager = Arc::new(WorkspaceManager::with_admission(Arc::new(
         crate::admission::Admission::unbounded(),
     )));
-    let root = PathBuf::from("/test/repo");
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().to_path_buf();
     let wt1 = PathBuf::from("/test/repo/worktree-1");
     let wt2 = PathBuf::from("/test/repo/worktree-2");
 
@@ -95,7 +96,7 @@ async fn test_single_owner_detection() {
 }
 
 #[tokio::test]
-async fn test_single_owner_direct_edit_fast_path() {
+async fn session_retirement_restores_ridx_document_contents() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("repo");
     let src_dir = root.join("src");
@@ -116,108 +117,27 @@ path = "src/lib.rs"
     let lib_path = src_dir.join("lib.rs");
     std::fs::write(&lib_path, "pub const BASE_VAL: u32 = 100;\n").unwrap();
 
-    let engine = prod_code_engine_rust::RustEngine::load(&root).expect("load engine");
-    let engine_arc = Arc::new(Mutex::new(engine));
-    let ws = Arc::new(SharedWorkspace::new(
-        root.clone(),
-        "rust".to_string(),
-        Some(Arc::clone(&engine_arc)),
-        None,
-        None,
-        None,
-    ));
-
-    let manager = Arc::new(WorkspaceManager::with_admission(Arc::new(
-        crate::admission::Admission::unbounded(),
-    )));
-    manager.insert_ready_for_test(Arc::clone(&ws)).await;
-
-    let lease1 = manager.get_or_load(&root, "rust").await.unwrap();
-    let view1 = manager
-        .register_session_view(101, root.clone(), lease1)
-        .await;
-    assert!(
-        view1.is_single_owner(),
-        "Dedicated worktree is single owner"
-    );
-
-    let direct_text = "pub const BASE_VAL: u32 = 100;\npub fn direct_added() {}\n".to_string();
-    // Fast path: direct edit modifies base Salsa input without session overlays
-    {
-        let mut eng = engine_arc.lock().await;
-        assert!(!eng.has_session_overlays());
-        eng.apply_file_change(&lib_path, direct_text.clone())
-            .unwrap();
-        assert!(
-            !eng.has_session_overlays(),
-            "Direct edits must not create session overlays"
-        );
-        assert_eq!(eng.session_overlay_count(view1.session_id), 0);
-
-        let syms = eng.document_symbols(&lib_path).unwrap();
-        assert!(syms.iter().any(|s| s.name == "direct_added"));
-    }
-
-    // Track open file in view1
-    view1
-        .direct_edit_open_files
-        .lock()
-        .unwrap()
-        .insert(lib_path.clone(), direct_text);
-
-    // When a second session joins the same worktree, direct-edit exclusivity must be revoked
-    // and view1's direct edits migrated into view1's session overlay in the engine!
-    let lease2 = manager.get_or_load(&root, "rust").await.unwrap();
-    let view2 = manager
-        .register_session_view(102, root.clone(), lease2)
-        .await;
-    assert!(
-        !view1.is_single_owner(),
-        "view1 exclusivity must be revoked when view2 joins"
-    );
-    assert!(
-        !view2.is_single_owner(),
-        "view2 must not have single-owner exclusivity"
-    );
-
-    {
-        let mut eng = engine_arc.lock().await;
-        // The engine now has session overlays for view1
-        assert!(eng.has_session_overlays());
-        assert_eq!(eng.session_overlay_count(view1.session_id), 1);
-        assert_eq!(eng.session_overlay_count(view2.session_id), 0);
-
-        // Base Salsa DB was restored from disk!
-        eng.activate_session(view2.session_id).unwrap();
-        let view2_syms = eng.document_symbols(&lib_path).unwrap();
-        assert!(
-            !view2_syms.iter().any(|s| s.name == "direct_added"),
-            "view2 must NOT observe view1's unsaved direct edits in base Salsa DB!"
-        );
-
-        // view1's unsaved edits are preserved in its session overlay!
-        eng.activate_session(view1.session_id).unwrap();
-        let view1_syms = eng.document_symbols(&lib_path).unwrap();
-        assert!(
-            view1_syms.iter().any(|s| s.name == "direct_added"),
-            "view1 must observe its unsaved edits in its session overlay"
-        );
-    }
-
-    // Unregister both sessions
-    manager.unregister_session_view(view1).await;
-    manager.unregister_session_view(view2).await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
-
-    {
-        let eng = engine_arc.lock().await;
-        assert!(!eng.has_session_overlays());
-        let syms = eng.document_symbols(&lib_path).unwrap();
-        assert!(
-            !syms.iter().any(|s| s.name == "direct_added"),
-            "Disk state must be restored after both sessions retire"
-        );
-    }
+    let manager = Arc::new(WorkspaceManager::new());
+    let lease = manager.get_or_load(&root, "rust").await.unwrap();
+    let engine = Arc::clone(lease.generic_engine.as_ref().unwrap());
+    let view = manager.register_session_view(1, root.clone(), lease).await;
+    let uri = url::Url::from_file_path(&lib_path).unwrap().to_string();
+    engine.send_session_notification(1,"textDocument/didOpen",serde_json::json!({
+        "textDocument":{"uri":uri,"languageId":"rust","version":1,"text":"pub fn direct_added() {}"}
+    })).await.unwrap();
+    let params = serde_json::json!({"textDocument":{"uri":uri}});
+    let before = engine
+        .send_request("textDocument/documentSymbol", params.clone())
+        .await
+        .unwrap();
+    assert!(before["result"].to_string().contains("direct_added"));
+    manager.unregister_session_view(view).await;
+    let after = engine
+        .send_request("textDocument/documentSymbol", params)
+        .await
+        .unwrap();
+    assert!(after["result"].to_string().contains("BASE_VAL"), "{after}");
+    assert!(!after["result"].to_string().contains("direct_added"));
 }
 
 #[tokio::test]

@@ -252,7 +252,7 @@ pub fn refactoring_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_extract_trait".to_string(),
-            description: "Extract a trait from the methods you name of an inherent `impl Type` block (rust-analyzer's `generate_trait_from_impl` takes every method, keeps the trait private and leaves callers in other modules without it in scope). The named methods move into `trait Name` and `impl Name for Type`; the rest stay inherent (the block goes when it empties). Doc comments go to the trait's declarations, attributes stay on the implementation, and the trait is as visible as the widest moved method. Every other file that references a moved method gets `use …::Name;`. Type-checked in one overlay before anything is written. Caller type annotations are migrated across the workspace where safe unless `migrate_callers: false`. Generic impl blocks and trait implementations are refused. Rust only."
+            description: "Extract selected methods from an inherent Rust impl into a trait and implement it for the original type. Other methods stay in place. The trait inherits the widest visibility of the moved methods. Documentation goes on the trait declarations and attributes stay on the implementation. Files that use a moved method get a trait import. Caller annotations are migrated where safe unless `migrate_callers: false`. The edits are checked together before writing. Generic impl blocks and trait implementations are unsupported."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",

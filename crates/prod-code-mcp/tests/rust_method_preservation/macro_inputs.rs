@@ -61,12 +61,12 @@ pub async fn macro_gateway_with_syntax(
                     params["textDocument"]["text"].as_str().unwrap().to_owned();
                 Value::Null
             }
-            "rust-analyzer/viewSyntaxTree" => {
+            "ridx/syntaxTree" => {
                 assert_eq!(opened.lock().unwrap().as_str(), overlay.as_deref().unwrap());
                 assert_eq!(params["textDocument"]["uri"], uri);
                 syntax.clone()
             }
-            "rust-analyzer/expandMacro" => {
+            "ridx/expandMacro" => {
                 assert_eq!(pos, macro_pos, "expansion must use the parameter's scope");
                 println!("macro expansion cursor {pos:?}: {expansion:?}");
                 expansion.as_ref().map_or(

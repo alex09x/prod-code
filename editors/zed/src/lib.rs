@@ -9,13 +9,11 @@
  */
 
 //! prod-code for Zed: the language servers run on the build nodes, and `prod-code lsp` carries
-//! them to the editor. Each server here is one language's: rust-analyzer, gopls, clangd,
+//! them to the editor. Each server here is one language’s: ridx, gopls, clangd,
 //! basedpyright, the TypeScript server or sourcekit-lsp, started on the node the checkout is
 //! placed on, in its copy of the checkout.
 //!
-//! The user's settings for the server a prod-code server stands in for apply to it as they
-//! are: `lsp.rust-analyzer.initialization_options` and `.settings` reach the remote
-//! rust-analyzer when `lsp.prod-code-rust` sets none of its own.
+//! Rust settings come from `lsp.prod-code-rust` or `lsp.ridx`.
 
 use zed_extension_api::{self as zed, LanguageServerId, Result, serde_json, settings::LspSettings};
 
@@ -41,7 +39,7 @@ fn stands_in_for(server: &LanguageServerId) -> &'static str {
         "prod-code-python" => "basedpyright",
         "prod-code-typescript" => "vtsls",
         "prod-code-swift" => "sourcekit-lsp",
-        _ => "rust-analyzer",
+        _ => "ridx",
     }
 }
 

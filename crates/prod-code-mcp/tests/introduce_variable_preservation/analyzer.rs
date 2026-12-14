@@ -66,12 +66,9 @@ pub struct Analyzer {
 
 impl Analyzer {
     pub fn start(file: &Path, source: &str) -> Self {
-        Self::start_with(
-            Command::new("rust-analyzer"),
-            file,
-            source,
-            Deadlines::default(),
-        )
+        let mut program = Command::new("ridx");
+        program.arg("lsp").env("RIDX_NO_BUILD_SCRIPTS", "1");
+        Self::start_with(program, file, source, Deadlines::default())
     }
 
     /// Starts `program` as the analyzer. Any panic below drops the half-built value, which
@@ -88,7 +85,7 @@ impl Analyzer {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .expect("installed rust-analyzer");
+            .expect("start ridx lsp");
         let stdin = child.stdin.take().unwrap();
         let (input, queued) = channel();
         let writer = std::thread::spawn(move || write_all(stdin, queued));
@@ -107,17 +104,13 @@ impl Analyzer {
         let deadline = began + deadlines.start;
         let root = file.parent().unwrap().parent().unwrap();
         let root_uri = url::Url::from_file_path(root).unwrap().to_string();
-        analyzer.request_by(
+        let initialized = analyzer.request_by(
             "initialize",
             json!({
             "processId": std::process::id(), "rootUri": root_uri,
             "workspaceFolders": [{"uri":root_uri,"name":"preservation_fixture"}],
-            "capabilities": {"experimental":{"serverStatusNotification":true},
-                "textDocument":{"hover":{"contentFormat":["markdown"]}}}, "initializationOptions": {
-                "checkOnSave": false,
-                "cargo": {"buildScripts": {"enable": false}},
-                "procMacro": {"enable": false}
-            }
+            "capabilities": {"textDocument":{"hover":{"contentFormat":["markdown"]}}},
+            "initializationOptions": {"buildScripts":false}
             }),
             deadline,
             "startup phase `initialize`",
@@ -129,6 +122,29 @@ impl Analyzer {
                     "languageId":"rust", "version":1, "text":source}
             }}),
         );
+        if initialized
+            .pointer("/capabilities/experimental/ridx")
+            .is_some()
+        {
+            loop {
+                let status = analyzer.request_by(
+                    "ridx/status",
+                    json!({}),
+                    deadline,
+                    "startup phase `initial indexing`",
+                );
+                if let Some(roots) = status["roots"].as_array()
+                    && !roots.is_empty()
+                    && roots.iter().all(|r| {
+                        r["indexed"] == true && r["building"] != true && r["pendingChanges"] != true
+                    })
+                {
+                    return analyzer;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        // The scripted children in the deadline tests signal readiness explicitly.
         loop {
             let value = analyzer.receive(
                 deadline,

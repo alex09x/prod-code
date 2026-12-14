@@ -116,7 +116,7 @@ pub fn advanced_refactoring_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_extract_function".to_string(),
-            description: "Extract the selected code into a new function with the name you give across TypeScript/JavaScript, Python, Go, C++, Swift, and Rust (Roadmap 7.1.2), and replace duplicates with the same call. Structural duplicates within the file and across the workspace (`other_files: true`) are detected and replaced; parameterizing differing literals is supported with `parameterize: true`. For Rust, rust-analyzer's `extract_function` performs the initial extraction, and borrow safety is verified with `compile_gate`. Set `duplicates: false` to extract the selection alone."
+            description: "Extract the selected code into a new function in TypeScript/JavaScript, Python, Go, C++, Swift or Rust. Set `other_files: true` to search for duplicates across the workspace, `parameterize: true` to turn differing literals into parameters, or `duplicates: false` to extract the selection alone. Rust extraction requires an extract-function action from the language server. Use `compile_gate` to check borrow safety."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",

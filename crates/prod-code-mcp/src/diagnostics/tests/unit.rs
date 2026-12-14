@@ -329,7 +329,7 @@ fn an_unlinked_proposal_is_counted_and_explained() {
         rendered.contains("tests/new.rs: 1 error(s), 0 warning(s)")
             && rendered.contains("error: This file is not included in any crates")
             && rendered.contains("[unlinked-file] (tests/new.rs:1:3)")
-            && rendered.contains("note: rust-analyzer includes this file in no crate"),
+            && rendered.contains("note: No crate includes this file, so it was not type-checked"),
         "{rendered}"
     );
 }

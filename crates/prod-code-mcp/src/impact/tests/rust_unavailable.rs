@@ -84,7 +84,7 @@ async fn a_rust_change_on_a_node_without_ridx_is_incomplete_and_says_how_to_get_
         "{described}"
     );
     assert!(
-        described.contains("pin a node") && described.contains("--rust-server rust-analyzer"),
+        described.contains("pin a node") && described.contains("ridx-driver"),
         "{described}"
     );
     let reason = report

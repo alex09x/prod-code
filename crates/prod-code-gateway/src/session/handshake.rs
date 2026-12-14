@@ -85,15 +85,15 @@ pub async fn handle_handshake(
     // on this node (#332); without one here, the shared engines answer it.
     // Its server is admitted like an engine (#1528): without room for one, the shared engines
     // answer it, with their own capacity handling.
-    // A Rust project that forbids build scripts, judged at the root its server would run in (a
-    // nested project's own prod-code.toml counts), is answered by the in-process engine.
-    let rust_policy_allows = engine != "rust"
-        || (crate::workspace::loader::rust::ridx_may_index(&server_workspace)
-            && crate::workspace::loader::rust::ridx_may_index(&engine_root));
+    // Read nested Rust policy at the actual process root, including parent restrictions.
+    let command_root = if engine == "rust" {
+        &engine_root
+    } else {
+        &server_workspace
+    };
     if req.purpose.as_deref() == Some(prod_code_protocol::PURPOSE_EDITOR)
         && editor_proxy::enabled()
-        && rust_policy_allows
-        && let Some(command) = editor_proxy::server_command_for_workspace(engine, &server_workspace)
+        && let Some(command) = editor_proxy::server_command_for_workspace(engine, command_root)
         && let Some(reservation) = state
             .workspace_manager
             .admission()
@@ -155,8 +155,7 @@ pub async fn handle_handshake(
         }
     };
     let engine_age_ms = shared_ws.loaded_at.elapsed().as_millis() as u64;
-    let index_gated = shared_ws.rust_engine.is_some()
-        || shared_ws.go_engine.is_some()
+    let index_gated = shared_ws.go_engine.is_some()
         || shared_ws
             .generic_engine
             .as_ref()
@@ -172,7 +171,7 @@ pub async fn handle_handshake(
         .workspace_manager
         .register_session_view(session_id, client_root_path.clone(), shared_ws)
         .await;
-    let _generic_validation_session = if let Some(serial) = generic_validation_session {
+    session_view.validation_guard = if let Some(serial) = generic_validation_session {
         Some(serial.lock_owned().await)
     } else {
         None

@@ -311,12 +311,9 @@ async fn apply_action(
     )
 }
 
-/// Builds an LSP `WorkspaceEdit` (as `documentChanges`) from a refactoring outcome: new files
-/// become create operations followed by their content, every rewritten file one whole-file text
-/// edit, and file moves rename operations. The analyzer names every path as it was before the
-/// refactoring, and LSP applies `documentChanges` in order, so the moves come last, as
-/// rust-analyzer's own server sends them: a rewrite after them would name a path a move vacated
-/// or gave to another file.
+#[cfg(test)]
+/// Test fixture for ordered LSP edits. Apply rewrites to the original paths
+/// before moving files, since a later move may reuse a vacated path.
 pub(crate) fn workspace_edit_json(
     outcome: &prod_code_engine_rust::RefactorOutcome,
 ) -> serde_json::Value {

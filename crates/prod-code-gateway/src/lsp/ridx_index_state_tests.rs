@@ -123,13 +123,13 @@ async fn a_session_status_lists_every_loaded_workspace_with_its_state() {
 
     let root = own.root.clone();
     let view = SessionView {
+        validation_guard: None,
         session_id: 1,
         worktree_root: root.clone(),
         workspace: Arc::clone(&own),
         accounted: own,
         is_single_owner: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        direct_edit_open_files: Default::default(),
-        editor_caps: Default::default(),
+        private_ridx: Default::default(),
         lease: None,
         owner: None,
     };

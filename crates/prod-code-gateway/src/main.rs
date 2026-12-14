@@ -14,20 +14,8 @@ use anyhow::Result;
 use prod_code_gateway::ServerCli;
 use std::io::IsTerminal;
 
-/// The gateway's own messages at `debug`, everything else at `info` — except the analyzer.
-///
-/// rust-analyzer's crates and salsa emit an `info` event for every query they execute. At
-/// `info` a single diagnostics pass over a large file produced hundreds of thousands of lines,
-/// the system journal dropped them by the hundred thousand every thirty seconds, and the
-/// gateway's own lines were dropped with them (#95). `RUST_LOG` still overrides all of this.
-const DEFAULT_LOG_FILTER: &str = "info,salsa=warn,\
-base_db=warn,hir=warn,hir_def=warn,hir_expand=warn,hir_ty=warn,\
-ide=warn,ide_db=warn,ide_diagnostics=warn,ide_assists=warn,ide_completion=warn,ide_ssr=warn,\
-load_cargo=warn,project_model=warn,vfs=warn,syntax=warn,mbe=warn,\
-ra_ap_base_db=warn,ra_ap_hir=warn,ra_ap_hir_def=warn,ra_ap_hir_expand=warn,ra_ap_hir_ty=warn,\
-ra_ap_ide=warn,ra_ap_ide_db=warn,ra_ap_ide_diagnostics=warn,ra_ap_ide_assists=warn,ra_ap_ide_completion=warn,\
-ra_ap_ide_ssr=warn,ra_ap_load_cargo=warn,ra_ap_project_model=warn,ra_ap_vfs=warn,\
-prod_code_gateway=debug,prod_code_engine_rust=debug";
+/// Keep gateway diagnostics at debug level and server traffic at info.
+const DEFAULT_LOG_FILTER: &str = "info,prod_code_gateway=debug,prod_code_engine_generic=info";
 
 use prod_code_gateway::ensure_blocking_stdio;
 
@@ -81,8 +69,6 @@ async fn serve(arena_limit_applied: Option<bool>) -> Result<()> {
         None => {}
     }
     let cli = ServerCli::parse_with_config()?;
-    // The Rust server is the gateway's choice, made once: ridx unless told otherwise.
-    cli.rust_server.configure();
     tracing::info!(rust_server = ?cli.rust_server, "Rust server");
     prod_code_gateway::run(cli).await
 }
@@ -92,16 +78,10 @@ mod tests {
     use super::{DEFAULT_LOG_FILTER, configure_glibc_malloc_arenas};
 
     #[test]
-    fn the_default_filter_parses_and_keeps_the_analyzer_quiet() {
+    fn the_default_filter_parses_and_limits_generic_server_logging() {
         let filter: tracing_subscriber::EnvFilter = DEFAULT_LOG_FILTER.parse().expect("parses");
         let shown = filter.to_string();
-        for directive in [
-            "salsa=warn",
-            "ra_ap_hir_ty=warn",
-            "hir_ty=warn",
-            "ide=warn",
-            "prod_code_gateway=debug",
-        ] {
+        for directive in ["prod_code_engine_generic=info", "prod_code_gateway=debug"] {
             assert!(shown.contains(directive), "{directive} in {shown}");
         }
         assert!(

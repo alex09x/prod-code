@@ -19,7 +19,7 @@ pub fn expanded_syntax(file: &Path, expanded: &str) -> Value {
     let text = format!("type __ProdReceiver = {expanded};");
     let mut analyzer = analyzer::Analyzer::start(file, &text);
     analyzer.request(
-        "rust-analyzer/viewSyntaxTree",
+        "ridx/syntaxTree",
         json!({"textDocument": {"uri": url::Url::from_file_path(file).unwrap().as_str()}}),
     )
 }

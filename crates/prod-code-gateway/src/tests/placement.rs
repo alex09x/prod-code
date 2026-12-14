@@ -22,7 +22,7 @@ fn an_editor_gets_the_servers_capabilities_and_sends_whole_documents() {
         "completionProvider": { "triggerCharacters": ["."] },
         "hoverProvider": true
     });
-    let caps = editor_capabilities(Some(gopls), false);
+    let caps = editor_capabilities(Some(gopls));
     assert_eq!(
         caps["textDocumentSync"],
         serde_json::json!({ "openClose": true, "change": 1, "save": {} })
@@ -33,39 +33,21 @@ fn an_editor_gets_the_servers_capabilities_and_sends_whole_documents() {
     );
     assert_eq!(caps["hoverProvider"], true);
 
-    let numeric = editor_capabilities(Some(serde_json::json!({ "textDocumentSync": 2 })), false);
+    let numeric = editor_capabilities(Some(serde_json::json!({ "textDocumentSync": 2 })));
     assert_eq!(
         numeric["textDocumentSync"],
         serde_json::json!({ "openClose": true, "change": 1 })
     );
 
-    let rust = editor_capabilities(None, true);
+    let rust = editor_capabilities(Some(serde_json::json!({
+        "renameProvider":true, "experimental":{"ridx":{"methods":{"ridx/status":2}}}
+    })));
     assert_eq!(rust["renameProvider"], true);
-    assert_eq!(rust["callHierarchyProvider"], true);
-    assert_eq!(rust["completionProvider"]["resolveProvider"], true);
-    assert_eq!(rust["codeActionProvider"]["resolveProvider"], true);
-    assert_eq!(rust["textDocumentSync"]["change"], 1);
-    // Every method advertised for Rust is one the engine answers.
-    for (capability, method) in [
-        ("completionProvider", "textDocument/completion"),
-        ("signatureHelpProvider", "textDocument/signatureHelp"),
-        ("inlayHintProvider", "textDocument/inlayHint"),
-        (
-            "documentHighlightProvider",
-            "textDocument/documentHighlight",
-        ),
-        ("codeActionProvider", "textDocument/codeAction"),
-        ("documentFormattingProvider", "textDocument/formatting"),
-    ] {
-        assert!(rust.get(capability).is_some(), "{capability}");
-        assert!(
-            prod_code_engine_rust::editor::EDITOR_METHODS.contains(&method),
-            "{method}"
-        );
-    }
+    assert_eq!(rust["experimental"]["ridx"]["methods"]["ridx/status"], 2);
+    assert!(rust.get("completionProvider").is_none());
 
     assert_eq!(
-        editor_capabilities(None, false),
+        editor_capabilities(None),
         serde_json::json!({ "textDocumentSync": { "openClose": true, "change": 1 } })
     );
 }

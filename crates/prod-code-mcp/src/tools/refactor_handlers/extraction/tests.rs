@@ -38,7 +38,7 @@ async fn gateway(diagnostics: Value) -> ScriptedGateway {
     .await
 }
 
-/// What `rust-analyzer/viewSyntaxTree` answers for `text`: the CST as a JSON string of
+/// What `ridx/syntaxTree` answers for `text`: the CST as a JSON string of
 /// `{kind, start, end, children}` nodes with `[byte, line, column]` positions.
 fn syntax_tree(text: &str) -> Value {
     use ra_ap_syntax::{NodeOrToken, SyntaxElement};
@@ -88,7 +88,7 @@ async fn syntax_gateway(diagnostics: Value, text: &'static str) -> ScriptedGatew
     let tree = syntax_tree(text);
     ScriptedGateway::start(move |method, _params| match method {
         "textDocument/diagnostic" => diagnostics.clone(),
-        "rust-analyzer/viewSyntaxTree" => tree.clone(),
+        "ridx/syntaxTree" => tree.clone(),
         _ => Value::Null,
     })
     .await

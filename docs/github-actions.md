@@ -20,7 +20,7 @@ reported seven tests starting. The runner shut down 237 seconds later. That
 log alone cannot identify the cause. The test harness in [#2185](https://github.com/alex09x/prod-code/pull/2185)
 limits startup and individual requests so a silent child reports the phase or
 method that stalled. To exercise only this binary on a Linux node with
-`rust-analyzer` on PATH, run
+`ridx` and the matching `ridx-driver` on PATH, run
 
 ```sh
 mitts test --locked -p prod-code-mcp --test introduce_variable_preservation
@@ -32,9 +32,8 @@ Use the binary name when checking a newer run because shard numbers change.
 
 ### Test prerequisites
 
-Runtime shards provision the pinned language-server tools used by the existing
-tests (gopls, TypeScript server, basedpyright and Ruff), plus clangd, ripgrep,
-sccache and the selected Rust toolchain's analyzer, rustfmt, Clippy and
+Runtime shards provision ridx and ridx-driver, gopls, the TypeScript server,
+basedpyright, Ruff, clangd, ripgrep, sccache, rustfmt, Clippy and
 standard-library sources. A missing required tool is
 an error, not a skipped passing test. Each shard continues after a failed target
 and reports all its failed targets at the end.

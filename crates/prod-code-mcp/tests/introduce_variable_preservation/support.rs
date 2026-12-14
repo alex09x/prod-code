@@ -81,14 +81,12 @@ pub async fn exercise(case: Case) {
     let connection = Arc::downgrade(&analyzer);
     let gateway = ScriptedGateway::start(move |method, params| match method {
         "textDocument/diagnostic" => answers::no_diagnostics(),
-        "rust-analyzer/viewSyntaxTree" | "textDocument/hover" | "textDocument/definition" => {
-            connection
-                .upgrade()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .request(method, params.clone())
-        }
+        "ridx/syntaxTree" | "textDocument/hover" | "textDocument/definition" => connection
+            .upgrade()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .request(method, params.clone()),
         _ => serde_json::Value::Null,
     })
     .await;
@@ -222,7 +220,7 @@ pub async fn exercise(case: Case) {
 
 pub async fn missing_evidence() {
     for missing in [
-        "rust-analyzer/viewSyntaxTree",
+        "ridx/syntaxTree",
         "textDocument/definition",
         "textDocument/hover",
     ] {
@@ -240,9 +238,7 @@ pub async fn missing_evidence() {
                 return serde_json::Value::Null;
             }
             match method {
-                "rust-analyzer/viewSyntaxTree"
-                | "textDocument/definition"
-                | "textDocument/hover" => connection
+                "ridx/syntaxTree" | "textDocument/definition" | "textDocument/hover" => connection
                     .upgrade()
                     .unwrap()
                     .lock()

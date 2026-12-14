@@ -325,18 +325,22 @@ pub(crate) fn match_rank(name: &str, query: &str) -> u8 {
 /// Default maximum number of ambiguous candidates returned inline by read-only navigation tools (#1120).
 pub const DEFAULT_AMBIGUOUS_CANDIDATE_LIMIT: usize = 3;
 
-/// Deduplicates `ties` pointing to the exact same `(path, line)`, preserving order.
+/// Rust permits several same-named items in separate inline modules on one line.
+/// Keep the column for Rust and the existing line-based grouping for other languages.
 pub(crate) fn dedup_ties(ties: &[&SymbolHit]) -> Vec<SymbolHit> {
     let mut out: Vec<SymbolHit> = Vec::with_capacity(ties.len());
     for &hit in ties {
-        if !out
-            .iter()
-            .any(|existing| existing.path == hit.path && existing.line == hit.line)
-        {
+        if !out.iter().any(|existing| same_declaration(existing, hit)) {
             out.push(hit.clone());
         }
     }
     out
+}
+
+pub(super) fn same_declaration(a: &SymbolHit, b: &SymbolHit) -> bool {
+    a.path == b.path
+        && a.line == b.line
+        && (a.col == b.col || a.path.extension().is_none_or(|ext| ext != "rs"))
 }
 
 pub(crate) use super::ambiguity::ambiguous_candidates_error;

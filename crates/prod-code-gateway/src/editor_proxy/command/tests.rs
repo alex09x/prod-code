@@ -146,7 +146,8 @@ fn a_server_is_offered_only_for_a_language_the_node_has_installed() {
             // Offered only with a program that exists on this node.
             if let Some(found) = found {
                 if engine == "rust" {
-                    assert_eq!(found.program, "rust-analyzer");
+                    assert!(Path::new(&found.program).ends_with("ridx"));
+                    assert_eq!(found.args, ["lsp"]);
                     assert!(runs(&found.program), "{engine}");
                 } else {
                     assert!(

@@ -103,11 +103,8 @@ fn a_refactoring_is_serialized_with_its_rewrites_before_its_moves() {
     prod_code_mcp::sync::clear_sync_cache(&root);
 }
 
-/// The same through rust-analyzer: renaming the module `foo`, kept in `foo.rs` with its
-/// submodule in `foo/`, moves both and rewrites every use, the one inside `foo/` included,
-/// and the client lands all of it.
-#[test]
-fn a_module_rename_by_the_analyzer_lands_whole_in_the_checkout() {
+#[tokio::test]
+async fn a_module_rename_by_the_analyzer_lands_whole_in_the_checkout() {
     let temp = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(temp.path()).unwrap();
     let write = |rel: &str, text: &str| {
@@ -125,14 +122,7 @@ fn a_module_rename_by_the_analyzer_lands_whole_in_the_checkout() {
     );
     write("src/foo.rs", "pub mod inner;\npub const X: u8 = 1;\n");
     write("src/foo/inner.rs", "pub fn f() -> u8 { crate::foo::X }\n");
-    let engine = prod_code_engine_rust::RustEngine::load(&root).unwrap();
-    // `foo` in `pub mod foo;` is line 1, column 9.
-    let outcome = engine
-        .rename(&root.join("src/lib.rs"), 1, 9, "bar")
-        .expect("rename query")
-        .expect("rename accepted");
-    assert_eq!(outcome.moves.len(), 2, "{outcome:?}");
-    let edit = super::super::workspace_edit_json(&outcome);
+    let edit = rename(&root, 0, 8, "bar").await;
     prod_code_mcp::refactor::apply_workspace_edit(&root, &edit).unwrap();
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).ok();
     assert_eq!(
@@ -169,97 +159,33 @@ async fn a_rust_test_function_rename_lands_in_the_checkout() {
         "src/lib.rs",
         "#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_initial_metric() {}\n}\n",
     );
-    let engine = prod_code_engine_rust::RustEngine::load(&root).unwrap();
-    let engine_lock = Arc::new(tokio::sync::Mutex::new(engine));
-
-    let (raw_tx, mut rx) = rapidfire::mpsc::bounded(16);
-    let out_tx = SharedOutputSender::new(raw_tx, Duration::from_secs(5));
-    let root_str = root.to_string_lossy();
-    let translator = PathTranslator::new(&root_str, &root_str);
-    let workspace = Arc::new(crate::workspace::shared::SharedWorkspace::new(
-        root.clone(),
-        "rust".to_string(),
-        Some(Arc::clone(&engine_lock)),
-        None,
-        None,
-        None,
-    ));
-    let view = SessionView {
-        session_id: 1,
-        worktree_root: root.clone(),
-        workspace: Arc::clone(&workspace),
-        accounted: Arc::clone(&workspace),
-        is_single_owner: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        direct_edit_open_files: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-        editor_caps: Default::default(),
-        lease: None,
-        owner: None,
-    };
-
-    // `test_initial_metric` is at line 4, col 8 (0-based LSP position: line 3, char 7).
-    let params = serde_json::json!({
-        "textDocument": { "uri": format!("file://{}", root.join("src/lib.rs").display()) },
-        "position": { "line": 3, "character": 7 },
-        "newName": "test_updated_metric"
-    });
-
-    lsp_rename(
-        &out_tx,
-        &translator,
-        &view,
-        &Some(serde_json::json!(100)),
-        &params,
-        &engine_lock,
-    );
-
-    let frame = tokio::time::timeout(Duration::from_secs(90), rx.recv())
-        .await
-        .expect("rename responded within timeout")
-        .expect("channel yielded response");
-
-    let WireMessage::LspPayload(payload) = frame.message else {
-        panic!("expected WireMessage::LspPayload");
-    };
-    let val: serde_json::Value = serde_json::from_str(&payload).expect("valid LSP JSON");
-    assert_eq!(val["id"], 100);
-    assert!(val.get("error").is_none(), "LSP returned error: {val:?}");
-    let result = &val["result"];
-    prod_code_mcp::refactor::apply_workspace_edit(&root, result).unwrap();
-
+    let edit = rename(&root, 3, 7, "test_updated_metric").await;
+    prod_code_mcp::refactor::apply_workspace_edit(&root, &edit).unwrap();
     let read = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
     assert!(read.contains("fn test_updated_metric()"));
     assert!(!read.contains("fn test_initial_metric()"));
 
-    // Verify engine lock is released and usable concurrently
-    assert!(engine_lock.try_lock().is_ok());
-
     prod_code_mcp::sync::clear_sync_cache(&root);
 }
 
-#[cfg(test)]
-mod analyzer_panic_tests {
-    use super::*;
-
-    #[test]
-    fn a_panic_is_reported_as_one_unchecked_file_not_as_a_failed_request() {
-        let payload: Box<dyn std::any::Any + Send> = Box::new("escaping bound vars.".to_string());
-        let message = panic_message(payload);
-        assert_eq!(message, "escaping bound vars.");
-        assert_eq!(panic_message(Box::new("static text")), "static text");
-        assert_eq!(panic_message(Box::new(42u8)), "no message");
-
-        let report = analyzer_panic_report(&message);
-        let items = report["items"].as_array().expect("items");
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0]["severity"], 1);
-        assert_eq!(items[0]["code"], ANALYZER_PANIC);
-        assert_eq!(items[0]["range"]["start"]["line"], 0);
-        let text = items[0]["message"].as_str().unwrap();
-        assert!(text.contains("nothing in it was checked"), "{text}");
-        assert!(
-            text.contains("escaping bound vars. The compiler"),
-            "one full stop: {text}"
-        );
-        assert!(text.contains("verify"), "{text}");
-    }
+async fn rename(
+    root: &std::path::Path,
+    line: u32,
+    character: u32,
+    new_name: &str,
+) -> serde_json::Value {
+    let manager = Arc::new(WorkspaceManager::new());
+    let lease = manager.get_or_load(root, "rust").await.unwrap();
+    let engine = lease.generic_engine.as_ref().unwrap();
+    let file = root.join("src/lib.rs");
+    let uri = url::Url::from_file_path(&file).unwrap().to_string();
+    engine.send_session_notification(1,"textDocument/didOpen",serde_json::json!({"textDocument":{
+        "uri":uri,"version":1,"languageId":"rust","text":std::fs::read_to_string(file).unwrap()
+    }})).await.unwrap();
+    let answer = engine.send_request("textDocument/rename",serde_json::json!({
+        "textDocument":{"uri":uri},"position":{"line":line,"character":character},"newName":new_name
+    })).await.unwrap();
+    assert!(answer.get("error").is_none(), "{answer}");
+    assert!(engine.is_alive());
+    answer["result"].clone()
 }

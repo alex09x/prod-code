@@ -11,7 +11,7 @@
 //! A sync and the probe after it answer while the workspace's Rust engine stays locked by a
 //! stuck query, and the engine takes the synced file once it is free (#1143).
 
-use prod_code_gateway::workspace::{SharedWorkspace, WorkspaceManager};
+use prod_code_gateway::workspace::WorkspaceManager;
 use prod_code_gateway::{apply_sync, apply_sync_probe};
 use prod_code_protocol::{FileDelta, FileStamp, SyncProbeRequest, SyncRequest, content_hash};
 use std::sync::Arc;
@@ -40,23 +40,10 @@ async fn sync_and_probe_answer_while_a_query_holds_the_rust_engine() {
     let lib = server_root.join("src/lib.rs");
     std::fs::write(&lib, "pub const INITIAL_VAL: u32 = 1;\n").unwrap();
 
-    let engine = prod_code_engine_rust::RustEngine::load(&server_root).expect("load engine");
-    let engine = Arc::new(tokio::sync::Mutex::new(engine));
-    let workspace = Arc::new(SharedWorkspace::new(
-        server_root.clone(),
-        "rust".to_string(),
-        Some(Arc::clone(&engine)),
-        None,
-        None,
-        None,
-    ));
-    let manager = WorkspaceManager::with_admission(Arc::new(
-        prod_code_gateway::admission::Admission::unbounded(),
-    ));
-    manager.insert_ready_for_test(Arc::clone(&workspace)).await;
-
-    // A query that never returns keeps the engine locked, as on the node in #1143.
-    let stuck_query = Arc::clone(&engine).lock_owned().await;
+    let manager = Arc::new(WorkspaceManager::new());
+    let lease = manager.get_or_load(&server_root, "rust").await.unwrap();
+    let engine = lease.generic_engine.as_ref().unwrap();
+    let stuck_query = lease.generic_validation_session.clone().lock_owned().await;
 
     let started = Instant::now();
     let response = timeout(
@@ -120,15 +107,18 @@ async fn sync_and_probe_answer_while_a_query_holds_the_rust_engine() {
     drop(stuck_query);
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
-        let names: Vec<String> = engine
-            .lock()
+        let uri = url::Url::from_file_path(&lib).unwrap();
+        let names = engine
+            .send_request(
+                "textDocument/documentSymbol",
+                serde_json::json!({"textDocument":{"uri":uri.to_string()}}),
+            )
             .await
-            .document_symbols(&lib)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|symbol| symbol.name)
-            .collect();
-        if names.iter().any(|name| name == "added_after_busy_sync") {
+            .unwrap();
+        if names["result"]
+            .to_string()
+            .contains("added_after_busy_sync")
+        {
             break;
         }
         assert!(

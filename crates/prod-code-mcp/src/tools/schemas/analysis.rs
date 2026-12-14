@@ -230,7 +230,7 @@ pub fn analysis_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_codemod".to_string(),
-            description: "Structural search and replace across the whole workspace, on the syntax tree rather than on text. The rule is rust-analyzer's own SSR syntax, `pattern ==>> replacement`, where `$name` is a placeholder the match binds: `$a.unwrap() ==>> $a.expect(\"invariant\")`, `Foo::new($a, $b) ==>> Foo::builder().a($a).b($b).build()`. A call split over three lines still matches, a comment that looks like the pattern does not, and paths are resolved rather than compared as strings. Returns a unified diff of what it would change; `apply: true` writes it into the checkout. Rust only, and not interactive: the search resolves usages across the workspace, so a call takes tens of seconds to minutes."
+            description: "Search Rust syntax across the workspace and preview replacements as a unified diff. The rule takes the form pattern ==>> replacement, where $name binds part of the match. For example, $a.unwrap() ==>> $a.expect(\"invariant\"). Set apply to true to write the changes. Requires a Rust Intelligence server with structural replacement support."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",

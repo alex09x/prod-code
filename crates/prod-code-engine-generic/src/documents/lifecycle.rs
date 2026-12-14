@@ -143,6 +143,41 @@ pub(crate) fn forget_session_owner(
 }
 
 impl GenericLspEngine {
+    /// Reopen only the documents this session owns when it diverges from disk.
+    pub async fn copy_session_to(&self, session: u64, other: &Self) -> Result<()> {
+        let opened: Vec<_> =
+            {
+                let state = self.documents.lock().await;
+                state.documents.iter().filter_map(|(uri, document)| {
+                let text = document.owners.get(&DocumentOwner::Session(session))?;
+                Some(serde_json::json!({"textDocument":{
+                    "uri":uri, "text":text.text, "version":document.version, "languageId":"rust"
+                }}))
+            }).collect()
+            };
+        for params in opened {
+            other
+                .send_session_notification(session, "textDocument/didOpen", params)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn check_rust_position(&self, uri: &str, position: &serde_json::Value) -> Result<()> {
+        let active = {
+            let state = self.documents.lock().await;
+            state.documents.get(uri).and_then(|doc| {
+                doc.owners
+                    .get(&visible_owner(doc)?)
+                    .map(|owner| owner.text.clone())
+            })
+        };
+        let text = active
+            .or_else(|| self.disk_text(uri))
+            .context("missing Rust document")?;
+        change_offset(&text, position).map(|_| ())
+    }
+
     pub(crate) fn disk_text(&self, uri: &str) -> Option<String> {
         url::Url::parse(uri)
             .ok()

@@ -86,15 +86,12 @@ Usage:
   prod-code update          - Check for and install updates from GitHub releases
 
 Editor Setup (Zed):
-  In ~/.config/zed/settings.json:
+  Install the extension from https://github.com/alex09x/prod-code/tree/main/editors/zed
+  and select it in ~/.config/zed/settings.json:
   {
-    "lsp": {
-      "rust-analyzer": {
-        "binary": { "path": "prod-code", "arguments": ["lsp", "--language", "rust"] }
-      },
-      "gopls": {
-        "binary": { "path": "prod-code", "arguments": ["lsp", "--language", "go"] }
-      }
+    "languages": {
+      "Rust": { "language_servers": ["prod-code-rust"] },
+      "Go": { "language_servers": ["prod-code-go"] }
     }
   }
 

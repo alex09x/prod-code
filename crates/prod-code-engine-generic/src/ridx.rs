@@ -72,8 +72,7 @@ pub fn declares_fresh_safe_delete(capabilities: &Value) -> bool {
     level(capabilities, "/experimental/ridx/methods/ridx~1safeDelete") >= 2
 }
 
-/// The Rust Intelligence method that answers a rust-analyzer extension the tools send, when
-/// the server declares it: same request, same result.
+/// Map legacy client and gateway methods only when the server advertises support.
 pub fn ridx_alias(capabilities: &Value, method: &str) -> Option<&'static str> {
     let (alias, pointer) = match method {
         "rust-analyzer/viewSyntaxTree" => (
@@ -83,6 +82,14 @@ pub fn ridx_alias(capabilities: &Value, method: &str) -> Option<&'static str> {
         "rust-analyzer/expandMacro" => (
             "ridx/expandMacro",
             "/experimental/ridx/methods/ridx~1expandMacro",
+        ),
+        "prodCode/modulePath" => (
+            "ridx/modulePath",
+            "/experimental/ridx/methods/ridx~1modulePath",
+        ),
+        "prodCode/structuralReplace" => (
+            "ridx/structuralReplace",
+            "/experimental/ridx/methods/ridx~1structuralReplace",
         ),
         _ => return None,
     };

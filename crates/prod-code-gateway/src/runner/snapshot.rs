@@ -249,19 +249,12 @@ pub async fn restore_after_lost_client(
         .count()
 }
 
-/// A restore can race a subsequent sync once its disk transaction finishes. Deferred engine
-/// updates must therefore read the current disk under the engine lock, never replay snapshot
-/// bytes captured by the restore. Invalidate manifests before waiting on any busy engine.
+/// Invalidate changed manifests before notifying servers of the restored disk state.
 async fn refresh_restored_engines(
     manager: &WorkspaceManager,
     workspace: &Path,
     files: &[FileDelta],
 ) {
-    let engines = manager
-        .get_loaded(workspace)
-        .await
-        .map(|ws| ws.mirrored_rust_engines())
-        .unwrap_or_default();
     let configs: Vec<String> = files
         .iter()
         .filter(|file| is_project_config_file(&file.relative_path))
@@ -271,16 +264,6 @@ async fn refresh_restored_engines(
         // Rust Intelligence is told of the restored files below and follows them (#2111).
         manager.unload_for_config_change(workspace, &configs).await;
     }
-    crate::sync::base_updates::push_base_updates(
-        engines,
-        files
-            .iter()
-            .map(|file| workspace.join(&file.relative_path))
-            .collect(),
-        crate::sync::base_updates::BASE_UPDATE_WAIT,
-    )
-    .await;
-    // Restored bytes are news to the servers that read the tree themselves, as well.
     super::compiler_env::notify_language_servers(manager, workspace, files).await;
 }
 

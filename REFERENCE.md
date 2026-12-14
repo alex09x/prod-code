@@ -11,8 +11,8 @@
 <p align="center">
   <b>The analyzer, the builds and the tests run on a LAN node. The laptop edits.</b><br>
   Your checkout is mirrored to a gateway that keeps a warm analyzer for it and runs commands
-  there. Rust is served by Rust Intelligence (ridx) by default, with in-process rust-analyzer as
-  the alternative; gopls, clangd, TypeScript, pyright and sourcekit-lsp run as child servers.
+  there. Rust uses Rust Intelligence (ridx). Other projects use gopls, clangd,
+  TypeScript, basedpyright or sourcekit-lsp.
   Agents reach it as MCP tools, editors as a drop-in language server.
 </p>
 
@@ -60,7 +60,7 @@ see [Coverage](CONTRIBUTING.md#coverage) for the evidence policy.
 
 ## Architecture
 
-![Architecture: developer workstation to 9-node cluster, isolated worktree overlays over shared Salsa analysis](docs/img/architecture-overview.svg)
+Each worktree has its own mirror and language server. Rust indexing runs in a separate `ridx lsp` process.
 
 <details>
 <summary>Click to view Mermaid flowchart and component mapping</summary>
@@ -100,7 +100,7 @@ flowchart TD
 
         subgraph GatewayInternals["Gateway Architecture (per node)"]
             Router["Placement & Gossip Router"] --> Workspaces["Per-Worktree Mirrors\n(<repo>--wt-<hash>)"]
-            Workspaces --> PrimarySalsa["Primary Salsa DB\n(Rust Intelligence (ridx); child LSPs)"]
+            Workspaces --> LanguageServers["Language servers per worktree (ridx, gopls, clangd and others)"]
             Workspaces --> ShadowValidation["Validation Engines\n(private or shared by engine)"]
     Workspaces --> RemoteExec["Remote Builds, Lints & Tests\n(mitts, go, pytest, swift, etc.)"]
             GatewayInternals --> Telemetry["Prometheus Scrape (:9401)\n& Pushgateway (:9091)"]
@@ -212,8 +212,7 @@ sourcekit-lsp for the others. It starts for
 the editor's session in the node's copy of the checkout, and the bridge carries the protocol
 both ways:
 
-- The editor's settings, rust-analyzer's check on save and the server's protocol extensions
-  work as they do with a local server.
+- The bridge forwards the editor’s settings and the capabilities advertised by its server.
 - A save reaches the node before the server hears of it.
 - Files the server points at that exist only on the node (the standard library, dependency
   caches, generated files) are mirrored read-only under the user's cache directory.
@@ -230,9 +229,7 @@ both ways:
   metadata and reconnect events without document contents. A running bridge keeps its current client
   executable until its editor language-server session is restarted.
 
-For Zed there is an extension in [`editors/zed`](editors/zed/README.md). Or point Zed's own
-rust-analyzer at `prod-code lsp --language rust`, which keeps everything Zed wires to
-rust-analyzer.
+See the [Zed extension](editors/zed/README.md) for editor setup.
 
 ### VS Code
 
@@ -693,17 +690,23 @@ A node short of memory refuses a load as it would for any request (`engine_reser
 
 ### Per-Repository Options (`prod-code.toml`)
 
-Put a `prod-code.toml` at the checkout root to tune how the gateway analyses your repository. It is mirrored like any manifest and evaluated when the workspace loads:
+Install `ridx` and its matching `ridx-driver` on the build node for Rust.
+The gateway starts `ridx lsp` for navigation, editor sessions and validation.
+If the binary is missing, the node does not advertise Rust. See
+[toolchain requirements](docs/build-node-toolchains.md) for the tested revision.
+
+To forbid build scripts and procedural macros during indexing, put this in
+`prod-code.toml` at the checkout root:
 
 ```toml
 [rust]
-features = "all"            # or ["feat-a", "feat-b"]; default: the crate's default features
-no_default_features = false
-all_targets = true          # tests, benches, and examples are analysed (default: true)
-sysroot = true              # standard library from rust-src (default: true)
+build_scripts = false
 ```
 
-Use `features = "all"` when the same module tree is compiled into several crates behind feature flags: rust-analyzer attaches each file to one crate, and a module behind a disabled feature is otherwise dead there.
+A nested project inherits a parent restriction. Rust Intelligence indexes what
+can be resolved without generated code. In this mode the server reports compiler
+diagnostics as unavailable and validation cannot certify a clean edit.
+Explicit execution commands are separate from the indexing policy.
 
 ### Commands, Rust Toolchain and Rust Runner (`prod-code.toml`)
 
@@ -784,7 +787,7 @@ scripts/cluster-rollout.sh --version 0.3.29
 The script locates the compiled binary locally, copies it via `scp` to each node sequentially, restarts the `prod-code-gateway` service, and checks `systemctl is-active` and `prod-code-server --version` to verify the deployment.
 
 **Prometheus & VictoriaMetrics Telemetry.** Gateways export native metrics for Grafana dashboards:
-- **HTTP Scrape Endpoint**: `http://<node>:9401/metrics` exposes Prometheus exposition format metrics (CPU, RSS memory, cache hit rates, query latencies, active Salsa engines).
+- `http://<node>:9401/metrics` reports CPU, memory, cache activity and query latency.
 - **Health Probes**: `http://<node>:9401/health` returns `200 OK` as an HTTP listener liveness probe.
 - **Pushgateway**: Configure `mode = "push"` or `mode = "both"` in `gateway.toml` to stream telemetry directly to a central Prometheus Pushgateway.
 - **Event Audit Ledger**: Every query, command, and sync round appends an audit event to `<storage>/../metrics/events-YYYY-MM-DD.jsonl`. Analyze aggregate latency and usage across the cluster with `prod-code metrics [--since SECS]`. Routine status polls are filtered at the default `event_level = "operations"` (configurable to `"all"` to log all polls).

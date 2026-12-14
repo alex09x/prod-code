@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! Managed language server backend workers (e.g. rust-analyzer on a Linux node) supervised by prod-code gateway.
+//! Managed language server backend workers supervised by the gateway.
 
 pub mod health;
 pub mod init;

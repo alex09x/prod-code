@@ -12,7 +12,6 @@ pub mod apply;
 mod artifact_list;
 pub mod artifact_pull;
 pub(crate) mod artifact_target;
-pub(crate) mod base_updates;
 pub(crate) mod config_meta;
 pub mod file_write;
 mod manifest;

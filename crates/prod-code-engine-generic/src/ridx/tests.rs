@@ -10,6 +10,18 @@
 
 //! Tests of the ridx declarations, status reading and safe-delete answers.
 
+#[test]
+fn gateway_extensions_require_the_advertised_method() {
+    for (request, method) in [
+        ("prodCode/modulePath", "ridx/modulePath"),
+        ("prodCode/structuralReplace", "ridx/structuralReplace"),
+    ] {
+        assert_eq!(ridx_alias(&ridx(json!({})), request), None);
+        let caps = ridx(json!({(method): 1}));
+        assert_eq!(ridx_alias(&caps, request), Some(method));
+    }
+}
+
 use super::*;
 use serde_json::json;
 

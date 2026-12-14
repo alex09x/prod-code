@@ -21,12 +21,12 @@ const FILES: &[(&str, &str)] = &[
         "Cargo.toml",
         "[package]\nname = \"qualified_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     ),
-    ("prod-code.toml", "[rust]\nproc_macro_srv = \"disabled\"\n"),
     (
         "src/lib.rs",
         concat!(
             "pub mod pricing;\npub mod accounts;\npub mod fixtures;\npub mod left { pub mod shared {\n    pub fn repeat() {\n        let body_marker = 1;\n    }\n} }\npub mod right { pub mod shared {\n    pub fn repeat() {\n        let body_marker = 2;\n    }\n} }\npub fn noise(state: u32, order: u32) {\n    let state = state;\n    let order = order;\n}\n",
             "pub mod a;\npub mod b;\npub mod nested;\n",
+            "pub mod one { pub mod shared { pub fn twin() {} } } pub mod two { pub mod shared { pub fn twin() {} } }\n",
         ),
     ),
     (
@@ -132,6 +132,17 @@ async fn qualified_definition_real_analyzer_table() {
     .await
     .unwrap();
     assert!(text(&outline).contains("cap"), "{}", text(&outline));
+    let fallback = root.join("src/pricing_fallback.rs");
+    let module = prod_code_mcp::tools::execute_lsp_query(
+        remote,
+        &root,
+        &fallback,
+        "prodCode/modulePath",
+        json!({"textDocument":{"uri":url::Url::from_file_path(&fallback).unwrap().as_str()}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(module, "qualified_fixture::pricing::fallback");
     for query in ["pricing::fallback::cap", "cap"] {
         let index = prod_code_mcp::tools::execute_lsp_query(
             remote,
@@ -150,10 +161,8 @@ async fn qualified_definition_real_analyzer_table() {
             .collect();
         assert!(!declarations.is_empty(), "{query}: {index}");
         for declaration in declarations {
-            assert_eq!(
-                declaration["containerName"], "qualified_fixture::pricing::fallback",
-                "{query}: {index}"
-            );
+            assert_eq!(declaration["containerName"], "fallback", "{query}: {index}");
+            assert_eq!(declaration["containerPath"], module, "{query}: {index}");
             assert!(
                 declaration["location"]["uri"]
                     .as_str()
@@ -236,6 +245,25 @@ async fn qualified_definition_real_analyzer_table() {
         ),
     ];
     let mut failures = Vec::new();
+    let twins = execute_tool(
+        remote,
+        &root,
+        "code_definition",
+        json!({ "symbol": "shared::twin" }),
+    )
+    .await;
+    let summary = match twins {
+        Ok(result) => text(&result).to_owned(),
+        Err(error) => format!("{error:#}"),
+    };
+    if !summary.contains("ambiguous (2 candidates)")
+        || !summary.contains("one::shared::twin")
+        || !summary.contains("two::shared::twin")
+    {
+        failures.push(format!(
+            "same-line declarations must stay distinct: {summary}"
+        ));
+    }
     for (symbol, hint, expected) in cases {
         let mut args = json!({ "symbol": symbol });
         if let Some(hint) = hint {

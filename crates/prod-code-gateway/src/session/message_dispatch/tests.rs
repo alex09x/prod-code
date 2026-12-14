@@ -33,13 +33,13 @@ async fn an_unloaded_workspace_disconnects_its_existing_session_before_the_next_
     ));
     workspace.unloaded.store(true, Ordering::SeqCst);
     let view = SessionView {
+        validation_guard: None,
         session_id: 1,
         worktree_root: root.clone(),
         workspace: Arc::clone(&workspace),
         accounted: workspace,
         is_single_owner: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        direct_edit_open_files: Arc::new(Mutex::new(HashMap::new())),
-        editor_caps: Default::default(),
+        private_ridx: Default::default(),
         lease: None,
         owner: None,
     };
@@ -98,13 +98,13 @@ async fn post_handshake_sync_probe_disconnects_cleanly_instead_of_hanging_silent
         None,
     ));
     let view = SessionView {
+        validation_guard: None,
         session_id: 2,
         worktree_root: root.clone(),
         workspace: Arc::clone(&workspace),
         accounted: workspace,
         is_single_owner: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        direct_edit_open_files: Arc::new(Mutex::new(HashMap::new())),
-        editor_caps: Default::default(),
+        private_ridx: Default::default(),
         lease: None,
         owner: None,
     };
