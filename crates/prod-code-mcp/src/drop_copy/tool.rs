@@ -21,7 +21,7 @@ use super::{DropTarget, REPLY_TIMEOUT, drop_everywhere, resolve_key};
 use crate::protocol::McpToolCallResult;
 
 /// Runs `code_drop` with `args` (`path`, `key`, `wait_secs`; none names the configured
-/// checkout) on every node of the cluster `remote` belongs to.
+/// checkout) on the explicitly configured nodes and the selected gateway.
 pub async fn handle_drop(
     remote: SocketAddr,
     root: &Path,
@@ -31,22 +31,7 @@ pub async fn handle_drop(
     if !seeds.contains(&remote) {
         seeds.push(remote);
     }
-    let nodes = cluster_of(&seeds).await;
-    drop_on_nodes(&nodes, root, args).await
-}
-
-/// The cluster `seeds` lead to.
-#[cfg(not(test))]
-async fn cluster_of(seeds: &[SocketAddr]) -> Vec<SocketAddr> {
-    crate::cluster::discover_nodes(seeds).await
-}
-
-/// In this crate's unit tests the cluster is what the seeds' gossip names: the node cache and
-/// the remembered placements of the machine running the tests are neither read nor written, so
-/// a test's drop never goes to a real gateway the machine happens to know.
-#[cfg(test)]
-async fn cluster_of(seeds: &[SocketAddr]) -> Vec<SocketAddr> {
-    crate::cluster::discover_nodes_with_paths(seeds, None, None).await
+    drop_on_nodes(&seeds, root, args).await
 }
 
 /// [`handle_drop`] over the nodes already known.
