@@ -19,6 +19,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod startup;
 mod supervisor;
 
 #[derive(Debug, clap::Subcommand)]
@@ -49,6 +50,13 @@ pub enum Action {
     Serve,
     /// Stop the coordinator and its managed children.
     Stop,
+    /// Restart the coordinator and its registered workers.
+    Restart,
+    /// Configure per-user login startup. No admin privileges needed.
+    Autostart {
+        #[arg(value_parser=["enable","disable","status"])]
+        mode: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -226,6 +234,13 @@ pub async fn run(action: &Action) -> Result<()> {
         }
         Action::Start => supervisor::start(&dir).await?,
         Action::Stop => supervisor::stop(&dir).await?,
+        Action::Restart => {
+            if supervisor::running(&dir).await {
+                supervisor::stop(&dir).await?;
+            }
+            supervisor::start(&dir).await?;
+        }
+        Action::Autostart { mode } => startup::configure(mode)?,
         Action::List => {
             if workers.is_empty() {
                 println!("No registered workers");
@@ -234,12 +249,22 @@ pub async fn run(action: &Action) -> Result<()> {
             let online = supervisor::running(&dir).await;
             for worker in workers {
                 let status = if online {
-                    let path=dir.join(format!("{}.status",worker.id));
-                    let age=path.metadata().and_then(|m|m.modified()).ok().and_then(|t|t.elapsed().ok());
+                    let path = dir.join(format!("{}.status", worker.id));
+                    let age = path
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok());
                     match age {
-                        Some(age) if age.as_secs()>15 => format!("stale ({}s ago)",age.as_secs()),
-                        Some(age) => format!("{} · {}s ago",fs::read_to_string(path).unwrap_or_default(),age.as_secs()),
-                        None => "starting".into()
+                        Some(age) if age.as_secs() > 15 => {
+                            format!("stale ({}s ago)", age.as_secs())
+                        }
+                        Some(age) => format!(
+                            "{} · {}s ago",
+                            fs::read_to_string(path).unwrap_or_default(),
+                            age.as_secs()
+                        ),
+                        None => "starting".into(),
                     }
                 } else {
                     "coordinator stopped".into()

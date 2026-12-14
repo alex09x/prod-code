@@ -73,9 +73,15 @@ pub async fn pick_node_with(
     #[cfg(unix)]
     {
         let store = placement_file.map(super::PlacementStore::at);
-        let previous=store.as_ref().and_then(|s|s.remembered(workspace_name));
-        if let Some(selected)=super::coordinator::choose(nodes,workspace_name,engine,os,previous).await? {
-            if previous!=Some(selected) && let Some(s)=store {s.remember(workspace_name,selected);}
+        let previous = store.as_ref().and_then(|s| s.remembered(workspace_name));
+        if let Some(selected) =
+            super::coordinator::choose(nodes, workspace_name, engine, os, previous).await?
+        {
+            if previous != Some(selected)
+                && let Some(s) = store
+            {
+                s.remember(workspace_name, selected);
+            }
             return Ok(selected);
         }
     }
