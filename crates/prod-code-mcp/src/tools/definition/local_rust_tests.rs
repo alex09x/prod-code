@@ -45,3 +45,12 @@ async fn concrete_impl_names_do_not_jump_to_an_unrelated_trait_or_free_function(
         }
     }
 }
+
+#[tokio::test]
+async fn stale_function_location_cannot_return_another_body() {
+    let ws = Workspace::new(&[("lib.rs", "fn helper_a() {}\nfn helper_b() {}\n")]);
+    let gateway = ScriptedGateway::start(|_, _| json!([])).await;
+    let args = json!({"path":"lib.rs","line":1,"character":4,"symbol":"helper_b"});
+    let result = handle_definition(gateway.addr(), &ws.root(), &args).await;
+    assert!(result.unwrap_err().to_string().contains("helper_b"));
+}
