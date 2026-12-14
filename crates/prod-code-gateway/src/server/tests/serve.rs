@@ -265,7 +265,7 @@ async fn a_gateway_with_a_token_serves_only_connections_that_open_with_it_and_st
     configure_environment(Some("sample-token"));
     let temp = tempfile::tempdir().unwrap();
     let mut cli =
-        ServerCli::try_parse_from(["gateway", "--bind", "0.0.0.0:0", "--no-admission"]).unwrap();
+        ServerCli::try_parse_from(["gateway", "--bind", "127.0.0.1:0", "--no-admission"]).unwrap();
     cli.storage = temp.path().join("storage");
     cli.shadow_dir = Some(temp.path().join("shadow"));
 
