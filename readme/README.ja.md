@@ -1,14 +1,34 @@
-<!-- translation-source: sha256:4c33a9ff0928cc5416610cc2090d4ac42d2f4a36b881a361bd2f03361363cf35 -->
-[English @ 4c33a9ff](../README.md)
+<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
+[English @ 482488f7](../README.md)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/ignite-dark.svg">
+    <img src="../assets/ignite-light.svg" width="308" alt="prod-code">
+  </picture>
+</p>
+<h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+<p align="center">エディタと Git の作業ツリーはノート PC に置いたまま、別のマシンでコードの索引作成、ビルド、テストを実行します。</p>
+<p align="center"><a href="#install"><strong>クイックスタート</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ デモを見る</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">リファレンス</a></p>
+
+[![デモを見る — prod-code](../assets/demo.webp)](https://prod.codes/prod-code/demo.mp4?v=ignite-mix2)
 
 [English](https://github.com/alex09x/prod-code/blob/main/README.md) · [Русский](https://github.com/alex09x/prod-code/blob/main/readme/README.ru.md) · [简体中文](https://github.com/alex09x/prod-code/blob/main/readme/README.zh-CN.md) · [Español](https://github.com/alex09x/prod-code/blob/main/readme/README.es.md) · [Português (Brasil)](https://github.com/alex09x/prod-code/blob/main/readme/README.pt-BR.md) · **日本語** · [Deutsch](https://github.com/alex09x/prod-code/blob/main/readme/README.de.md) · [Français](https://github.com/alex09x/prod-code/blob/main/readme/README.fr.md) · [한국어](https://github.com/alex09x/prod-code/blob/main/readme/README.ko.md) · [العربية](https://github.com/alex09x/prod-code/blob/main/readme/README.ar.md)
 
-# prod-code
+## エディタに返る結果
 
-ノートパソコンでコードを編集します。もう1台のマシンがプロジェクトのコピーを保持し、コードの問い合わせに応答してテストを実行します。Go のテストが失敗したら、定義に移動して1行修正してみましょう。
+**LSP / MCP / CLI** → `prod-code` → `prod-code-server` → `gopls` · `ridx` · `go` · `cargo`
+
+| prod-code | CLI |
+|---|---|
+| 定義へ移動 → `double.go:2:6` | `prod-code def --symbol Double` |
+| テストを1件実行 → `got 5` → `PASS` | `prod-code test TestDouble` |
+| パッケージをビルド | `prod-code exec -- go build ./...` |
 
 <a id="install"></a>
 ## インストール
+
+[手動インストール](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 クライアントとゲートウェイの[バイナリ](https://github.com/alex09x/prod-code/releases/latest)は GNU/Linux x86-64・ARM64（glibc 2.35+）と Apple Silicon 搭載の macOS 向けです。ビルドマシンに Go 1.22+ と対応する `gopls` をインストールします。ノートパソコンには Git が必要です。
 
@@ -64,6 +84,16 @@ prod-code def --symbol Double
 ```sh
 prod-code test TestDouble
 ```
+
+## サンプルを1回実行した結果
+
+同じ Linux ARM64 マシン上でクライアントとゲートウェイをループバック接続しました。各コマンドの所要時間にはプロセスの起動を含み、マシン間の通信遅延は含みません。
+
+| 修正前 | 定義の検索 | 修正後 |
+|---:|---:|---:|
+| 1.30 s | 0.66 s | 0.65 s |
+
+Go 1.27.1 · gopls 0.23.0 · [再現手順](../scripts/ci/native_smoke.py) · `python3 scripts/ci/native_smoke.py v0.3.76 --demo`
 
 ## エディターとエージェント
 

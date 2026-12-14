@@ -1,10 +1,31 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/ignite-dark.svg">
+    <img src="assets/ignite-light.svg" width="308" alt="prod-code">
+  </picture>
+</p>
+<h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+<p align="center">Keep your editor and Git checkout on the laptop. A second machine indexes the code and runs your builds and tests.</p>
+<p align="center"><a href="#install"><strong>Quick start</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ Watch demo</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="REFERENCE.md">Reference</a></p>
+
+[![Watch demo — prod-code](assets/demo.webp)](https://prod.codes/prod-code/demo.mp4?v=ignite-mix2)
+
 **English** · [Русский](https://github.com/alex09x/prod-code/blob/main/readme/README.ru.md) · [简体中文](https://github.com/alex09x/prod-code/blob/main/readme/README.zh-CN.md) · [Español](https://github.com/alex09x/prod-code/blob/main/readme/README.es.md) · [Português (Brasil)](https://github.com/alex09x/prod-code/blob/main/readme/README.pt-BR.md) · [日本語](https://github.com/alex09x/prod-code/blob/main/readme/README.ja.md) · [Deutsch](https://github.com/alex09x/prod-code/blob/main/readme/README.de.md) · [Français](https://github.com/alex09x/prod-code/blob/main/readme/README.fr.md) · [한국어](https://github.com/alex09x/prod-code/blob/main/readme/README.ko.md) · [العربية](https://github.com/alex09x/prod-code/blob/main/readme/README.ar.md)
 
-# prod-code
+## What comes back to your editor
 
-Edit on your laptop. A second machine keeps a copy of the checkout, answers code queries and runs tests. Try it below with a Go test that fails, a jump to the definition and a one-line fix.
+**LSP / MCP / CLI** → `prod-code` → `prod-code-server` → `gopls` · `ridx` · `go` · `cargo`
 
+| prod-code | CLI |
+|---|---|
+| Find a definition → `double.go:2:6` | `prod-code def --symbol Double` |
+| Run one test → `got 5` → `PASS` | `prod-code test TestDouble` |
+| Build the package | `prod-code exec -- go build ./...` |
+
+<a id="install"></a>
 ## Install
+
+[Manual installation](docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 Both roles have [native downloads](https://github.com/alex09x/prod-code/releases/latest) for GNU/Linux x86-64 and ARM64 (glibc 2.35+) and macOS on Apple Silicon. Install Go 1.22+ and a compatible `gopls` on the build machine for this example. The laptop needs Git.
 
@@ -60,6 +81,16 @@ In `double.go`, change `n + 2` to `n * 2`, save and run the same test again. Exp
 ```sh
 prod-code test TestDouble
 ```
+
+## One run of this example
+
+Client and gateway on one Linux ARM64 machine over loopback. Elapsed time per command, including startup. Network latency between machines is excluded.
+
+| Failed test | Definition | Passing test |
+|---:|---:|---:|
+| 1.30 s | 0.66 s | 0.65 s |
+
+Go 1.27.1 · gopls 0.23.0 · [Reproduce](scripts/ci/native_smoke.py) · `python3 scripts/ci/native_smoke.py v0.3.76 --demo`
 
 ## Editors and agents
 

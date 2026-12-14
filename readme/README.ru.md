@@ -1,14 +1,34 @@
-<!-- translation-source: sha256:4c33a9ff0928cc5416610cc2090d4ac42d2f4a36b881a361bd2f03361363cf35 -->
-[English @ 4c33a9ff](../README.md)
+<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
+[English @ 482488f7](../README.md)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/ignite-dark.svg">
+    <img src="../assets/ignite-light.svg" width="308" alt="prod-code">
+  </picture>
+</p>
+<h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+<p align="center">Редактор и Git остаются на ноутбуке. Вторая машина индексирует код, собирает проект и запускает тесты.</p>
+<p align="center"><a href="#install"><strong>Быстрый старт</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ Смотреть демо</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">Справочник</a></p>
+
+[![Смотреть демо — prod-code](../assets/demo.webp)](https://prod.codes/prod-code/demo.mp4?v=ignite-mix2)
 
 [English](https://github.com/alex09x/prod-code/blob/main/README.md) · **Русский** · [简体中文](https://github.com/alex09x/prod-code/blob/main/readme/README.zh-CN.md) · [Español](https://github.com/alex09x/prod-code/blob/main/readme/README.es.md) · [Português (Brasil)](https://github.com/alex09x/prod-code/blob/main/readme/README.pt-BR.md) · [日本語](https://github.com/alex09x/prod-code/blob/main/readme/README.ja.md) · [Deutsch](https://github.com/alex09x/prod-code/blob/main/readme/README.de.md) · [Français](https://github.com/alex09x/prod-code/blob/main/readme/README.fr.md) · [한국어](https://github.com/alex09x/prod-code/blob/main/readme/README.ko.md) · [العربية](https://github.com/alex09x/prod-code/blob/main/readme/README.ar.md)
 
-# prod-code
+## Что возвращается в редактор
 
-Вы редактируете код на ноутбуке. Вторая машина хранит копию проекта, отвечает на запросы о коде и запускает тесты. Попробуйте на примере Go. Тест упадёт, вы перейдёте к определению функции и исправите одну строку.
+**LSP / MCP / CLI** → `prod-code` → `prod-code-server` → `gopls` · `ridx` · `go` · `cargo`
+
+| prod-code | CLI |
+|---|---|
+| Перейти к определению → `double.go:2:6` | `prod-code def --symbol Double` |
+| Запустить один тест → `got 5` → `PASS` | `prod-code test TestDouble` |
+| Собрать пакет | `prod-code exec -- go build ./...` |
 
 <a id="install"></a>
 ## Установка
+
+[Установка вручную](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 [Готовые файлы](https://github.com/alex09x/prod-code/releases/latest) для обеих ролей есть под GNU/Linux x86-64 и ARM64 (glibc 2.35+) и macOS на Apple Silicon. Установите Go 1.22+ и совместимый `gopls` на машину для сборки. На ноутбуке нужен Git.
 
@@ -64,6 +84,16 @@ prod-code def --symbol Double
 ```sh
 prod-code test TestDouble
 ```
+
+## Один прогон примера
+
+Клиент и шлюз работали на одной машине Linux ARM64 через loopback. Время каждой команды включает запуск процесса. Задержка сети между машинами не учитывалась.
+
+| Тест до правки | Определение | Тест после правки |
+|---:|---:|---:|
+| 1.30 s | 0.66 s | 0.65 s |
+
+Go 1.27.1 · gopls 0.23.0 · [Повторить](../scripts/ci/native_smoke.py) · `python3 scripts/ci/native_smoke.py v0.3.76 --demo`
 
 ## Редакторы и агенты
 
