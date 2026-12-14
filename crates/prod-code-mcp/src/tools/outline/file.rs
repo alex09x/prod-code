@@ -126,13 +126,12 @@ pub async fn outline_file(
         "textDocument": { "uri": file_uri }
     });
     let source = std::fs::read_to_string(file_path).ok();
-    let query_fut = outline_query(
-        remote,
-        workspace_root,
-        file_path,
-        params,
-        OUTLINE_QUERY_BUDGET,
-    );
+    let budget = if engine == Some("typescript") {
+        std::time::Duration::from_secs(6)
+    } else {
+        OUTLINE_QUERY_BUDGET
+    };
+    let query_fut = outline_query(remote, workspace_root, file_path, params, budget);
     let (res, note) = if engine == Some("swift") {
         match tokio::time::timeout(std::time::Duration::from_secs(4), query_fut).await {
             Ok(res) => swift_result(source.as_deref(), res)?,

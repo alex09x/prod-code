@@ -11,6 +11,26 @@
 use super::*;
 use std::time::Duration;
 
+#[tokio::test]
+async fn typescript_outline_does_not_wait_a_minute_for_a_cold_gateway() {
+    let ws = prod_code_testkit::Workspace::new(&[("writer.ts", "export class Writer {}")]);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let error = tokio::time::timeout(
+        Duration::from_secs(10),
+        outline_file(
+            listener.local_addr().unwrap(),
+            &ws.root(),
+            &ws.path("writer.ts"),
+            "writer.ts",
+            &OutlineOptions::all(2, false, ""),
+        ),
+    )
+    .await
+    .expect("outline must have its own shorter deadline")
+    .unwrap_err();
+    assert!(error.to_string().contains("6000 ms"), "{error:#}");
+}
+
 #[test]
 fn issue_1802_immediate_swift_transport_failure_returns_an_explicit_local_outline() {
     let source = "public struct Demo {\n public func render() {}\n}\n";
