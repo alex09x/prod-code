@@ -17,7 +17,7 @@ use crate::cluster::discover::discover_nodes_with_paths;
 use crate::cluster::pick::pick_node_with;
 use crate::cluster::placement::{Placement, load_placement, save_placement};
 use crate::cluster::rebalance::evaluate_cluster_rebalance_with;
-use crate::cluster::selection::{choose_best_node, is_alive};
+use crate::cluster::selection::choose_best_node;
 
 #[tokio::test]
 async fn stale_placement_and_cache_cannot_enroll_an_unlisted_node() {
@@ -107,7 +107,7 @@ async fn explicit_remote_does_not_fall_back_to_remembered_placement() {
 }
 
 #[tokio::test]
-async fn default_loopback_remote_falls_back_to_remembered_placement_when_dead() {
+async fn default_loopback_cannot_enroll_a_remembered_worker() {
     let temp = tempfile::tempdir().unwrap();
     let placement = temp.path().join("placement.json");
 
@@ -117,18 +117,12 @@ async fn default_loopback_remote_falls_back_to_remembered_placement_when_dead() 
     save_placement(&placement, &rem);
 
     let default_loopback: SocketAddr = "127.0.0.1:9400".parse().unwrap();
-    if !is_alive(default_loopback).await {
-        let picked = pick_node_with(
-            &[default_loopback],
-            "subject",
-            Some("rust"),
-            None,
-            Some(&placement),
-        )
+    // No engine requirement, so the result is independent of a local gateway.
+    let picked = pick_node_with(&[default_loopback], "subject", None, None, Some(&placement))
         .await
         .unwrap();
-        assert_eq!(picked, remembered);
-    }
+    assert_eq!(picked, default_loopback);
+    assert_ne!(picked, remembered);
 }
 
 #[test]
