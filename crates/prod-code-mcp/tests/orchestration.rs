@@ -3714,14 +3714,12 @@ async fn a_variable_is_introduced_for_every_occurrence() {
         analyzers.lock().unwrap().push(analyzer.clone());
         scripted_gateway(Arc::new(move |method, params| match method {
             "textDocument/diagnostic" => answers::no_diagnostics(),
-            "rust-analyzer/viewSyntaxTree" | "textDocument/definition" | "textDocument/hover" => {
-                connection
-                    .upgrade()
-                    .unwrap()
-                    .lock()
-                    .unwrap()
-                    .request(method, params.clone())
-            }
+            "ridx/syntaxTree" | "textDocument/hover" | "textDocument/definition" => connection
+                .upgrade()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .request(method, params.clone()),
             _ => serde_json::Value::Null,
         }))
     };
@@ -3850,7 +3848,7 @@ async fn a_variable_is_introduced_for_every_occurrence() {
             { "severity": 1, "code": "E0425", "message": "cannot find value `w1` in this scope",
               "range": { "start": { "line": 4, "character": 12 }, "end": { "line": 4, "character": 14 } } }
         ] }),
-        "rust-analyzer/viewSyntaxTree" | "textDocument/definition" | "textDocument/hover" =>
+        "ridx/syntaxTree" | "textDocument/hover" | "textDocument/definition" =>
             connection.upgrade().unwrap().lock().unwrap().request(method, params.clone()),
         _ => serde_json::Value::Null,
     }))

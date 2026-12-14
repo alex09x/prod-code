@@ -154,7 +154,7 @@ pub fn set_aside_derive_expansions(report: &mut DiagnosticsReport, text: &str) {
             )
         } else if rust && d.code.as_deref() == Some("E0277") && is_auto_trait_bound(&d.message) {
             Some(
-                "rust-analyzer can fail to prove Send, Sync or Unpin, but the message is not proof of an analyzer limitation: genuine Rust E0277 errors use the same wording. This diagnostic remains counted; an explicit compiler check can distinguish them.",
+                "The analyzer may fail to prove Send, Sync or Unpin, but the message is not proof of an analyzer limitation. Genuine E0277 errors use the same wording. This diagnostic remains counted. An explicit compiler check can confirm it.",
             )
         } else {
             None
@@ -267,9 +267,9 @@ pub const UNLINKED_FILE: &str = "unlinked-file";
 
 /// What a validation says of an `unlinked-file`: why it counts, that it is not a type error, and
 /// what would check the file.
-pub const UNLINKED_NOTE: &str = "rust-analyzer includes this file in no crate, so it was not \
-     type-checked and no name in it was resolved; it is counted as an error because an unchecked file is not a clean \
-     one, not because an error was found in it. A new module is checked together with the file \
+pub const UNLINKED_NOTE: &str = "No crate includes this file, so it was not type-checked and its names \
+     were not resolved. It counts as an error because it was unchecked, not because an error was found. \
+     A new module is checked together with the file \
      that declares it (`code_validate_edits`, `prod-code validate --with`). A new Cargo target \
      (tests/, examples/, benches/, src/bin/) reaches the analyzer only once it exists on disk and \
      the workspace reloads; `compile: true` (`--compile`) runs the Rust runner's `check --workspace \

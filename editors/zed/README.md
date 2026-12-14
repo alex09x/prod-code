@@ -6,7 +6,7 @@ node's copy of the checkout:
 
 | Zed server | on the node | language |
 |---|---|---|
-| `prod-code-rust` | rust-analyzer | Rust |
+| `prod-code-rust` | Rust Intelligence (`ridx lsp`) | Rust |
 | `prod-code-go` | gopls | Go |
 | `prod-code-cpp` | clangd | C, C++ |
 | `prod-code-python` | basedpyright | Python |
@@ -16,7 +16,7 @@ node's copy of the checkout:
 Everything the server speaks reaches Zed, in both directions:
 
 - completion, diagnostics, code actions and inlay hints;
-- rust-analyzer's check on save (`cargo check` runs on the node) and its protocol extensions;
+- the diagnostics and extensions advertised by the selected language server;
 - the settings you give the server.
 
 A save reaches the node before the server hears of it, so the check sees what you saved.
@@ -25,8 +25,9 @@ into a read-only mirror, `~/Library/Caches/prod-code/remote/<node>/`, and open f
 
 ## Install
 
-1. Install the `prod-code` client (see the main README) and configure your nodes. `prod-code
-   cluster` in a checkout should show where it is placed.
+1. Follow the [two-machine guide](../../README.md#install). Install the client on the
+   machine running Zed. Make sure Zed inherits the client’s PATH and
+   `PROD_CODE_REMOTE`. Run `prod-code status` in the checkout to check connectivity.
 2. In Zed, run `zed: install dev extension` and choose this directory (`editors/zed`). Zed
    builds it with the Rust toolchain installed through rustup.
 3. Choose the servers per language in `settings.json`:
@@ -45,35 +46,19 @@ into a read-only mirror, `~/Library/Caches/prod-code/remote/<node>/`, and open f
 
 A `.zed/settings.json` in a project does the same for that project only.
 
-## Exactly Zed's own Rust support, remotely
+## Rust
 
-Zed wires some of its Rust features to the server named `rust-analyzer`: expand macro, open
-docs, the check-on-save commands and the rendering of completion labels. To keep all of them,
-leave Rust on Zed's rust-analyzer and point it at prod-code instead of the local binary:
+Install the matching `ridx` and `ridx-driver` binaries on the node. Select
+`prod-code-rust` in Zed. The exclusion in the example above prevents a second
+Rust server from running locally. See the [Rust toolchain guide](../../docs/build-node-toolchains.md).
 
-```json
-{
-  "lsp": {
-    "rust-analyzer": {
-      "binary": {
-        "path": "<home>/.cargo/bin/prod-code",
-        "arguments": ["lsp", "--language", "rust"]
-      }
-    }
-  }
-}
-```
-
-Zed then talks to the rust-analyzer on the node as if it were local. Your
-`lsp.rust-analyzer.initialization_options` and `settings` still apply, and this needs no
-extension.
 
 ## Settings
 
 - `lsp.<server>.binary.path`, `.arguments`, `.env`: how the extension starts the server. The
   default is `prod-code lsp --language <language>`, found on the worktree's `PATH`.
 - `lsp.<server>.initialization_options` and `.settings` go to the server. When a prod-code server
-  has none of its own, it takes those of the server it stands in for: `lsp.rust-analyzer.*`,
+  has none of its own, it uses the corresponding server settings: `lsp.ridx.*`,
   `lsp.gopls.*`, `lsp.clangd.*`, `lsp.basedpyright.*`, `lsp.vtsls.*`, `lsp.sourcekit-lsp.*`.
 
 ## When something is off

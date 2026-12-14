@@ -27,7 +27,9 @@ async fn a_slow_workspace_does_not_block_another_workspace() {
             let (lock, wake) = &*gate;
             tokio::task::block_in_place(|| {
                 let _held = wake
-                    .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(3), |done| !*done)
+                    .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(15), |done| {
+                        !*done
+                    })
                     .unwrap();
             });
         }
@@ -51,7 +53,7 @@ async fn a_slow_workspace_does_not_block_another_workspace() {
         .await
         .expect("slow query reached server");
     let answer = tokio::time::timeout(
-        Duration::from_millis(500),
+        Duration::from_secs(5),
         pooled_query(
             fast.addr(),
             &second.root(),

@@ -11,6 +11,7 @@
 //! Remote command execution: sync the checkout, then run a command inside its server copy and
 //! stream the output back. Shared by the CLI (`prod-code exec`) and the MCP tool `code_exec`.
 
+mod admission;
 mod destination;
 mod layout;
 pub mod platform;

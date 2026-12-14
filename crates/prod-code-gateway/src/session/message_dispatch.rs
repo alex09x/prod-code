@@ -10,7 +10,6 @@
 
 use super::lsp_intercept::*;
 use super::lsp_managed::*;
-use super::lsp_rust::*;
 use super::position::*;
 use super::shared_output::*;
 use super::sync_handler::*;
@@ -54,18 +53,34 @@ pub async fn on_client_message(
             // Inspect LSP message structure
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&server_lsp) {
                 let method = val.get("method").and_then(|m| m.as_str());
-                let id = val.get("id").cloned();
-                // Answers are written in the forms the editor said it takes (#1516).
-                if method == Some("initialize")
-                    && let Ok(mut caps) = view.editor_caps.lock()
-                {
-                    *caps = prod_code_engine_rust::editor::EditorCaps::from_initialize(
-                        val.get("params").unwrap_or(&serde_json::Value::Null),
-                    );
+                let id = val.get("id").filter(|value| !value.is_null()).cloned();
+                if method == Some("$/cancelRequest") && view.workspace.generic_engine.is_some() {
+                    if let Some(id) = val.pointer("/params/id") {
+                        meta.cancels.cancel(id);
+                    }
+                    return Flow::Next;
                 }
-                // Rust positions are checked whichever server answers Rust (the in-process
-                // engine or Rust Intelligence): an invalid one is refused, not answered empty.
-                if (view.workspace.rust_engine.is_some() || view.workspace.engine == "rust")
+                if view.workspace.engine == "rust"
+                    && let Err(error) = view.prepare_rust_message(method, &val, meta).await
+                {
+                    if let (Some(method), Some(id)) = (method, id.as_ref()) {
+                        send_invalid_params(out_tx, translator, id, method, &error.to_string())
+                            .await;
+                    } else if matches!(
+                        method,
+                        Some("textDocument/didOpen" | "textDocument/didChange")
+                    ) {
+                        let _ = out_tx
+                            .send(WireMessage::Disconnect {
+                                reason: error.to_string(),
+                            })
+                            .await;
+                        return Flow::Stop;
+                    }
+                    return Flow::Next;
+                }
+                // Invalid Rust coordinates must fail before dispatch to ridx.
+                if view.workspace.engine == "rust"
                     && let Err(reason) = native_position_params(method, val.get("params"))
                 {
                     if let (Some(method), Some(id)) =
@@ -123,24 +138,6 @@ pub async fn on_client_message(
                     return flow;
                 }
 
-                // 4. In-Memory RustEngine multi-core fast path
-                if let Some(ref engine_lock) = view.workspace.rust_engine {
-                    if let Some(flow) = handle_rust_lsp(
-                        out_tx,
-                        translator,
-                        view,
-                        meta,
-                        method,
-                        &id,
-                        &val,
-                        engine_lock,
-                    )
-                    .await
-                    {
-                        return flow;
-                    }
-                }
-
                 // 5. Backend worker didOpen vs didChange / didClose fallback
                 if let Some(flow) = intercept_backend_open_or_close(method, &val, view).await {
                     return flow;
@@ -161,8 +158,16 @@ pub async fn on_client_message(
 
                 // 5c. GenericLspEngine fast path
                 if let Some(flow) =
-                    handle_generic_lsp(method, &id, &val, view, out_tx, translator).await
+                    handle_generic_lsp(method, &id, &val, view, out_tx, translator, &meta.cancels)
+                        .await
                 {
+                    if flow == Flow::Next
+                        && meta.editor
+                        && id.is_none()
+                        && view.workspace.engine == "rust"
+                    {
+                        super::rust_publications::schedule(meta, view, &val, out_tx, translator);
+                    }
                     return flow;
                 }
 

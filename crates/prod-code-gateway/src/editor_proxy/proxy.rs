@@ -90,13 +90,15 @@ where
     .await
 }
 
-/// Whether `command` starts a Rust server that runs the workspace's build scripts and proc
-/// macros: Rust Intelligence's index build, or the rust-analyzer binary with its defaults.
+/// Whether this server was launched without the build-script restriction.
 pub(crate) fn runs_build_scripts(command: &ServerCommand) -> bool {
     std::path::Path::new(&command.program)
         .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n == "ridx" || n == "rust-analyzer")
+        .is_some_and(|n| n == "ridx")
+        && !command
+            .env
+            .iter()
+            .any(|(k, v)| k == "RIDX_NO_BUILD_SCRIPTS" && v == "1")
 }
 
 /// Runs an editor's session with specific [`EditorProxyOptions`].
@@ -119,11 +121,7 @@ where
     new_parts.write_buf = parts.write_buf;
     let framed = Framed::from_parts(new_parts);
 
-    // Registered before its server starts, so a sync that changes the workspace's policy from
-    // here on retires it; and a Rust server is started only if the policy, read after that
-    // registration, still lets the workspace's build scripts run (ridx and the rust-analyzer
-    // binary both run them). Otherwise the session ends, and its reconnect is answered by the
-    // in-process engine, which honours the prohibition.
+    // Register before checking for a policy change during startup.
     let (to_server_tx, to_server_rx) = rapidfire::mpsc::bounded(CHANNEL_CAPACITY);
     let mut registration = servers.register(
         root.to_path_buf(),
@@ -138,10 +136,18 @@ where
         tracing::info!(session_id, root = %root.display(),
             "✏️ [EDITOR] build scripts are forbidden here now; no Rust server is started");
         anyhow::bail!(
-            "this workspace's prod-code.toml forbids build scripts, which this Rust server would run; reconnect to be served by the in-process engine"
+            "the workspace forbids build scripts. Reconnect to start ridx in restricted mode"
         );
     }
 
+    if command
+        .env
+        .iter()
+        .any(|(key, value)| key == "RIDX_NO_BUILD_SCRIPTS" && value == "1")
+    {
+        prod_code_engine_generic::GenericLspConfig::require_restricted_ridx(&command.program)
+            .await?;
+    }
     let mut child = OwnedChild::spawn(&command, root)?;
     let stdin = child
         .child

@@ -52,7 +52,7 @@ async fn no_node_listing_rust_names_the_capability_and_the_remedy() {
         text.contains("pin a node whose engines include Rust"),
         "{text}"
     );
-    assert!(text.contains("--rust-server rust-analyzer"), "{text}");
+    assert!(text.contains("ridx-driver"), "{text}");
     assert!(text.contains("is in a rust project"), "{text}");
 }
 

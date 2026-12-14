@@ -15,7 +15,9 @@ use tokio::sync::RwLock;
 
 use super::super::loader::LoadState;
 use super::super::session::WorktreeOwners;
-use super::super::types::{RustLoader, WorkspaceKey, default_max_concurrent_engine_loads};
+#[cfg(test)]
+use super::super::types::RustLoader;
+use super::super::types::{WorkspaceKey, default_max_concurrent_engine_loads};
 
 /// How long an engine must have been without a session before a load that finds no memory may
 /// unload it. An agent's commands come in bursts with short gaps between them, and an engine
@@ -30,7 +32,8 @@ pub struct WorkspaceManager {
     pub editor_servers: crate::editor_proxy::EditorServers,
     /// Whether the host has memory for another engine (#433).
     pub(crate) admission: Arc<crate::admission::Admission>,
-    pub(crate) rust_loader: RustLoader,
+    #[cfg(test)]
+    pub(crate) rust_loader: Option<RustLoader>,
     pub(crate) load_semaphore: Arc<tokio::sync::Semaphore>,
     /// The workspaces in use lately, set once by the server (#1976); a manager built without
     /// one (a test, an embedding) records nothing.
@@ -68,7 +71,8 @@ impl WorkspaceManager {
             worktree_owners: Arc::new(std::sync::Mutex::new(HashMap::new())),
             editor_servers: crate::editor_proxy::EditorServers::default(),
             admission,
-            rust_loader: Arc::new(prod_code_engine_rust::RustEngine::load),
+            #[cfg(test)]
+            rust_loader: None,
             load_semaphore: Arc::new(tokio::sync::Semaphore::new(max_concurrent_loads)),
             recent: std::sync::OnceLock::new(),
         }
@@ -87,7 +91,7 @@ impl WorkspaceManager {
 
     #[cfg(test)]
     pub(crate) fn with_rust_loader(mut self, rust_loader: RustLoader) -> Self {
-        self.rust_loader = rust_loader;
+        self.rust_loader = Some(rust_loader);
         self
     }
 

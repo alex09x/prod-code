@@ -60,8 +60,7 @@ pub fn enabled() -> bool {
     std::env::var("PROD_CODE_EDITOR_SERVERS").as_deref() != Ok("off")
 }
 
-/// Whether `program --version` runs: a rustup proxy exists for rust-analyzer even where the
-/// component is not installed, and then fails.
+/// Check that the installed command can actually start.
 pub(crate) fn runs(program: &str) -> bool {
     std::process::Command::new(program)
         .arg("--version")
@@ -85,26 +84,10 @@ pub fn server_command_for_workspace(engine: &str, workspace_root: &Path) -> Opti
 fn server_command_inner(engine: &str, workspace_root: Option<&Path>) -> Option<ServerCommand> {
     use prod_code_engine_generic::GenericLspConfig;
     let from = |config: GenericLspConfig| ServerCommand::from_generic(engine, config);
-    // A Rust workspace that forbids build scripts gets no server of its own: ridx's index build
-    // and the rust-analyzer binary (build scripts and check-on-save on by default) would both run
-    // them. Its editor is answered by the in-process engine, which honours the policy.
-    if engine == "rust"
-        && workspace_root.is_some_and(|root| !crate::workspace::loader::rust::ridx_may_index(root))
-    {
-        return None;
-    }
-    // Editors get the Rust server the gateway was started with (`--rust-server`).
-    let ridx = prod_code_engine_generic::RustServer::configured()
-        == prod_code_engine_generic::RustServer::Ridx;
     let command = match engine {
-        "rust" if ridx => from(GenericLspConfig::for_rust_ridx()),
-        "rust" => ServerCommand {
-            program: "rust-analyzer".to_string(),
-            args: Vec::new(),
-            env: Vec::new(),
-            initialization_options: None,
-            ready: ReadySignal::Progress,
-        },
+        "rust" => from(GenericLspConfig::for_rust_workspace(
+            workspace_root.is_none_or(crate::workspace::loader::rust::build_scripts_allowed),
+        )),
         "go" => ServerCommand {
             program: prod_code_engine_go::find_gopls_binary(None)?
                 .to_string_lossy()
@@ -218,7 +201,7 @@ pub(super) fn server_initialization_options(
     engine: &str,
     options: Option<serde_json::Value>,
 ) -> Option<serde_json::Value> {
-    if engine == "python" {
+    if matches!(engine, "python" | "rust") {
         return options;
     }
     if engine != "typescript" {

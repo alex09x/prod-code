@@ -20,6 +20,9 @@ use std::net::SocketAddr;
 use std::path::Path;
 use url::Url;
 
+mod rust_bindings;
+pub(super) use rust_bindings::owner_bonus;
+
 /// `workspace/symbol` through the pooled session of the project `hint` belongs to (the root
 /// when absent). Hits without a range (LSP `WorkspaceSymbol` without resolve) are skipped.
 pub async fn workspace_symbol_search(
@@ -189,7 +192,8 @@ pub(super) fn parse_workspace_symbol_hits(
             name: name.to_string(),
             kind: symbol_kind_name(sym.get("kind").and_then(|k| k.as_u64()).unwrap_or(0)),
             container: sym
-                .get("containerName")
+                .get("containerPath")
+                .or_else(|| sym.get("containerName"))
                 .and_then(|c| c.as_str())
                 .filter(|c| !c.is_empty())
                 .map(str::to_string),
@@ -229,22 +233,12 @@ pub(crate) async fn declarations_in(
         // A TypeScript server that has opened no file yet answers empty for a declaration the
         // sources plainly hold (`export function ...`); read it from the source (#2188).
         let is_typescript = crate::sync::engine_for_file(file) == Some("typescript");
+        if remote.port() != 9 && is_rust && !file_hits.iter().any(|h| h.name == name) {
+            file_hits.extend(rust_bindings::in_functions(file, name));
+        }
         if file_hits.is_empty() && (is_swift || is_rust || is_typescript) && remote.port() != 9 {
-            file_hits = local_declarations_in_file(file, name);
-            if is_rust {
-                // Locals are absent from workspace/symbol. Keep ordinary declarations on
-                // the indexed path so a malformed index response is still reported.
-                let source = read_name_scan_text(file);
-                file_hits.retain(|hit| {
-                    source
-                        .as_deref()
-                        .and_then(|text| text.lines().nth(hit.line.saturating_sub(1) as usize))
-                        .is_some_and(|row| {
-                            row.trim_start()
-                                .strip_prefix("let")
-                                .is_some_and(|rest| rest.starts_with(char::is_whitespace))
-                        })
-                });
+            if !is_rust {
+                file_hits = local_declarations_in_file(file, name);
             }
             // A dependency source that exists only on the node (a cargo registry file):
             // read it from there, bounded, instead of answering "not in the index" (#1141).
@@ -265,7 +259,7 @@ pub(crate) async fn declarations_in(
         for hit in file_hits {
             if !hits
                 .iter()
-                .any(|h: &SymbolHit| h.path == hit.path && h.line == hit.line)
+                .any(|h| super::matching::same_declaration(h, &hit))
             {
                 hits.push(hit);
             }

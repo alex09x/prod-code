@@ -45,6 +45,9 @@ pub async fn structural_replace_bounded(
     let limit = budget();
     match tokio::time::timeout(limit, structural_replace(remote, root, context, rule)).await {
         Ok(Ok(edit)) => Ok(edit),
+        Ok(Err(err)) if format!("{err:#}").to_lowercase().contains("method not found") => {
+            Err("this analyzer does not implement prodCode/structuralReplace. Call sites were rewritten from the analyzer's references. Check macro arguments and trait implementations below".into())
+        }
         Ok(Err(err)) => Err(format!(
             "the structural rewrite failed ({err}); rewritten from the analyzer's references"
         )),

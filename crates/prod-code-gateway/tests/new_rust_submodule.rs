@@ -19,11 +19,8 @@
 //! being built. Every report must be linked to the crate and free of name-resolution errors,
 //! and cargo must compile the same state. A misspelled `use` is still a plain error.
 //!
-//! Of the 18 sequences, the 12 that add the module inside the crate directory, or outside it in
-//! one sync batch, are clean everywhere and guard against regressions. The six that add a module
-//! outside the crate directory in two batches reproduce #2117: the parent's `mod` edit first, on
-//! every machine; the new file first, on the hosted CI runner (not on the Linux build node).
-//! They are kept, strict and ignored, in their own test until the analyzer is fixed.
+//! The six two-batch cases outside the crate directory run separately so a
+//! regression in that layout is visible alongside the other twelve sequences.
 
 #[path = "new_rust_submodule/fixture.rs"]
 mod fixture;
@@ -253,15 +250,9 @@ async fn a_new_rust_submodule_resolves_in_its_neighbours_after_every_sync_sequen
     run_all(&sequences).await;
 }
 
-/// #2117 as it reproduces: a module outside the crate directory, reached through `#[path]`, whose
-/// new file and parent `mod` edit arrive in separate syncs. Cargo compiles every state; Rust
-/// Intelligence keeps reporting `added.rs` as in no crate. Its incremental reindex looks for new
-/// `.rs` files only under the package's `src`, `tests`, `benches` and `examples`, so a file
-/// outside the package directory is never seen as new and the index keeps the file list of its
-/// last build. Parent first reproduces on every machine; new file first, on the hosted CI runner.
-/// Run it with `--ignored`: it fails until the analyzer is fixed, and nothing here hides that.
+/// #2117: the new file and its parent declaration arrive in separate syncs.
+/// Check both orders, including the case where the parent was indexed first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "#2117: Rust Intelligence misses a module added outside the package directory"]
 async fn a_path_included_submodule_added_in_two_syncs_is_linked_to_the_crate() {
     let mut sequences = Vec::new();
     for batches in [Batches::ParentThenNewFile, Batches::NewFileThenParent] {

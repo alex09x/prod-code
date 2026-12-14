@@ -93,9 +93,52 @@ pub(crate) async fn document_symbols(
     .await
 }
 
+/// A stalled compiler must not hide an already computed preview. Apply uses
+/// the ordinary validation path and propagates failures.
+pub(super) async fn preview_validation(
+    validation: impl Future<Output = Result<Vec<String>>>,
+    limit: Duration,
+) -> Result<(Vec<String>, Option<String>)> {
+    match tokio::time::timeout(limit, validation).await {
+        Ok(Ok(errors)) => Ok((errors, None)),
+        Ok(Err(error)) => {
+            let why = format!("{error:#}");
+            if why.contains("Timeout waiting for response to 'textDocument/diagnostic'")
+                || why.contains("move exceeded its 60-second planning budget")
+                || why.contains("waiting for compiler diagnostics")
+            {
+                Ok((vec![], Some(why)))
+            } else {
+                Err(error)
+            }
+        }
+        Err(_) => Ok((
+            vec![],
+            Some(format!(
+                "still waiting for compiler diagnostics after {} s",
+                limit.as_secs()
+            )),
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn preview_retains_unknown_validation_separately_from_an_empty_report() {
+        let result = preview_validation(std::future::pending(), Duration::ZERO)
+            .await
+            .unwrap();
+        assert!(result.1.unwrap().contains("compiler diagnostics"));
+        let failed = async { anyhow::bail!("connection rejected") };
+        assert!(
+            preview_validation(failed, Duration::from_secs(1))
+                .await
+                .is_err()
+        );
+    }
 
     #[tokio::test]
     async fn move_budget_is_shared_by_all_planning_phases() {

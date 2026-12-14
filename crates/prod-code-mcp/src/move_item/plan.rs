@@ -28,6 +28,53 @@ pub(super) struct ItemPlan {
 }
 
 impl ItemPlan {
+    pub fn source(root: &Path, file: &Path, target: &Path) -> Result<String> {
+        use anyhow::Context;
+        anyhow::ensure!(
+            target.extension().is_some_and(|e| e == "rs"),
+            "{} is not a Rust source file",
+            super::item::display(root, target)
+        );
+        super::ownership::filesystem::no_links(root, file)?;
+        super::ownership::filesystem::no_links(root, target)?;
+        std::fs::read_to_string(file).with_context(|| format!("cannot read {}", file.display()))
+    }
+
+    pub async fn check(
+        &self,
+        budget: &super::budget::MoveBudget,
+        remote: std::net::SocketAddr,
+        root: &Path,
+        rewritten: &BTreeMap<PathBuf, String>,
+        mut callers: Vec<PathBuf>,
+        apply: bool,
+    ) -> Result<(Vec<String>, Option<String>)> {
+        callers.extend(self.from.iter().map(|owner| owner.root.clone()));
+        callers.extend(
+            self.graph
+                .nodes
+                .iter()
+                .filter(|owner| rewritten.contains_key(&owner.file))
+                .map(|owner| owner.root.clone()),
+        );
+        callers.sort();
+        callers.dedup();
+        for path in rewritten.keys() {
+            super::ownership::filesystem::no_links(root, path)?;
+        }
+        self.graph
+            .ensure_unaliased(root, rewritten.keys().map(PathBuf::as_path))?;
+        let edits: Vec<_> = rewritten
+            .iter()
+            .map(|(p, t)| (p.clone(), t.clone()))
+            .collect();
+        let validation = budget.validate(remote, root, &edits, &callers);
+        if apply {
+            return Ok((validation.await?, None));
+        }
+        super::budget::preview_validation(validation, std::time::Duration::from_secs(12)).await
+    }
+
     pub fn new(
         root: &Path,
         file: &Path,

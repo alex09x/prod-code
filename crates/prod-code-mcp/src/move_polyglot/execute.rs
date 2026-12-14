@@ -268,6 +268,7 @@ pub async fn move_item(
         left_alone: Vec::new(),
         unmatched: Vec::new(),
         diagnostics,
+        unchecked: None,
         applied,
         created,
     })

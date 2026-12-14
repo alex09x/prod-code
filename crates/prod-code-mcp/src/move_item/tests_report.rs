@@ -27,12 +27,24 @@ mod report {
             left_alone: vec![],
             unmatched: vec![],
             diagnostics: vec![],
+            unchecked: None,
             applied: false,
             created: None,
         }
     }
 
     const HEAD: &str = "`Shape` moved\n\n- from: src/a.rs (crate::a)\n- to:   src/b.rs (crate::b)\n- callers now import: `demo::b::Shape`\n- 7 line(s) moved\n";
+
+    #[test]
+    fn unchecked_move_keeps_its_preview_but_cannot_be_written() {
+        let mut m = moved();
+        m.unchecked = Some("waiting for compiler diagnostics".into());
+        let text = m.render(100);
+        assert!(text.contains("NOT TYPE-CHECKED"));
+        assert!(text.contains("src/b.rs"));
+        assert!(!text.contains("0 errors"));
+        assert!(m.write(true).is_err());
+    }
 
     #[test]
     fn a_plain_move_reports_its_header_and_that_nothing_was_written() {

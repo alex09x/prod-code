@@ -32,6 +32,9 @@ fn workspace() -> Workspace {
             "Cargo.toml",
             "[package]\nname=\"sample\"\nversion=\"0.1.0\"\nedition=\"2024\"\n",
         ),
+        // Keep the CRLF bytes across the change of HOME in cli(), even when
+        // the user's global Git settings normalize text on commit.
+        (".gitattributes", "src/lib.rs -text\n"),
         ("src/lib.rs", "pub fn sample() {}\r\n"),
     ])
 }

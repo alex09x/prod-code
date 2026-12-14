@@ -314,16 +314,15 @@ pub async fn apply_sync_probe(
         workspace::touch_last_used(&target);
     }
 
-    if !deleted.is_empty()
-        && let Some(ws) = workspace_manager.get_loaded(&target).await
-    {
-        // Bounded like a sync's: a busy engine must not keep the probe from answering (#1143).
-        crate::sync::base_updates::push_base_updates(
-            ws.mirrored_rust_engines(),
-            deleted.iter().map(|rel| target.join(rel)).collect(),
-            crate::sync::base_updates::BASE_UPDATE_WAIT,
-        )
-        .await;
+    if !deleted.is_empty() {
+        let changes: Vec<_> = deleted
+            .iter()
+            .map(|rel| (target.join(rel), crate::workspace::WatchedChange::Deleted))
+            .collect();
+        for ws in workspace_manager.loaded_under(&target).await {
+            ws.notify_watched_files(&changes).await;
+        }
+        workspace_manager.editor_servers.notify(&changes).await;
     }
 
     // The client gives a probe 30 s; one this slow (a large seed) is close to failing there.

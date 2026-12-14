@@ -144,7 +144,12 @@ pub async fn extract_trait_ext(
                     .with_context(|| format!("cannot read {}", path.display()))?,
             };
             let caller_at = crate::signature::offset_of(&current, ref_line, ref_col)
-                .context("a caller reference is outside its source text")?;
+                .with_context(|| {
+                    format!(
+                        "a caller reference to {fn_name} at {}:{ref_line}:{ref_col} is outside its source text",
+                        path.strip_prefix(root).unwrap_or(&path).display()
+                    )
+                })?;
             let scope_id = inline_scope_id_at(&current, caller_at);
             pending_imports
                 .entry(path.clone())

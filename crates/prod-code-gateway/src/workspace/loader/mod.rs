@@ -146,12 +146,7 @@ pub(crate) async fn load_as_leader(
     // The engine is chosen under one snapshot of the build-script policy, and published only
     // if the policy still reads the same once it has started: a prod-code.toml synced during
     // the start would otherwise leave ridx running under a workspace recorded as protected.
-    let policy = |root: &Path| {
-        engine != "rust"
-            || prod_code_engine_rust::ProdCodeConfig::load(root)
-                .rust
-                .build_scripts
-    };
+    let policy = |root: &Path| engine != "rust" || rust::build_scripts_allowed(root);
     let mut attempts = 0;
     let (engines, build_scripts_allowed) = loop {
         let allowed = policy(workspace_root);
@@ -185,10 +180,9 @@ pub(crate) async fn load_as_leader(
     Ok((ws, reservation))
 }
 
-/// The engines a workspace of `engine` answers from, for a Rust workspace under the given
-/// build-script policy: Rust Intelligence (the default) only where build scripts may run.
+/// Rust uses the same document ownership and validation path as the other LSP servers.
 type Engines = (
-    Option<Arc<tokio::sync::Mutex<prod_code_engine_rust::RustEngine>>>,
+    Option<Arc<prod_code_engine_generic::GenericLspEngine>>,
     Option<Arc<prod_code_engine_go::GoEngine>>,
     Option<Arc<prod_code_engine_generic::GenericLspEngine>>,
     Option<Arc<crate::backend::BackendWorker>>,
@@ -200,53 +194,42 @@ async fn start_engines(
     engine: &str,
     build_scripts_allowed: bool,
 ) -> Result<Engines> {
-    // The Rust server the gateway was started with (`--rust-server`, ridx by default).
-    let rust_server = prod_code_engine_generic::RustServer::configured();
     let ridx_path = prod_code_engine_generic::ridx_binary();
     start_engines_with(
         manager,
         workspace_root,
         engine,
         build_scripts_allowed,
-        rust_server,
         ridx_path.as_deref(),
     )
     .await
 }
 
-/// [`start_engines`] with the configured Rust server and the `ridx` this node resolves given.
+/// Inject the result of executable discovery for the unavailable-server case.
 async fn start_engines_with(
-    manager: &Arc<WorkspaceManager>,
+    _manager: &Arc<WorkspaceManager>,
     workspace_root: &Path,
     engine: &str,
     build_scripts_allowed: bool,
-    rust_server: prod_code_engine_generic::RustServer,
     ridx_path: Option<&Path>,
 ) -> Result<Engines> {
-    let wants_ridx = engine == "rust" && rust_server == prod_code_engine_generic::RustServer::Ridx;
-    if wants_ridx && !build_scripts_allowed {
-        tracing::info!(workspace = ?workspace_root,
-            "[rust] build_scripts = false: Rust Intelligence would run them, so this workspace is served by the in-process engine");
-    }
-    let ridx = wants_ridx && build_scripts_allowed;
-    if ridx {
+    Ok(if engine == "rust" {
+        #[cfg(test)]
+        if let Some(load) = _manager.rust_loader.clone() {
+            let root = workspace_root.to_owned();
+            tokio::task::spawn_blocking(move || load(&root)).await??;
+            return Ok((None, None, None, None));
+        }
         ridx_unavailable::require_ridx(ridx_path)?;
-    }
-    Ok(if ridx {
-        // Rust Intelligence is an ordinary language server: the generic engine drives it. No
-        // fallback: a ridx that does not start fails the load rather than handing the session
-        // to rust-analyzer behind the selection's back.
-        let config = prod_code_engine_generic::GenericLspConfig::for_rust_ridx();
+        let config =
+            prod_code_engine_generic::GenericLspConfig::for_rust_workspace(build_scripts_allowed);
         let ge = prod_code_engine_generic::GenericLspEngine::spawn(workspace_root, config)
             .await
             .map_err(|err| {
                 anyhow::anyhow!("the Rust Intelligence server did not start: {err:#}")
             })?;
         tracing::info!(workspace = ?workspace_root, "Supervised GenericLspEngine (Rust ridx) active");
-        (None, None, Some(Arc::new(ge)), None)
-    } else if engine == "rust" {
-        let (re, be) = rust::load_rust(workspace_root, &manager.rust_loader).await?;
-        (re, None, None, be)
+        (Some(Arc::new(ge)), None, None, None)
     } else if engine == "go" {
         let (ge, be) = go::load_go(workspace_root).await;
         (None, ge, None, be)

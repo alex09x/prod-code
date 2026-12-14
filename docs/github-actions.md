@@ -13,9 +13,27 @@ fit standard runner disks. Each target runs once; existing ignored/live tests
 remain ignored and are visible in Cargo's summaries. This does not claim GUI,
 LAN or opt-in real-language-server acceptance.
 
-Runtime shards provision the pinned language-server tools used by the existing
-tests (gopls, TypeScript server, basedpyright and Ruff), plus clangd, ripgrep,
-sccache and the selected Rust toolchain's analyzer, rustfmt, Clippy and
+### Diagnosing a stalled analyzer test
+
+For #2183, the last line of [the failed run](https://github.com/alex09x/prod-code/actions/runs/48988176924)
+reported seven tests starting. The runner shut down 237 seconds later. That
+log alone cannot identify the cause. The test harness in [#2185](https://github.com/alex09x/prod-code/pull/2185)
+limits startup and individual requests so a silent child reports the phase or
+method that stalled. To exercise only this binary on a Linux node with
+`ridx` and the matching `ridx-driver` on PATH, run
+
+```sh
+mitts test --locked -p prod-code-mcp --test introduce_variable_preservation
+```
+
+Check for the seven original cases and the five harness tests. All twelve
+reported PASS in [shard 24 on main](https://github.com/alex09x/prod-code/actions/runs/49055188709/job/150893657978).
+Use the binary name when checking a newer run because shard numbers change.
+
+### Test prerequisites
+
+Runtime shards provision ridx and ridx-driver, gopls, the TypeScript server,
+basedpyright, Ruff, clangd, ripgrep, sccache, rustfmt, Clippy and
 standard-library sources. A missing required tool is
 an error, not a skipped passing test. Each shard continues after a failed target
 and reports all its failed targets at the end.

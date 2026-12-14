@@ -200,8 +200,10 @@ async fn unreachable_node_failover_avoids_macos_when_linux_peer_available() {
     let temp = tempfile::tempdir().unwrap();
     let placement = temp.path().join("placement.json");
 
-    // Dead node (unbound port)
-    let dead: SocketAddr = "127.0.0.1:40999".parse().unwrap();
+    // Reserve an ephemeral port without listening. A concurrent test cannot take it.
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let dead = socket.local_addr().unwrap();
 
     // macOS node: very quiet (load 0)
     let mac_node = node_with(

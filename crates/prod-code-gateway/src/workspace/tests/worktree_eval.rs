@@ -10,7 +10,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crate::workspace::loader::LoadState;
@@ -137,7 +136,7 @@ fn test_split_worktree_base() {
 }
 
 #[tokio::test]
-async fn test_worktree_shares_base_rust_engine() {
+async fn test_worktree_has_a_private_ridx_server() {
     let temp_dir = tempfile::tempdir().unwrap();
     let storage = temp_dir.path();
     let base_dir = storage.join("sample-repo");
@@ -169,64 +168,18 @@ async fn test_worktree_shares_base_rust_engine() {
     let manager = Arc::new(WorkspaceManager::new());
 
     let base_lease = manager.get_or_load(&base_dir, "rust").await.unwrap();
-    let base_ws = Arc::clone(base_lease.workspace());
-    assert!(base_lease.rust_engine.is_some());
-    assert!(base_lease.base_workspace.is_none());
-
     let wt_lease = manager.get_or_load(&wt_dir, "rust").await.unwrap();
-    assert!(wt_lease.rust_engine.is_some());
-    assert!(wt_lease.base_workspace.is_some());
-
-    // Same underlying Arc<Mutex<RustEngine>>
-    let base_eng = base_lease.rust_engine.as_ref().unwrap();
-    let wt_eng = wt_lease.rust_engine.as_ref().unwrap();
-    assert!(Arc::ptr_eq(base_eng, wt_eng));
-
-    // Engine has worktree attached
-    assert!(base_eng.lock().await.has_worktree(&wt_dir));
-
-    // Worktree does not duplicate memory reclaimable
-    assert_eq!(wt_lease.reclaimable(manager.admission()), 0);
-
-    // Attached worktree increments base's attached_worktrees count
-    assert_eq!(base_ws.attached_worktrees.load(Ordering::Relaxed), 1);
-    // Base is not reclaimable while attached worktree exists
-    assert_eq!(base_ws.reclaimable(manager.admission()), 0);
-
-    // Validation view forwards to base validation and keeps worktree attached
-    let wt_val = wt_lease
-        .workspace()
-        .validation_view(manager.admission())
-        .await
-        .unwrap();
-    assert!(wt_val.base_workspace.is_some());
-    assert!(Arc::ptr_eq(
-        wt_val.base_workspace.as_ref().unwrap(),
-        base_lease.workspace()
-    ));
-
-    // Active worktree lease pins base against eviction even if base_lease drops
+    let base = base_lease.generic_engine.as_ref().unwrap();
+    let copy = wt_lease.generic_engine.as_ref().unwrap();
+    assert!(base.config.is_ridx() && copy.config.is_ridx());
+    assert!(!Arc::ptr_eq(base, copy));
+    assert_eq!(base_lease.root, base_dir);
+    assert_eq!(wt_lease.root, wt_dir);
     drop(base_lease);
-    assert_eq!(base_ws.active_sessions.load(Ordering::Relaxed), 1);
-    let early_evict = manager.evict_idle(Duration::from_secs(0)).await;
-    assert!(
-        early_evict.is_empty(),
-        "base must not be evicted while worktree is active"
-    );
-
-    // Dropping worktree lease frees sessions, but attached_worktrees protects base until worktree is evicted
+    assert!(manager.evict_idle(Duration::ZERO).await.contains(&base_dir));
+    assert!(copy.is_alive());
     drop(wt_lease);
-    assert_eq!(base_ws.active_sessions.load(Ordering::Relaxed), 0);
-    assert_eq!(base_ws.attached_worktrees.load(Ordering::Relaxed), 1);
-
-    // Evicting idle worktrees detaches overlay and frees base
-    let evicted = manager.evict_idle(Duration::from_secs(0)).await;
-    assert!(evicted.contains(&wt_dir));
-    assert_eq!(base_ws.attached_worktrees.load(Ordering::Relaxed), 0);
-
-    // Now base has 0 attached worktrees and can be evicted
-    let evicted_base = manager.evict_idle(Duration::from_secs(0)).await;
-    assert!(evicted_base.contains(&base_dir));
+    assert!(manager.evict_idle(Duration::ZERO).await.contains(&wt_dir));
 }
 
 #[tokio::test]

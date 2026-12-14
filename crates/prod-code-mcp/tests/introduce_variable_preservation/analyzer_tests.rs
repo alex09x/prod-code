@@ -9,7 +9,7 @@
  */
 
 //! The harness must fail with a name, not hang, when its analyzer never answers. The children
-//! here are shell scripts standing in for rust-analyzer.
+//! here are shell scripts standing in for ridx.
 
 use super::{Analyzer, Deadlines};
 use serde_json::json;

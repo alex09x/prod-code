@@ -15,8 +15,9 @@ use anyhow::Result;
 use futures_util::SinkExt;
 use prod_code_protocol::{ExecRequest, RemoteExecRequest, RemoteExecStream, WireMessage};
 
+use super::admission::{Started, start};
 use super::layout::rust_formatter;
-use super::progress::{ExecMonitor, Prepared, prepare_rooted};
+use super::progress::Prepared;
 use super::types::{PolyglotRemoteOutcome, RemoteOutcome};
 use super::writeback::Writeback;
 use crate::sync::{WorkspaceIdentity, workspace_identity};
@@ -121,39 +122,44 @@ async fn run_remote_rooted_inner(
     anyhow::ensure!(!command.is_empty(), "empty command");
     let identity: WorkspaceIdentity = workspace_identity(root);
     let mut writeback = Writeback::capture(root, pull_changes, rust_formatter(&command))?;
+    let request = WireMessage::ExecRequest(ExecRequest {
+        client_workspace_root: root.to_string_lossy().to_string(),
+        base_workspace_name: Some(identity.name.clone()),
+        command,
+        env,
+        timeout_secs,
+        pull_changes,
+        subdir: subdir.map(str::to_string),
+        client_agent: Some(prod_code_protocol::detect_client_agent()),
+        client_host: Some(prod_code_protocol::client_host()),
+    });
+    let Started {
+        remote,
+        prepared,
+        mut monitor,
+        first,
+    } = Box::pin(start(remote, root, &identity, request, &mut on_output)).await?;
     let Prepared {
         mut framed,
         server_root,
         executor,
         sync_omitted,
-    } = prepare_rooted(remote, root, &identity, &mut on_output).await?;
+    } = prepared;
     on_root(&server_root);
     if !lock_writeback && let Some(warning) = crate::sync::sync_omission_warning(&sync_omitted) {
         on_output(true, format!("[prod-code exec] {warning}\n").as_bytes());
     }
-    let mut monitor = ExecMonitor::new(timeout_secs);
-    monitor
-        .send(
-            &mut framed,
-            WireMessage::ExecRequest(ExecRequest {
-                client_workspace_root: root.to_string_lossy().to_string(),
-                base_workspace_name: Some(identity.name.clone()),
-                command,
-                env,
-                timeout_secs,
-                pull_changes,
-                subdir: subdir.map(str::to_string),
-                client_agent: Some(prod_code_protocol::detect_client_agent()),
-                client_host: Some(prod_code_protocol::client_host()),
-            }),
-        )
-        .await?;
+    let mut pending = Some(first);
 
     // Once writeback begins, keep readers out until the final result so multiple
     // change frames cannot expose a partially applied set of files.
     let mut writeback_guard = None;
     loop {
-        match monitor.next(&mut framed, &mut on_output).await? {
+        let frame = match pending.take() {
+            Some(frame) => frame,
+            None => monitor.next(&mut framed, &mut on_output).await?,
+        };
+        match frame {
             Some(Ok(WireMessage::ExecChunk(chunk))) => {
                 if let Some(data) = chunk.data.as_deref() {
                     on_output(chunk.stderr, data);
@@ -241,19 +247,23 @@ pub async fn run_polyglot_remote(
             data: Some(data.to_vec()),
         }))
     };
+    let request = WireMessage::RemoteExecRequest(req);
+    let Started {
+        remote,
+        prepared,
+        mut monitor,
+        first,
+    } = Box::pin(start(remote, root, &identity, request, &mut progress)).await?;
     let Prepared {
         mut framed,
         executor,
         sync_omitted,
         ..
-    } = prepare_rooted(remote, root, &identity, &mut progress).await?;
+    } = prepared;
     if let Some(warning) = crate::sync::sync_omission_warning(&sync_omitted) {
         progress(true, format!("[prod-code exec] {warning}\n").as_bytes());
     }
-    let mut monitor = ExecMonitor::new(req.timeout_secs);
-    monitor
-        .send(&mut framed, WireMessage::RemoteExecRequest(req))
-        .await?;
+    let mut pending = Some(first);
 
     loop {
         let mut progress = |stderr, data: &[u8]| {
@@ -262,7 +272,11 @@ pub async fn run_polyglot_remote(
                 data: Some(data.to_vec()),
             }))
         };
-        match monitor.next(&mut framed, &mut progress).await? {
+        let frame = match pending.take() {
+            Some(frame) => frame,
+            None => monitor.next(&mut framed, &mut progress).await?,
+        };
+        match frame {
             Some(Ok(WireMessage::RemoteExecStream(stream_ev))) => {
                 on_stream(stream_ev);
             }

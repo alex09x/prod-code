@@ -14,29 +14,9 @@ use crate::*;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-pub fn editor_capabilities(server: Option<serde_json::Value>, rust: bool) -> serde_json::Value {
+pub fn editor_capabilities(server: Option<serde_json::Value>) -> serde_json::Value {
     let mut caps = match server {
         Some(caps) if caps.is_object() => caps,
-        _ if rust => serde_json::json!({
-            "hoverProvider": true,
-            "definitionProvider": true,
-            "typeDefinitionProvider": true,
-            "referencesProvider": true,
-            "implementationProvider": true,
-            "documentSymbolProvider": true,
-            "workspaceSymbolProvider": true,
-            "renameProvider": true,
-            "callHierarchyProvider": true,
-            "completionProvider": {
-                "triggerCharacters": [":", ".", "'", "("],
-                "resolveProvider": true
-            },
-            "signatureHelpProvider": { "triggerCharacters": ["(", ",", "<"] },
-            "inlayHintProvider": true,
-            "documentHighlightProvider": true,
-            "codeActionProvider": { "resolveProvider": true },
-            "documentFormattingProvider": true
-        }),
         _ => serde_json::json!({}),
     };
     let save = caps.pointer("/textDocumentSync/save").cloned();
@@ -65,7 +45,7 @@ pub async fn intercept_lifecycle_lsp(
         } else {
             None
         };
-        let caps = editor_capabilities(caps, view.workspace.rust_engine.is_some());
+        let caps = editor_capabilities(caps);
         let init_resp = serde_json::json!({
             "jsonrpc": "2.0",
             "id": req_id,
@@ -172,7 +152,7 @@ pub fn intercept_assists_for_managed(
     // Safe delete on a generic server is Rust Intelligence's `ridx/safeDelete`; a server
     // without it gets the request as before (and refuses it).
     if let (Some("prodCode/safeDelete"), Some(req_id), Some(generic)) =
-        (method, id, view.workspace.generic_engine.clone())
+        (method, id, view.session_server().cloned())
     {
         let params = val.get("params").cloned().unwrap_or(serde_json::json!({}));
         let out_tx_task = out_tx.clone();
@@ -203,7 +183,7 @@ pub fn intercept_assists_for_managed(
     {
         let params = val.get("params").cloned().unwrap_or(serde_json::json!({}));
         let go = view.workspace.go_engine.clone();
-        let generic = view.workspace.generic_engine.clone();
+        let generic = view.session_server().cloned();
         let out_tx_task = out_tx.clone();
         let translator_task = translator.clone();
         let r_id = req_id.clone();
@@ -256,10 +236,9 @@ pub async fn fallback_empty_lsp(
     view: &SessionView,
     out_tx: &SharedOutputSender,
 ) -> Option<Flow> {
-    if let (Some(req_id), None, None, None, None) = (
+    if let (Some(req_id), None, None, None) = (
         id,
         &view.workspace.backend,
-        &view.workspace.rust_engine,
         &view.workspace.go_engine,
         &view.workspace.generic_engine,
     ) {

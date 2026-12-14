@@ -310,5 +310,5 @@ async fn unrelated_method_const_generic_with_macro_expansion_converts_and_preser
             }
         );
     }
-    require_methods(&answers, &["rust-analyzer/expandMacro"]);
+    require_methods(&answers, &["ridx/expandMacro"]);
 }

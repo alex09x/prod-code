@@ -19,8 +19,7 @@ const MARKER: &str = "the rust capability is unavailable";
 /// What the error says on top of the failure: the capability, the missing server and the way out.
 const NOTE: &str = "the Rust capability is unavailable on the selected node (its Rust server \
     `ridx` is missing or cannot be launched, or no live node lists Rust). To get a working node, \
-    pin a node whose engines include Rust, install ridx on the selected node, or start its \
-    gateway with `--rust-server rust-analyzer`";
+    pin a node whose engines include Rust or install ridx and ridx-driver on the selected node";
 
 /// Whether `message` reports that the Rust server could not be launched or that no node serves
 /// Rust. Transport and authentication failures are not.

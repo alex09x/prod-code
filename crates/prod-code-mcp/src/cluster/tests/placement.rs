@@ -316,7 +316,10 @@ async fn no_node_reachable_names_why_the_first_did_not_answer() {
 async fn retains_remembered_placement_when_single_seed_unsupported_or_down() {
     let temp = tempfile::tempdir().unwrap();
     let placement = temp.path().join("placement.json");
-    let mac = node_on(&["swift (sourcekit-lsp)"], Some("macos aarch64")).await;
+    // A developer can have a real Swift gateway on the default loopback port.
+    // Only our fake peer advertises this fixture's engine.
+    const ENGINE: &str = "fixture-swift";
+    let mac = node_on(&[ENGINE], Some("macos aarch64")).await;
     let mut remembered = Placement::default();
     remembered.workspaces.insert("ws#swift".to_string(), mac);
     save_placement(&placement, &remembered);
@@ -325,7 +328,7 @@ async fn retains_remembered_placement_when_single_seed_unsupported_or_down() {
     let picked = pick_node_with(
         &[dead_loopback],
         "ws#swift",
-        Some("swift"),
+        Some(ENGINE),
         None,
         Some(&placement),
     )

@@ -36,6 +36,24 @@ fn plan(dir: &tempfile::TempDir, kind: VerifyKind, filter: Option<&str>) -> Vec<
 }
 
 #[test]
+fn rust_lint_keeps_warnings_and_filtered_tests_use_the_selected_runner() {
+    for (config, runner) in [
+        (None, "mitts"),
+        (Some("[rust]\nrunner = \"cargo\"\n"), "cargo"),
+    ] {
+        let dir = rust_project(config);
+        let lint = plan(&dir, VerifyKind::Lint, None);
+        assert_eq!(
+            lint[..4],
+            [runner, "clippy", "--workspace", "--all-targets"]
+        );
+        assert!(!lint.iter().any(|arg| arg == "-D"), "{lint:?}");
+        let test = plan(&dir, VerifyKind::Test, Some("cli_events"));
+        assert_eq!(test, [runner, "test", "--workspace", "cli_events"]);
+    }
+}
+
+#[test]
 fn without_settings_the_plan_is_mitts() {
     let dir = rust_project(None);
     assert_eq!(

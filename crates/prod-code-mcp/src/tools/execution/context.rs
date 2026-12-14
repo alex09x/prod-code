@@ -19,6 +19,9 @@ use std::process::Command;
 
 pub(crate) const PATH_HINT_KEYS: &[&str] = &["path", "file_path", "file", "package", "crate"];
 
+#[cfg(test)]
+mod navigation_tests;
+
 pub fn resolve_workspace_root(
     configured_root: &Path,
     tool_name: &str,
@@ -84,6 +87,9 @@ pub fn resolve_workspace_root(
         object.insert(key, serde_json::Value::String(path));
     }
     validate_workspace_paths(&selected, tool_name, args, has_explicit_workspace)?;
+    if tool_name == "code_definition" && args.get("steps").is_none() {
+        super::budgets::interactive_default(&selected, args);
+    }
     // A mutation handler works on the selected root alone; the selector is consumed here so
     // no handler or nested adapter can reinterpret it (#1811).
     if WORKSPACE_SELECTABLE_MUTATIONS.contains(&tool_name)

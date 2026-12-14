@@ -15,7 +15,7 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "docs", "img")
 ASSETS_OUT = os.path.join(os.path.dirname(__file__), "..", "assets")
 FONT = "font-family='JetBrains Mono, SFMono-Regular, Menlo, monospace'"
 INK, MUTED, GRID, PANEL = "#1f2328", "#6a737d", "#d0d7de", "#f6f8fa"
-RING, RING_FILL = "#c0392b", "#fdecea"      # Red/Coral: Salsa DB, Primary Storage
+RING, RING_FILL = "#c0392b", "#fdecea"      # Primary server
 NET, NET_FILL = "#1d4ed8", "#e8efff"        # Blue: Network, 10GbE, Protocol Bridges
 OK, OK_FILL = "#2e7d32", "#e8f5e9"          # Green: Shadow Validation, Passing Tests
 PURPLE, PURPLE_FILL = "#6f42c1", "#f3e8ff"  # Purple: AI Agents, Language Servers
@@ -128,12 +128,12 @@ s.append(arrow(743, 124, 600, 150))
 s.append(arrow(743, 124, 743, 150))
 s.append(arrow(743, 124, 870, 150))
 
-s.append(box(526, 150, 140, 52, "primary Salsa DB", "rust-analyzer in-proc\nshared base engine", fill=RING_FILL, stroke=RING))
-s.append(box(676, 150, 134, 52, "shadow engine", "in-memory /dev/shm\nisolated RAM-disk", fill=OK_FILL, stroke=OK))
+s.append(box(526, 150, 140, 52, "Rust Intelligence", "ridx lsp\nper worktree", fill=RING_FILL, stroke=RING))
+s.append(box(676, 150, 134, 52, "validation", "private server\nproposed edits", fill=OK_FILL, stroke=OK))
 s.append(box(820, 150, 110, 52, "remote exec", "cargo / go / pytest", fill="white", stroke=INK))
 
-s.append(f"<text x='596' y='218' text-anchor='middle' fill='{MUTED}' font-size='10'>answers all queries</text>")
-s.append(f"<text x='743' y='218' text-anchor='middle' fill='{OK}' font-size='10'>0 cache poison</text>")
+s.append(f"<text x='596' y='218' text-anchor='middle' fill='{MUTED}' font-size='10'>navigation</text>")
+s.append(f"<text x='743' y='218' text-anchor='middle' fill='{OK}' font-size='10'>diagnostics</text>")
 s.append(f"<text x='875' y='218' text-anchor='middle' fill='{MUTED}' font-size='10'>warm target/</text>")
 
 s.append(box(526, 234, 404, 38, "fleet topology: 128c Altra + 192c Zen4/5 + 35c M-series", "Swift PM routed to macOS · polyglot on Linux · 30m evict · 7d prune", fill="white", stroke=GRID, bold=False, size=10))
@@ -149,7 +149,7 @@ for x, val, label in [
     s.append(f"<text x='{x}' y='{y}' fill='{INK}' font-weight='bold' font-size='14'>{esc(val)}</text>")
     s.append(f"<text x='{x}' y='{y + 16}' fill='{MUTED}' font-size='11'>{esc(label)}</text>")
 
-s.append(para(28, 388, "Workspaces synchronize over 10 GbE LAN using incremental Base64 diffs rather than slow network mounts (NFS/SSHFS). Each git worktree attaches an isolated session overlay (<repo>--wt-<hash>) to a shared base compiler database (SharedWorkspace::with_base) with zero cross-session cache contamination. Edits are pre-checked on a dedicated RAM-disk shadow engine before disk writes. The cluster gossip mesh auto-routes requests to the quietest capable node, steering Apple Swift workloads to macOS Apple Silicon nodes and polyglot builds to high-throughput 128-core Linux nodes.", 125))
+s.append(para(28, 388, "Each Git worktree has its own mirror and Rust Intelligence server. Sessions share the index for saved files. When an editor changes a buffer, the gateway gives that session a private server. A separate server checks proposed edits before the client writes them.", 125))
 
 write("architecture-overview.svg", s)
 
@@ -157,8 +157,8 @@ write("architecture-overview.svg", s)
 # 2. Dual-Engine Shadow Validation Pipeline
 # ==============================================================================
 W, H = 960, 420
-s = head(W, H, "Dual-engine shadow validation: speculative edits tested without cache poisoning",
-         "Dry-run proposals evaluated in isolated RAM-disk workspace · Primary Salsa DB stays clean and warm")
+s = head(W, H, "Rust validation in a separate language server",
+         "The gateway isolates proposals from navigation and unsaved editor buffers.")
 
 # Panels
 s.append(panel(16, 56, 260, 200, "speculative edit proposals"))
@@ -171,9 +171,9 @@ s.append(box(30, 136, 232, 42, "shadow-run hypotheses", "3+ candidate bug fixes 
 s.append(box(30, 186, 232, 38, "unlinked file check", "fails validation on unlinked", fill="white", stroke=GRID, size=10))
 
 # Middle boxes
-s.append(box(350, 86, 342, 60, "primary Salsa DB (rust-analyzer)", "serves all references, callers, definitions, slices\nWARM: unaffected by speculative proposals", fill=RING_FILL, stroke=RING))
-s.append(f"<text x='521' y='160' text-anchor='middle' fill='{RING}' font-weight='bold' font-size='10'>ISOLATED: ZERO CRATE RE-INFER DELAY (saves 21s)</text>")
-s.append(box(350, 172, 342, 66, "shadow engine (in-memory /dev/shm)", "applies proposed overlay in RAM disk · runs diagnostics\nchecks JSON, Markdown, SVG · no disk writes", fill=OK_FILL, stroke=OK))
+s.append(box(350, 86, 342, 60, "primary ridx server", "references, callers and definitions\nfor saved files", fill=RING_FILL, stroke=RING))
+s.append(f"<text x='521' y='160' text-anchor='middle' fill='{RING}' font-weight='bold' font-size='10'>SEPARATE PROCESSES</text>")
+s.append(box(350, 172, 342, 66, "validation server", "opens proposed text and pulls diagnostics\none proposal at a time", fill=OK_FILL, stroke=OK))
 
 # Right boxes
 s.append(box(780, 90, 150, 48, "clean query", "instant sub-ms RTT", fill="white", stroke=INK))
@@ -189,16 +189,16 @@ s.append(arrow(706, 205, 766, 205, "winner", OK, "g", size=10))
 # Stat callouts
 y = 280
 for x, val, label, sublabel in [
-    (28, "21 seconds", "saved per query", "no crate re-infer"),
-    (260, "0.4 seconds", "per candidate fix", "in RAM disk"),
-    (500, "3+ hypotheses", "evaluated in RAM", "concurrently"),
-    (740, "Refusal gate", "blocks regressions", "force can override"),
+    (28, "Navigation", "saved files", "per worktree"),
+    (260, "Editor", "unsaved changes", "per session"),
+    (500, "Validation", "private process", "reused between checks"),
+    (740, "Diagnostics", "review errors", "before writing"),
 ]:
     s.append(f"<text x='{x}' y='{y}' fill='{INK}' font-weight='bold' font-size='14'>{esc(val)}</text>")
     s.append(f"<text x='{x}' y='{y + 16}' fill='{MUTED}' font-size='11'>{esc(label)}</text>")
     s.append(f"<text x='{x}' y='{y + 30}' fill='{MUTED}' font-size='10'>{esc(sublabel)}</text>")
 
-s.append(para(28, 340, "Validating proposed file edits directly inside a shared language server invalidates warm compiler caches, triggering expensive crate re-inference (over 20s in large repositories). prod-code isolates speculative edits in dedicated RAM-disk shadow engines. Edits that introduce diagnostics or syntax errors are refused in memory without touching disk or primary state, while callers retain the option to force-apply.", 125))
+s.append(para(28, 340, "The gateway starts a validation server on the first proposal. Each validation session holds the server until its documents close. This keeps concurrent proposals from overwriting each other's buffers. If the server cannot start, the gateway reports the failure and leaves the primary server alone.", 125))
 
 write("shadow-validation-pipeline.svg", s)
 

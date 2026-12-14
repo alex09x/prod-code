@@ -17,7 +17,7 @@ use std::path::PathBuf;
 /// `prod-code drop [--path PATH | KEY] [--wait SECS]`: hand back a checkout's copy on every
 /// node. Removes `<folder>--<hash>` with its `target/` and indexes and prints one line per node.
 /// Works for a checkout that is already deleted. A copy a session or running command still uses
-/// answers busy (exit status 1); git worktree copies are never touched. With no argument it
+/// answers busy (exit status 1). For deleted worktrees use the synced path or exact key. With no argument it
 /// drops the current checkout's copy.
 #[derive(Parser, Debug)]
 #[command(name = "prod-code drop", version)]
@@ -33,7 +33,7 @@ pub struct DropArgs {
     /// Pin to one gateway endpoint (`host:port`); a drop still reaches every node.
     #[arg(long, env = "PROD_CODE_PIN_NODE", value_name = "ENDPOINT")]
     pub pin_node: Option<String>,
-    /// A copy key (`<folder>--<8 hex digits>`) or an existing checkout path.
+    /// A copy key (`<folder>--<8 hex digits>` or `<repo>--wt-<8 hex digits>`) or a checkout path.
     #[arg(conflicts_with = "path")]
     pub target: Option<String>,
     /// The checkout path whose copy to drop; it may no longer exist.

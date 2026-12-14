@@ -65,6 +65,19 @@ impl Drop for Node {
 }
 
 #[tokio::test]
+async fn mixed_script_directory_suggests_selecting_a_python_file() {
+    let first = Node::start(None).await;
+    let second = Node::start(None).await;
+    let nodes = [first.addr, second.addr];
+    for candidates in [&nodes[..1], &nodes[..]] {
+        let err = pick_node_with(candidates, "scripts", Some("shell"), None, None)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("prod-code lint --path"), "{err}");
+    }
+}
+
+#[tokio::test]
 async fn issue_1807_pinned_dns_candidates_do_not_follow_unlisted_placement() {
     let outside = Node::start(None).await;
     let first = Node::start(Some(outside.addr)).await;

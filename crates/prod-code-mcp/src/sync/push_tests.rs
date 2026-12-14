@@ -8,7 +8,10 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+use super::wait::{wait_for_message_capped, wait_for_message_within};
 use super::*;
+use futures_util::StreamExt;
+use tokio::time::Duration;
 
 #[tokio::test]
 async fn a_silent_gateway_times_out_naming_the_node_and_the_next_step() {
@@ -167,6 +170,25 @@ async fn stale_gateway(
         Framed::new(AnyStream::Tcp(stream), ProdCodeCodec::new()),
         seen,
     )
+}
+
+#[tokio::test]
+async fn upload_reports_the_batch_while_sending_and_waiting() {
+    let dir = checkout(&[("main.rs", b"fn main() {}".to_vec())]);
+    let root = dir.path();
+    let identity = crate::sync::workspace_identity(root);
+    let (mut framed, _) = stale_gateway(vec!["main.rs".into()], true, |_, _, _| vec![]).await;
+    let mut phases = Vec::new();
+    push_workspace_sync_with_progress(&mut framed, root, &identity, None, &mut |p| {
+        phases.push(p.to_owned())
+    })
+    .await
+    .unwrap();
+    let detail = "1/1, 1 file entries, 12 content bytes, largest main.rs (12 bytes)";
+    assert!(phases.contains(&format!("uploading workspace sync batch {detail}")));
+    assert!(phases.contains(&format!(
+        "waiting for workspace sync acknowledgement {detail}"
+    )));
 }
 
 /// A committed git checkout of `files` in a fresh directory, with no sync cache yet.

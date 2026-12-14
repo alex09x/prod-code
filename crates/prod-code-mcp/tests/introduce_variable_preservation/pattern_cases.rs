@@ -71,14 +71,12 @@ async fn check(source: &str, count: usize, baseline: bool) {
     // Both proposals and actual applied bytes are compiled and executed independently.
     let gateway = ScriptedGateway::start(move |method, params| match method {
         "textDocument/diagnostic" => answers::no_diagnostics(),
-        "rust-analyzer/viewSyntaxTree" | "textDocument/hover" | "textDocument/definition" => {
-            connection
-                .upgrade()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .request(method, params.clone())
-        }
+        "ridx/syntaxTree" | "textDocument/hover" | "textDocument/definition" => connection
+            .upgrade()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .request(method, params.clone()),
         _ => serde_json::Value::Null,
     })
     .await;

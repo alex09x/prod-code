@@ -5,123 +5,54 @@
 # Author: https://prod.codes/about/
 # Project: https://github.com/alex09x/prod-code
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# prod-code universal installer
-# Installs prod-code remote code-intelligence client for AI coding agents and editors.
-# Usage: curl -fsSL https://prod.codes/install.sh | sh
-set -e
+set -eu
 
-REPO="alex09x/prod-code"
+fail() { echo "prod-code: $*" >&2; exit 1; }
 
-main() {
-    OS="$(uname -s)"
-    ARCH="$(uname -m)"
+case "${1:-client}" in
+    client) binary=prod-code ;;
+    server) binary=prod-code-server ;;
+    *) fail "usage: sh install.sh [client|server]" ;;
+esac
 
-    case "$OS" in
-        Darwin)
-            OS_TARGET="apple-darwin"
-            ;;
-        Linux)
-            OS_TARGET="unknown-linux-gnu"
-            ;;
-        *)
-            echo "Error: Unsupported operating system: $OS" >&2
-            exit 1
-            ;;
-    esac
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64|Linux-amd64) target=x86_64-unknown-linux-gnu ;;
+    Linux-aarch64|Linux-arm64) target=aarch64-unknown-linux-gnu ;;
+    Darwin-arm64|Darwin-aarch64) target=aarch64-apple-darwin ;;
+    *) fail "supported platforms: GNU/Linux x86_64 or ARM64, macOS Apple Silicon" ;;
+esac
 
-    case "$ARCH" in
-        x86_64|amd64)
-            ARCH_TARGET="x86_64"
-            ;;
-        arm64|aarch64)
-            ARCH_TARGET="aarch64"
-            ;;
-        *)
-            echo "Error: Unsupported architecture: $ARCH" >&2
-            exit 1
-            ;;
-    esac
-
-    TARGET="${ARCH_TARGET}-${OS_TARGET}"
-    echo "Detected platform: $TARGET"
-
-    # Determine version to install
-    if [ -n "$VERSION" ]; then
-        TAG="v${VERSION#v}"
-    else
-        echo "Querying latest release from GitHub..."
-        TAG=$(curl -sL "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name":' | head -1 | cut -d '"' -f 4)
-        if [ -z "$TAG" ]; then
-            TAG="v0.3.19"
-        fi
-    fi
-
-    echo "Installing prod-code $TAG..."
-    ASSET_URL="https://github.com/${REPO}/releases/download/${TAG}/prod-code-${TARGET}"
-
-    #Determine installation directory
-    if [ -n "$PROD_CODE_INSTALL_DIR" ]; then
-        INSTALL_DIR="$PROD_CODE_INSTALL_DIR"
-    elif [ -w "/usr/local/bin" ]; then
-        INSTALL_DIR="/usr/local/bin"
-    elif [ -d "$HOME/.local/bin" ] || [ -w "$HOME" ]; then
-        INSTALL_DIR="$HOME/.local/bin"
-    elif [ -d "$HOME/.cargo/bin" ]; then
-        INSTALL_DIR="$HOME/.cargo/bin"
-    else
-        INSTALL_DIR="/usr/local/bin"
-    fi
-
-    mkdir -p "$INSTALL_DIR"
-    TMP_FILE="$(mktemp "${TMPDIR:-/tmp}/prod-code.XXXXXX")"
-
-    ASSET_URL="${PROD_CODE_ASSET_URL:-$ASSET_URL}"
-    echo "Downloading $ASSET_URL..."
-    if ! curl -fL --progress-bar -o "$TMP_FILE" "$ASSET_URL"; then
-        echo "Error: Failed to download release asset." >&2
-        rm -f "$TMP_FILE"
-        exit 1
-    fi
-
-    chmod +x "$TMP_FILE"
-
-    # Verify the embedded macOS Developer ID Application signature and Apple anchor
-    # without modifying the signed binary bytes.
-    if [ "$OS" = "Darwin" ]; then
-        MACOS_REQUIREMENT='=anchor apple generic and certificate leaf[subject.OU] = "284V2M3LN9" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
-        if ! command -v codesign >/dev/null 2>&1 || ! codesign --verify --deep --strict -R "$MACOS_REQUIREMENT" "$TMP_FILE" >/dev/null 2>&1; then
-            echo "Error: Downloaded macOS binary failed Developer ID code signature verification." >&2
-            rm -f "$TMP_FILE"
-            exit 1
-        fi
-    fi
-
-    DEST="$INSTALL_DIR/prod-code"
-    mv -f "$TMP_FILE" "$DEST"
-    chmod 755 "$DEST"
-
-    echo ""
-    echo "Successfully installed prod-code $TAG to $DEST!"
-    "$DEST" --version
-
-    # Check PATH
-    case ":$PATH:" in
-        *":$INSTALL_DIR:"*) ;;
-        *)
-            echo ""
-            echo "Note: $INSTALL_DIR is not in your PATH."
-            echo "Add it by running:"
-            echo "    export PATH=\"$INSTALL_DIR:\$PATH\""
-            ;;
-    esac
-
-    echo ""
-    echo "Quick Start:"
-    echo "  1. Test connection to build cluster:  prod-code status"
-    echo "  2. Run as editor LSP server (Zed):    prod-code lsp --language rust"
-    echo "  3. Run as agent MCP server:           prod-code mcp"
-    echo "  4. Check for future updates:          prod-code update"
-    echo ""
-}
-
-main "$@"
+repo=https://github.com/alex09x/prod-code
+if [ -n "${VERSION:-}" ]; then
+    tag=v${VERSION#v}
+else
+    url=$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$repo/releases/latest")
+    tag=${url##*/}
+fi
+printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || fail "invalid release tag"
+asset=$binary-$target
+base=$repo/releases/download/$tag
+dest=${PROD_CODE_INSTALL_DIR:-"$HOME/.local/bin"}
+mkdir -p "$dest"
+tmp=$(mktemp -d "$dest/.prod-code.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+curl -fsSL --retry 3 "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
+curl -fsSL --retry 3 "${PROD_CODE_ASSET_URL:-$base/$asset}" -o "$tmp/$binary"
+expected=$(awk -v name="$asset" 'NF == 2 && $2 == name {print $1}' "$tmp/SHA256SUMS")
+if command -v sha256sum >/dev/null; then
+    actual=$(sha256sum < "$tmp/$binary")
+else
+    actual=$(shasum -a 256 < "$tmp/$binary")
+fi
+[ "${actual%% *}" = "$expected" ] || fail "missing or mismatched SHA256 for $asset"
+if [ "$target" = aarch64-apple-darwin ]; then
+    requirement='=anchor apple generic and certificate leaf[subject.OU] = "284V2M3LN9" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+    codesign --verify --deep --strict -R "$requirement" "$tmp/$binary"
+fi
+chmod 755 "$tmp/$binary"
+banner=$("$tmp/$binary" --version)
+[ "$(printf '%s\n' "$banner" | tail -n 1)" = "$binary ${tag#v}" ] || fail "version mismatch"
+[ ! -d "$dest/$binary" ] || fail "destination is a directory"
+mv -f "$tmp/$binary" "$dest/$binary"
+echo "Installed $binary $tag in $dest"

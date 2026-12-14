@@ -15,6 +15,30 @@ const MAX_DEFINITION_BUDGET_MS: u64 = 120_000;
 const DEFAULT_REFERENCES_BUDGET_MS: u64 = 45_000;
 const MAX_REFERENCES_BUDGET_MS: u64 = 50_000;
 
+/// Apply the interactive default at checkout selection, before CLI or MCP
+/// dispatch. The batch runner divides this total among the requested names.
+pub(super) fn interactive_default(root: &std::path::Path, args: &mut serde_json::Value) {
+    if !args.is_object()
+        || ["budget_ms", "timeout_millis", "budget_secs", "timeout_secs"]
+            .iter()
+            .any(|key| args.get(key).and_then(|v| v.as_u64()).is_some())
+    {
+        return;
+    }
+    let engine = args
+        .get("path")
+        .and_then(|p| p.as_str())
+        .and_then(|path| crate::sync::engine_for_file(std::path::Path::new(path)))
+        .or_else(|| crate::sync::expected_engine(root));
+    match engine {
+        Some("typescript") => args["budget_ms"] = 6000.into(),
+        Some("rust") if super::super::batch::extract_batch_symbols(args).len() > 1 => {
+            args["budget_ms"] = 9000.into();
+        }
+        _ => {}
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct DefinitionBudget {
     pub(crate) deadline: tokio::time::Instant,

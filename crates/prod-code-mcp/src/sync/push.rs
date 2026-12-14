@@ -17,80 +17,16 @@ use crate::sync::read::read_file_or_contained_symlink;
 use crate::sync::types::WorkspaceIdentity;
 use crate::sync::types::{RoundResult, SYNC_BATCH_BYTES, SyncOutcome, set_active_sync_stage};
 use anyhow::{Context, Result};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::SinkExt;
 use prod_code_protocol::{
     AnyStream, FileDelta, ProdCodeCodec, SyncProbeRequest, SyncRequest, WireMessage,
 };
 use std::collections::HashSet;
 use std::path::Path;
-use tokio::time::Duration;
 use tokio_util::codec::Framed;
 
-async fn wait_for_message<T>(
-    framed: &mut Framed<AnyStream, ProdCodeCodec>,
-    what: &str,
-    pick: impl Fn(WireMessage) -> Option<T>,
-) -> Result<T> {
-    let timeout_secs = if what.contains("probe") { 30 } else { 180 };
-    wait_for_message_within(framed, what, Duration::from_secs(timeout_secs), pick).await
-}
-
-async fn wait_for_message_within<T>(
-    framed: &mut Framed<AnyStream, ProdCodeCodec>,
-    what: &str,
-    limit: Duration,
-    pick: impl Fn(WireMessage) -> Option<T>,
-) -> Result<T> {
-    wait_for_message_capped(framed, what, limit, MAX_SYNC_WAIT, pick).await
-}
-
-/// The longest a sync or probe is waited for while the gateway keeps sending keepalives.
-const MAX_SYNC_WAIT: Duration = Duration::from_secs(15 * 60);
-
-/// Waits until `limit` passes with no frame at all, or `cap` in total. A gateway that is still
-/// working, seeding a new worktree's copy say, sends keepalives meanwhile (#1164).
-async fn wait_for_message_capped<T>(
-    framed: &mut Framed<AnyStream, ProdCodeCodec>,
-    what: &str,
-    limit: Duration,
-    cap: Duration,
-    pick: impl Fn(WireMessage) -> Option<T>,
-) -> Result<T> {
-    let started = tokio::time::Instant::now();
-    let mut deadline = started + limit;
-    // Says where it waited and what is known, so a stuck node is not mistaken for a lost
-    // upload (#1143).
-    let node = gateway_node(framed);
-    let timed_out = || {
-        anyhow::anyhow!(
-            "timed out after {}s waiting for {what} from gateway {node}; files sent \
-             before the timeout may already be on that node. Retry the command; if it times \
-             out again, check the node with `prod-code status`",
-            started.elapsed().as_secs()
-        )
-    };
-    loop {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
-            return Err(timed_out());
-        }
-        match tokio::time::timeout(remaining, framed.next()).await {
-            Ok(Some(Ok(WireMessage::LspPayload(_)))) | Ok(Some(Ok(WireMessage::Pong))) => {
-                deadline = (tokio::time::Instant::now() + limit).min(started + cap);
-            }
-            Ok(Some(Ok(WireMessage::Disconnect { reason }))) => {
-                anyhow::bail!("gateway disconnected while waiting for {what}: {reason}")
-            }
-            Ok(Some(Ok(msg))) => match pick(msg) {
-                Some(value) => return Ok(value),
-                None => anyhow::bail!("unexpected message while waiting for {what}"),
-            },
-            Ok(Some(Err(e))) => anyhow::bail!("frame decode error while waiting for {what}: {e}"),
-            Ok(None) => anyhow::bail!("gateway closed connection while waiting for {what}"),
-            Err(_) => return Err(timed_out()),
-        }
-    }
-}
+mod wait;
+use wait::wait_for_message;
 
 /// Brings the gateway's copy of `root` up to date on an open, not yet handshaken connection.
 ///
@@ -123,7 +59,7 @@ pub async fn push_workspace_sync_with_progress(
     root: &Path,
     identity: &WorkspaceIdentity,
     subpath: Option<&Path>,
-    on_phase: &mut (dyn FnMut(&'static str) + Send),
+    on_phase: &mut (dyn FnMut(&str) + Send),
 ) -> Result<SyncOutcome> {
     push_workspace_sync_inner(framed, root, identity, subpath, true, on_phase).await
 }
@@ -134,15 +70,18 @@ async fn push_workspace_sync_inner(
     identity: &WorkspaceIdentity,
     subpath: Option<&Path>,
     allow_probe: bool,
-    on_phase: &mut (dyn FnMut(&'static str) + Send),
+    on_phase: &mut (dyn FnMut(&str) + Send),
 ) -> Result<SyncOutcome> {
     const MAX_RESET_RETRIES: usize = 2;
-    let mut report_phase = |phase: &'static str| {
+    let mut report_phase = |phase: &'static str, detail: Option<&str>| {
         set_active_sync_stage(Some(phase));
-        on_phase(phase);
+        match detail {
+            Some(info) => on_phase(&format!("{phase} {info}")),
+            None => on_phase(phase),
+        }
     };
     let result = async {
-        report_phase("waiting for local workspace sync lock");
+        report_phase("waiting for local workspace sync lock", None);
         let sync_lock = workspace_sync_lock(root, &gateway_node(framed));
         let _sync_guard = sync_lock.lock().await;
         let mut resets = 0;
@@ -229,6 +168,7 @@ async fn push_workspace_sync_inner(
                     }
                 }
             }
+            super::receipt::remember(root, identity);
             return Ok(outcome);
         }
     }
@@ -252,9 +192,9 @@ async fn push_sync_round(
     identity: &WorkspaceIdentity,
     subpath: Option<&Path>,
     allow_probe: bool,
-    on_phase: &mut (dyn FnMut(&'static str) + Send),
+    on_phase: &mut (dyn FnMut(&'static str, Option<&str>) + Send),
 ) -> Result<RoundResult> {
-    on_phase("preparing workspace sync");
+    on_phase("preparing workspace sync", None);
     let node = gateway_node(framed);
     let mut plan = prepare_workspace_sync_for(root, &node, subpath)?;
     let root_str = root.to_string_lossy().to_string();
@@ -305,7 +245,7 @@ async fn push_sync_round(
                 .any(|f| &f.relative_path == rel && f.content.is_some())
         });
     if needs_probe {
-        on_phase("waiting for sync probe response");
+        on_phase("waiting for sync probe response", None);
         let probed_manifest = plan.manifest();
         framed
             .send(WireMessage::SyncProbeRequest(SyncProbeRequest {
@@ -373,12 +313,11 @@ async fn push_sync_round(
     if !plan.files.is_empty() || !plan.initial || !allow_probe || requires_symlink_support {
         let files = std::mem::take(&mut plan.files);
         outcome.changed_paths = files.iter().map(|f| f.relative_path.clone()).collect();
-        let mut batches = sync_batches(files, SYNC_BATCH_BYTES);
-        if batches.is_empty() && symlinks.is_some() && (requires_symlink_support || !plan.initial) {
-            batches.push(Vec::new());
-        }
+        let batches = sync_batches(files, SYNC_BATCH_BYTES);
+        let total = batches.len();
         for (i, files) in batches.into_iter().enumerate() {
-            on_phase("uploading workspace sync batch");
+            let detail = super::upload::describe(i + 1, total, &files);
+            on_phase("uploading workspace sync batch", Some(&detail));
             framed
                 .send(WireMessage::SyncRequest(SyncRequest {
                     client_workspace_root: root_str.clone(),
@@ -388,7 +327,7 @@ async fn push_sync_round(
                     base_workspace_name: Some(identity.name.clone()),
                 }))
                 .await?;
-            on_phase("waiting for workspace sync acknowledgement");
+            on_phase("waiting for workspace sync acknowledgement", Some(&detail));
             let resp = wait_for_message(framed, "sync response", |m| match m {
                 WireMessage::SyncResponse(r) => Some(r),
                 _ => None,

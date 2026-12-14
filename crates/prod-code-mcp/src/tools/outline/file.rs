@@ -126,13 +126,12 @@ pub async fn outline_file(
         "textDocument": { "uri": file_uri }
     });
     let source = std::fs::read_to_string(file_path).ok();
-    let query_fut = outline_query(
-        remote,
-        workspace_root,
-        file_path,
-        params,
-        OUTLINE_QUERY_BUDGET,
-    );
+    let budget = if engine == Some("typescript") {
+        std::time::Duration::from_secs(6)
+    } else {
+        OUTLINE_QUERY_BUDGET
+    };
+    let query_fut = outline_query(remote, workspace_root, file_path, params, budget);
     let (res, note) = if engine == Some("swift") {
         match tokio::time::timeout(std::time::Duration::from_secs(4), query_fut).await {
             Ok(res) => swift_result(source.as_deref(), res)?,
@@ -146,6 +145,14 @@ pub async fn outline_file(
     } else {
         (query_fut.await?, None)
     };
+    if engine == Some("typescript") && (res.is_null() || res.as_array().is_some_and(Vec::is_empty))
+    {
+        anyhow::bail!(
+            "no outline symbols found for {path_str}: the language server returned no declarations. \
+             Entry points with only imports and top-level statements can have an empty outline. \
+             Open the imported module or use `prod-code source {path_str}` to inspect this file."
+        );
+    }
     let (mut text, _) = render_outline_with(&res, path_str, options, source.as_deref());
     if let Some(note) = note {
         text.push_str(&format!("\n\n(note: {note})"));

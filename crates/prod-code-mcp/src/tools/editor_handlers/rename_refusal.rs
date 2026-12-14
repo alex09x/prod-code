@@ -13,6 +13,13 @@
 /// build and an index of, the text names the two things that can be done. It does not claim to
 /// know why the server answered so.
 pub(super) fn rename_refusal(is_swift: bool, error: &str) -> String {
+    if error.contains("index") && error.contains("is not asked") {
+        return format!(
+            "rename refused: {error}. Save pending edits together, then wait until \
+             `prod-code status` shows the workspace index is built before retrying. \
+             A rename requires current references. No edits were applied and nothing was written."
+        );
+    }
     if is_swift && error.contains("timed out") {
         return format!(
             "rename refused: {error} (sourcekit-lsp did not complete textDocument/rename within budget; ensure the target builds cleanly or wait for background indexing to finish)"
@@ -29,6 +36,13 @@ pub(super) fn rename_refusal(is_swift: bool, error: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::rename_refusal;
+
+    #[test]
+    fn a_rebuilding_index_gives_a_readiness_check_before_retry() {
+        let error = "'textDocument/rename' is not asked: the ridx index of demo is being rebuilt";
+        let text = rename_refusal(false, error);
+        assert!(text.contains("prod-code status") && text.contains("nothing was written"));
+    }
 
     #[test]
     fn a_swift_method_not_found_names_what_can_be_done() {

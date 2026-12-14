@@ -21,9 +21,11 @@ pub mod pull;
 pub(crate) mod pull_write;
 pub mod push;
 pub(crate) mod read;
+pub(crate) mod receipt;
 pub mod relevance;
 pub mod scan;
 pub mod types;
+mod upload;
 
 #[cfg(test)]
 mod tests;

@@ -8,7 +8,6 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use prod_code_engine_rust::RustEngine;
 use prod_code_gateway::ServerState;
 use prod_code_gateway::session::{SharedOutputFrame, SharedOutputSender, on_client_message};
 use prod_code_gateway::state::SessionMeta;
@@ -54,24 +53,15 @@ impl Fixture {
         std::fs::write(root.join("src/lib.rs"), source).unwrap();
         std::fs::write(
             root.join("prod-code.toml"),
-            "[rust]\nproc_macro_srv = \"disabled\"\nbuild_scripts = false\n",
+            "[rust]\nbuild_scripts = true\n",
         )
         .unwrap();
-        let load_root = root.clone();
-        let engine = tokio::task::spawn_blocking(move || RustEngine::load(&load_root))
-            .await
-            .unwrap()
-            .unwrap();
-        let workspace = Arc::new(SharedWorkspace::new(
-            root,
-            "rust".into(),
-            Some(Arc::new(tokio::sync::Mutex::new(engine))),
-            None,
-            None,
-            None,
-        ));
         let manager = Arc::new(WorkspaceManager::new());
-        manager.insert_ready_for_test(Arc::clone(&workspace)).await;
+        let lease = manager
+            .get_or_load(&root, "rust")
+            .await
+            .expect("start ridx");
+        let workspace = Arc::clone(lease.workspace());
         let state = ServerState::new(temp.path().join("storage"));
         Self {
             temp,
@@ -93,7 +83,14 @@ impl Fixture {
             .manager
             .register_session_view(id, root.clone(), lease)
             .await;
-        assert!(view.workspace.rust_engine.is_some());
+        assert!(
+            view.workspace
+                .generic_engine
+                .as_ref()
+                .unwrap()
+                .config
+                .is_ridx()
+        );
         assert!(view.workspace.backend.is_none());
         let meta = Arc::new(SessionMeta {
             session_id: id,
@@ -197,9 +194,7 @@ impl Session {
     }
 
     pub async fn tree(&mut self, id: Value) -> Value {
-        let reply = self
-            .request(id, "rust-analyzer/viewSyntaxTree", document())
-            .await;
+        let reply = self.request(id, "ridx/syntaxTree", document()).await;
         serde_json::from_str(reply["result"].as_str().expect("JSON string tree")).unwrap()
     }
 
@@ -209,7 +204,7 @@ impl Session {
         let prefix = &source[..byte];
         params["position"] = json!({"line":prefix.bytes().filter(|&b| b == b'\n').count(),
             "character":prefix.rsplit('\n').next().unwrap().encode_utf16().count()});
-        self.request(id, "rust-analyzer/expandMacro", params).await
+        self.request(id, "ridx/expandMacro", params).await
     }
 }
 

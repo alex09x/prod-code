@@ -1085,21 +1085,9 @@ path = "src/lib.rs"
     let lib_path = src_dir.join("lib.rs");
     std::fs::write(&lib_path, "pub const INITIAL_VAL: u32 = 1;\n").unwrap();
 
-    let rust_eng = prod_code_engine_rust::RustEngine::load(&server_root).expect("load engine");
-    let rust_eng_arc = Arc::new(tokio::sync::Mutex::new(rust_eng));
-    let workspace = Arc::new(SharedWorkspace::new(
-        server_root.clone(),
-        "rust".to_string(),
-        Some(Arc::clone(&rust_eng_arc)),
-        None,
-        None,
-        None,
-    ));
-
-    let manager = Arc::new(WorkspaceManager::with_admission(Arc::new(
-        prod_code_gateway::admission::Admission::unbounded(),
-    )));
-    manager.insert_ready_for_test(Arc::clone(&workspace)).await;
+    let manager = Arc::new(WorkspaceManager::new());
+    let lease = manager.get_or_load(&server_root, "rust").await.unwrap();
+    assert!(lease.generic_engine.as_ref().unwrap().config.is_ridx());
 
     let mut state = ServerState::new(storage.path().to_path_buf());
     state.workspace_manager = Arc::clone(&manager);
@@ -1166,20 +1154,7 @@ path = "src/lib.rs"
         .await
         .unwrap();
 
-    // Give gateway time to process didOpen
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
-    // Direct edit MUST modify base Salsa without creating overlays
-    {
-        let eng = rust_eng_arc.lock().await;
-        assert!(
-            !eng.has_session_overlays(),
-            "Single-owner direct edit must not create session overlays"
-        );
-        let syms = eng.document_symbols(&lib_path).unwrap();
-        assert!(syms.iter().any(|s| s.name == "direct_wire_func"));
-    }
-
+    // The RPC below is the barrier for the preceding document notification.
     // 2. Query documentSymbol over wire
     let doc_sym_req = serde_json::json!({
         "jsonrpc": "2.0",
@@ -1194,23 +1169,25 @@ path = "src/lib.rs"
         .await
         .unwrap();
 
-    let query_resp = tokio::time::timeout(Duration::from_secs(5), client_sock.next())
+    async fn outline(client: &mut Framed<TcpStream, ProdCodeCodec>) -> serde_json::Value {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(Ok(WireMessage::LspPayload(payload))) = client.next().await {
+                let reply: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                if reply["id"] == 1 && reply.get("method").is_none() {
+                    assert!(reply["result"].is_array(), "{reply}");
+                    return reply;
+                }
+            }
+            panic!("session ended before the outline response")
+        })
         .await
-        .expect("symbol response")
-        .expect("response frame")
-        .expect("wire message");
-
-    if let WireMessage::LspPayload(payload) = query_resp {
-        let val: serde_json::Value = serde_json::from_str(&payload).unwrap();
-        let syms = val.get("result").and_then(|r| r.as_array()).unwrap();
-        assert!(
-            syms.iter()
-                .any(|s| s.get("name").and_then(|n| n.as_str()) == Some("direct_wire_func")),
-            "Query must see direct edit in base Salsa DB"
-        );
-    } else {
-        panic!("Expected LspPayload, got {query_resp:?}");
+        .expect("outline deadline")
     }
+    let answer = outline(&mut client_sock).await;
+    assert!(
+        answer["result"].to_string().contains("direct_wire_func"),
+        "{answer}"
+    );
 
     // 3. Send didClose -> restores disk state
     let did_close = serde_json::json!({
@@ -1225,17 +1202,16 @@ path = "src/lib.rs"
         .await
         .unwrap();
 
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
-    {
-        let eng = rust_eng_arc.lock().await;
-        assert!(!eng.has_session_overlays());
-        let syms = eng.document_symbols(&lib_path).unwrap();
-        assert!(
-            !syms.iter().any(|s| s.name == "direct_wire_func"),
-            "didClose must reload disk text and clear direct edits"
-        );
-    }
+    client_sock
+        .send(WireMessage::LspPayload(doc_sym_req.to_string()))
+        .await
+        .unwrap();
+    let answer = outline(&mut client_sock).await;
+    assert!(!answer["result"].to_string().contains("direct_wire_func"));
+    assert!(
+        answer["result"].to_string().contains("INITIAL_VAL"),
+        "{answer}"
+    );
 
     drop(client_sock);
     let _ = server.join().await;

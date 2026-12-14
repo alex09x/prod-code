@@ -129,9 +129,7 @@ impl EditorServers {
             })
             .collect();
         let mut retire = Vec::new();
-        // A prod-code.toml that changed at or above a Rust server's root may now forbid build
-        // scripts there; a server of its own runs them, so it is retired and the editor's next
-        // session goes to the in-process engine.
+        // Reconnect under the new policy when an ancestor config changes.
         let policy_dirs: Vec<&std::path::Path> = changes
             .iter()
             .filter(|(path, _)| {

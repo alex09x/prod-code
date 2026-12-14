@@ -168,8 +168,8 @@ async fn serve(
                         .await
                         .unwrap();
                     assert!(!Arc::ptr_eq(
-                        native.view.workspace.rust_engine.as_ref().unwrap(),
-                        fixture.workspace.rust_engine.as_ref().unwrap(),
+                        native.view.workspace.generic_engine.as_ref().unwrap(),
+                        fixture.workspace.generic_engine.as_ref().unwrap(),
                     ));
                 }
                 println!(

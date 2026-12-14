@@ -332,7 +332,7 @@ pub async fn run_exec(
     prod_code_mcp::exec::remember_exec_node(
         &prod_code_mcp::cluster::PlacementStore::user(),
         &root,
-        remote,
+        outcome.executor.node.parse()?,
     );
     if !outcome.pulled_files.is_empty() {
         eprintln!(
@@ -387,26 +387,4 @@ pub async fn run_exec(
 }
 
 #[cfg(test)]
-mod scope_tests {
-    use super::verify_scope;
-
-    /// A `--path` inside this checkout scopes the run; one in another project is refused,
-    /// instead of this checkout's own project being checked under its name (#1478).
-    #[test]
-    fn a_path_outside_the_checkout_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let this = dir.path().join("this");
-        let other = dir.path().join("other");
-        std::fs::create_dir_all(this.join("crates/inner")).unwrap();
-        std::fs::create_dir_all(&other).unwrap();
-        let inner = verify_scope(&this, &this, Some(std::path::Path::new("crates/inner"))).unwrap();
-        assert!(inner.ends_with("crates/inner"), "{inner:?}");
-        assert!(verify_scope(&this.join("crates"), &this, None).is_ok());
-        let error = verify_scope(&this, &this, Some(std::path::Path::new("../other")))
-            .expect_err("another project");
-        assert!(
-            error.to_string().contains("outside this checkout"),
-            "{error}"
-        );
-    }
-}
+mod scope_tests;

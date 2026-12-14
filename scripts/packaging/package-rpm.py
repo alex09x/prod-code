@@ -391,7 +391,7 @@ def main():
         summary="Remote Code Intelligence for AI coding agents and editors",
         description=(
             "prod-code mirrors your repository to cluster nodes with warm language\n"
-            "servers (rust-analyzer, gopls, clangd, basedpyright, typescript-language-server,\n"
+            "servers (ridx, gopls, clangd, basedpyright, typescript-language-server,\n"
             "sourcekit-lsp) and runs builds, tests, refactorings and MCP tools remotely."
         ),
         vendor="Alexander Panasenko <alex@prod.codes>",

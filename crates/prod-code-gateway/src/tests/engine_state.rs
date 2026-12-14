@@ -20,12 +20,15 @@ async fn test_server_state_status() {
     assert_eq!(status.server_pid, std::process::id());
     assert_eq!(status.active_sessions, 0);
     assert_eq!(status.loaded_workspaces, 0);
-    assert!(
-        status
-            .detected_engines
-            .contains(&"rust (ra_ap_ide)".to_string())
+    assert_eq!(
+        status.detected_engines.contains(&"rust (ridx)".to_string()),
+        prod_code_engine_generic::ridx_binary().is_some()
     );
-    assert!(state.serves_engine("rust") && state.serves_engine("swift"));
+    assert_eq!(
+        state.serves_engine("rust"),
+        prod_code_engine_generic::ridx_binary().is_some()
+    );
+    assert!(state.serves_engine("swift"));
 }
 
 #[tokio::test]
@@ -306,9 +309,10 @@ fn engines_are_served_from_the_cache_until_it_expires() {
     store_in(&cache, Instant::now(), sentinel.clone());
     let fresh = cached_in(&cache);
     assert_ne!(fresh, sentinel, "an expired entry must be probed again");
-    assert!(
-        fresh.iter().any(|e| e.starts_with("rust ")),
-        "the probe always reports the in-process Rust engine, got {fresh:?}"
+    assert_eq!(
+        fresh.iter().any(|e| e == "rust (ridx)"),
+        prod_code_engine_generic::ridx_binary().is_some(),
+        "the probe must report Rust only when ridx is installed, got {fresh:?}"
     );
     assert_eq!(
         cached_in(&cache),

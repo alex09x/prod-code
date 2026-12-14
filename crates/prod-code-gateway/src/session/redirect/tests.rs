@@ -256,12 +256,12 @@ async fn validation_and_rebalance_redirects_reach_only_clients_that_follow_them(
             Some("small:9400"),
         ),
         (
-            // Warm: 5 GiB under the limit takes the 4 GiB validation engine. Cold: 7 GiB, and
-            // more free memory, cannot take it and the 4 GiB main engine both.
+            // The warm node has 1.15 GiB of headroom for validation. The cold
+            // node has 1.6 GiB, short of the two 1 GiB servers it needs.
             "a cold peer needs two engines' room",
             vec![
-                sized("cold:9400", 22, 100, &[]),
-                sized("warm:9400", 20, 100, &["unit-ws"]),
+                sized("cold:9400", 40, 256, &[]),
+                sized("warm:9400", 16, 99, &["unit-ws"]),
             ],
             Some("warm:9400"),
         ),

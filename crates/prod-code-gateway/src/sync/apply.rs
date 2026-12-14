@@ -96,7 +96,6 @@ pub async fn apply_sync_with_metrics(
         bytes_transferred,
         project_config_changed,
         watched,
-        base_paths,
         mut stale_paths,
     ) = tokio::spawn(async move {
         let sync_guard = sync_guard;
@@ -126,7 +125,6 @@ pub async fn apply_sync_with_metrics(
         // so that the client sends them again (#385, #1251).
         let mut failed: Vec<String> = Vec::new();
         let mut synced: Vec<(String, Option<u64>)> = Vec::with_capacity(req.files.len());
-        let mut base_paths = Vec::new();
         let symlink_result = req
             .symlinks
             .as_deref()
@@ -187,7 +185,6 @@ pub async fn apply_sync_with_metrics(
                     files_updated += 1;
                     synced.push((delta.relative_path, Some(committed_digest)));
                     watched.push((target_path.clone(), kind));
-                    base_paths.push(target_path);
                 }
                 None => {
                     // `exists` follows a link: a link to nothing must go as well.
@@ -217,7 +214,6 @@ pub async fn apply_sync_with_metrics(
                         }
                     }
                     synced.push((delta.relative_path, None));
-                    base_paths.push(target_path);
                 }
             }
         }
@@ -253,7 +249,6 @@ pub async fn apply_sync_with_metrics(
             bytes_transferred,
             project_config_changed,
             watched,
-            base_paths,
             stale_paths,
         )
     })
@@ -267,21 +262,7 @@ pub async fn apply_sync_with_metrics(
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("default");
-    // A workspace that is already warm in RAM must see the synced files as its new base, and so
-    // must a nested project's engine loaded under it (#1488).
-    let loaded_rust = workspace_manager
-        .rust_engines_for_changes(&server_workspace, &base_paths)
-        .await;
-    // The files are on disk: the answer does not wait on an engine that a stuck query keeps
-    // locked (#1143).
-    crate::sync::base_updates::push_base_updates(
-        loaded_rust,
-        base_paths,
-        crate::sync::base_updates::BASE_UPDATE_WAIT,
-    )
-    .await;
-    // gopls does not watch the tree itself: without this it went on answering from the content
-    // a file no session had open had when it first read it (#317).
+    // A watched-file notification reaches every loaded project below the mirror.
     for loaded in workspace_manager.loaded_under(&server_workspace).await {
         loaded.notify_watched_files(&watched).await;
     }

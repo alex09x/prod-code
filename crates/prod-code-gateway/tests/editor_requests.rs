@@ -35,8 +35,7 @@ async fn a_request_cancelled_while_it_waits_is_not_computed() {
     let mut session = fixture.session(1).await;
     session.open(SOURCE).await;
 
-    let engine = fixture.workspace.rust_engine.clone().unwrap();
-    let busy = engine.lock().await;
+    // The current-thread runtime cannot dispatch the query before we queue its cancellation.
     session
         .send(
             json!({"jsonrpc":"2.0", "id":7, "method":"textDocument/documentHighlight",
@@ -46,13 +45,12 @@ async fn a_request_cancelled_while_it_waits_is_not_computed() {
     session
         .send(json!({"jsonrpc":"2.0", "method":"$/cancelRequest", "params":{"id":7}}))
         .await;
-    drop(busy);
     let cancelled = session
         .receive()
         .await
         .expect("a cancelled request is answered");
 
-    // The same request, not cancelled, is answered from a snapshot as before.
+    // Cancelling one request leaves the session usable.
     let answered = session
         .request(
             json!(8),

@@ -72,8 +72,7 @@ pub fn declares_fresh_safe_delete(capabilities: &Value) -> bool {
     level(capabilities, "/experimental/ridx/methods/ridx~1safeDelete") >= 2
 }
 
-/// The Rust Intelligence method that answers a rust-analyzer extension the tools send, when
-/// the server declares it: same request, same result.
+/// Map legacy client and gateway methods only when the server advertises support.
 pub fn ridx_alias(capabilities: &Value, method: &str) -> Option<&'static str> {
     let (alias, pointer) = match method {
         "rust-analyzer/viewSyntaxTree" => (
@@ -83,6 +82,14 @@ pub fn ridx_alias(capabilities: &Value, method: &str) -> Option<&'static str> {
         "rust-analyzer/expandMacro" => (
             "ridx/expandMacro",
             "/experimental/ridx/methods/ridx~1expandMacro",
+        ),
+        "prodCode/modulePath" => (
+            "ridx/modulePath",
+            "/experimental/ridx/methods/ridx~1modulePath",
+        ),
+        "prodCode/structuralReplace" => (
+            "ridx/structuralReplace",
+            "/experimental/ridx/methods/ridx~1structuralReplace",
         ),
         _ => return None,
     };
@@ -141,12 +148,28 @@ impl GenericLspEngine {
             .get(uri)
             .and_then(|s| s.version)
             .ok_or_else(|| anyhow!("{uri} was not sent with a version"))?;
-        let answer = self
-            .send_request(
-                "textDocument/diagnostic",
-                serde_json::json!({ "textDocument": { "uri": uri }, "minVersion": version }),
-            )
-            .await?;
+        let request = self.send_request(
+            "textDocument/diagnostic",
+            serde_json::json!({ "textDocument": { "uri": uri }, "minVersion": version }),
+        );
+        let answer = match request.await {
+            Ok(answer) => answer,
+            Err(error) if error.to_string().contains("Timeout waiting for response") => {
+                let limit = std::time::Duration::from_secs(1);
+                let status = tokio::time::timeout(limit, self.ridx_status(limit)).await;
+                let state = match status {
+                    Ok(Ok(value)) => index_failure(&value)
+                        .or_else(|| index_building(&value))
+                        .unwrap_or_else(|| "no rebuild reported".to_string()),
+                    _ => "ridx/status unavailable".to_string(),
+                };
+                return Err(error.context(format!(
+                    "waiting for compiler diagnostics for document version {version}: {state}. \
+                     Check `prod-code status` and retry when indexing finishes. No validation result"
+                )));
+            }
+            Err(error) => return Err(error),
+        };
         if let Some(err) = answer.get("error") {
             anyhow::bail!(
                 "ridx has no diagnostics for version {version} of {uri}: {} {}",
@@ -268,7 +291,7 @@ impl GenericLspEngine {
         }
         // One deadline bounds the whole wait: every status request and every pause gets only
         // what is left of it.
-        let wait = self.config.index_wait.min(RIDX_GATE_WAIT);
+        let wait = status::gate_wait(method, self.config.index_wait);
         let deadline = tokio::time::Instant::now() + wait;
         let behind_after = |behind: String| {
             anyhow!(

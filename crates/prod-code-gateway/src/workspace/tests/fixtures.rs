@@ -98,8 +98,7 @@ pub(crate) fn loaded(root: &str, idle_secs: u64) -> Arc<SharedWorkspace> {
     ws
 }
 
-/// A Rust loader that reports each load as it starts, holds it until the test lets one
-/// through (or drops the gate), and then fails, so that no real engine is built.
+/// A controlled startup barrier for load coalescing and admission tests.
 pub(crate) struct SlowLoader {
     pub(crate) load: RustLoader,
     pub(crate) started: rapidfire::mpsc::Receiver<()>,
@@ -114,14 +113,12 @@ pub(crate) fn slow_loader() -> SlowLoader {
     let loads = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&loads);
     SlowLoader {
-        load: Arc::new(
-            move |_root: &Path| -> Result<prod_code_engine_rust::RustEngine> {
-                counted.fetch_add(1, Ordering::SeqCst);
-                let _ = started_tx.try_send(());
-                let _ = gate_rx.lock().unwrap().recv();
-                anyhow::bail!("scripted load")
-            },
-        ),
+        load: Arc::new(move |_root: &Path| -> Result<()> {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let _ = started_tx.try_send(());
+            let _ = gate_rx.lock().unwrap().recv();
+            Ok(())
+        }),
         started,
         gate,
         loads,

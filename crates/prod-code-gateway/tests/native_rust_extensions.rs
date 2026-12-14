@@ -82,7 +82,7 @@ fn check_tree(tree: &Value, source: &str) {
 }
 
 fn expanded(reply: Value, expected: &str) {
-    assert_eq!(reply["result"]["name"], "choose!");
+    assert_eq!(reply["result"]["name"], "choose", "{reply}");
     let text = reply["result"]["expansion"].as_str().unwrap();
     assert_eq!(
         text.chars()
@@ -198,22 +198,7 @@ async fn native_extensions_bound_invalid_inputs_and_unavailable_expansions() {
     assert_eq!(reply["result"], Value::Null);
     assert!(reply.get("error").is_none());
     session.open(unicode).await;
-    // Lock acquisition is part of the native deadline, and must produce an RPC error.
-    let engine = fixture.workspace.rust_engine.as_ref().unwrap();
-    let held = engine.lock().await;
-    let mut params = document();
-    params["prodCodeTimeoutMs"] = json!(10);
-    let reply = session
-        .request(json!("bounded"), "rust-analyzer/viewSyntaxTree", params)
-        .await;
-    assert_eq!(reply["error"]["code"], -32603);
-    assert!(
-        reply["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("timed out")
-    );
-    drop(held);
+    // The process boundary handles timeouts. There is no shared analysis lock.
     for id in [None, Some(Value::Null)] {
         let mut notification =
             json!({"jsonrpc":"2.0", "method":"rust-analyzer/viewSyntaxTree", "params":document()});

@@ -79,7 +79,7 @@ pub(super) async fn ensure_receiver_identity(
             remote,
             root,
             file,
-            "rust-analyzer/expandMacro",
+            "ridx/expandMacro",
             json!({
                 "textDocument": { "uri": url::Url::from_file_path(file).ok().context("invalid file path")?.to_string() },
                 "position": { "line": line - 1, "character": col - 1 }

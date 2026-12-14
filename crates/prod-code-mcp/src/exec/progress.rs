@@ -81,14 +81,14 @@ pub(super) async fn prepare_reporting_after(
     let sync_omitted;
     {
         let (phases, mut changes) = rapidfire::mpsc::unbounded();
-        let mut observer = move |phase| {
+        let mut observer = move |phase: &str| {
             // The observer is not async, and an unbounded queue is never full.
-            let _ = phases.try_send(phase);
+            let _ = phases.try_send(phase.to_owned());
         };
         let sync =
             push_workspace_sync_with_progress(&mut framed, root, identity, None, &mut observer);
         tokio::pin!(sync);
-        let mut phase = "pre-flight workspace sync";
+        let mut phase = String::from("pre-flight workspace sync");
         let mut reports = tokio::time::interval_at(Instant::now() + REPORT_EVERY, REPORT_EVERY);
         reports.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let limit = tokio::time::sleep(SYNC_LIMIT);
@@ -105,10 +105,10 @@ pub(super) async fn prepare_reporting_after(
                 Ok(next) = changes.recv() => {
                     phase = next;
                     if started.elapsed() >= quiet_for {
-                        report(output, phase, started);
+                        report(output, &phase, started);
                     }
                 }
-                _ = reports.tick() => report(output, phase, started),
+                _ = reports.tick() => report(output, &phase, started),
                 _ = &mut limit => anyhow::bail!(
                     "pre-flight exec timed out while {phase}; the command was not started. Retry; check `prod-code status` if this repeats"
                 ),

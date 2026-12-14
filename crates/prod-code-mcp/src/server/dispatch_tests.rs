@@ -166,7 +166,8 @@ async fn an_unreachable_gateway_is_replaced_by_the_node_discovery_finds_and_the_
         status_call(3, json!({})),
         move |old, search_root| {
             counted.fetch_add(1, Ordering::SeqCst);
-            assert_eq!((old, search_root), (dead, PathBuf::from("/tmp")));
+            let expected = std::fs::canonicalize("/tmp").unwrap();
+            assert_eq!((old, search_root), (dead, expected));
             async move { Some(live) }
         },
     )

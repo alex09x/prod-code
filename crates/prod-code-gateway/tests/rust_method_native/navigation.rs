@@ -11,7 +11,6 @@
 use super::native::{Fixture, Session, document};
 use super::support::{artifact, position};
 use prod_code_gateway::admission::Admission;
-use prod_code_gateway::workspace::SharedWorkspace;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -35,7 +34,15 @@ fn params(source: &str, needle: &str) -> Value {
 }
 
 async fn query(session: &mut Session, id: Value, params: Value, records: &mut Vec<Value>) -> Value {
-    let reply = session.request(id.clone(), METHOD, params.clone()).await;
+    let mut reply = session.request(id.clone(), METHOD, params.clone()).await;
+    // LSP allows one Location, an array of locations or null.
+    if let Some(value) = reply.get_mut("result") {
+        if value.is_null() {
+            *value = json!([]);
+        } else if value.is_object() {
+            *value = json!([value.take()]);
+        }
+    }
     records.push(json!({"request":{"id":id,"method":METHOD,"params":params},"response":reply}));
     artifact(
         "navigation",
@@ -137,28 +144,12 @@ async fn native_type_navigation_has_strict_positions_and_session_identity() {
     }
     let wt_source = format!("// worktree\r\n{SOURCE}");
     std::fs::write(worktree.join("src/lib.rs"), &wt_source).unwrap();
-    fixture
-        .workspace
-        .rust_engine
-        .as_ref()
-        .unwrap()
-        .lock()
-        .await
-        .attach_worktree(&worktree)
-        .unwrap();
-    let workspace = Arc::new(SharedWorkspace::with_base(
-        worktree.clone(),
-        "rust".into(),
-        fixture.workspace.rust_engine.clone(),
-        None,
-        None,
-        None,
-        Some(Arc::clone(&fixture.workspace)),
-    ));
-    fixture
+    let lease = fixture
         .manager
-        .insert_ready_for_test(Arc::clone(&workspace))
-        .await;
+        .get_or_load(&worktree, "rust")
+        .await
+        .unwrap();
+    let workspace = Arc::clone(lease.workspace());
     let mut wt = fixture.session_in(202, &workspace).await;
     let validation = workspace
         .validation_view(&Arc::new(Admission::unbounded()))

@@ -53,50 +53,11 @@ pub(crate) async fn refresh_engines(
     server_workspace: &std::path::Path,
     files: &[FileDelta],
 ) {
-    let changed: Vec<std::path::PathBuf> = files
-        .iter()
-        .map(|delta| server_workspace.join(&delta.relative_path))
-        .collect();
-    let loaded_rust = workspace_manager
-        .rust_engines_for_changes(server_workspace, &changed)
-        .await;
     let project_config_changed: Vec<String> = files
         .iter()
         .filter(|delta| is_project_config_file(&delta.relative_path))
         .map(|delta| delta.relative_path.clone())
         .collect();
-    for delta in files {
-        let text = match &delta.content {
-            Some(bytes) => match std::str::from_utf8(bytes) {
-                Ok(text) => Some(text.to_string()),
-                Err(_) => continue,
-            },
-            None => None,
-        };
-        let target = server_workspace.join(&delta.relative_path);
-        for engine_lock in &loaded_rust {
-            let mut engine = engine_lock.lock().await;
-            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                engine.update_base(&target, text.clone())
-            }));
-            match res {
-                Ok(Err(e)) => {
-                    tracing::warn!(error = %e, file = %target.display(), "engine update after a command failed");
-                }
-                Err(panic) => {
-                    let msg = if let Some(s) = panic.downcast_ref::<&str>() {
-                        s.to_string()
-                    } else if let Some(s) = panic.downcast_ref::<String>() {
-                        s.clone()
-                    } else {
-                        "unknown panic".to_string()
-                    };
-                    tracing::warn!(panic = %msg, file = %target.display(), "engine update after a command panicked; continuing");
-                }
-                Ok(Ok(())) => {}
-            }
-        }
-    }
     notify_language_servers(workspace_manager, server_workspace, files).await;
     // A build that rewrote `Cargo.lock` leaves a Rust Intelligence workspace loaded: it was told
     // of the file above and follows it, and its sessions keep working (#2111).

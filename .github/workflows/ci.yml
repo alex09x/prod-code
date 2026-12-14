@@ -44,6 +44,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check install instructions and translations offline
+        run: python3 scripts/ci/check_guide.py
       - uses: ./.github/actions/install-mitts
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -148,8 +150,19 @@ jobs:
           restore-keys: |
             mitts-test-cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-
             mitts-sources-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Cache the Rust Intelligence pair for all test shards
+        id: ridx
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/test-language-tools/bin/ridx*
+          key: ridx-pair-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-ridx.sh') }}
       - uses: ./.github/actions/install-mitts
-        if: steps.probe.outputs.cache-hit != 'true'
+        if: steps.probe.outputs.cache-hit != 'true' || steps.ridx.outputs.cache-hit != 'true'
+      - name: Build the pinned Rust Intelligence pair once
+        if: steps.ridx.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --component rustc-dev --component rust-src
+          bash scripts/ci/install-ridx.sh
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         if: steps.probe.outputs.cache-hit != 'true'
       - name: Populate Mitts CAS for workspace libraries, binaries and dev-dependencies
@@ -210,9 +223,9 @@ jobs:
           restore-keys: |
             mitts-test-cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-
             mitts-sources-v1-${{ runner.os }}-${{ runner.arch }}-
-      - name: Install the real Rust analyzer test prerequisites
+      - name: Install Rust test prerequisites
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
-        run: rustup component add rust-src rust-analyzer rustfmt clippy
+        run: rustup component add rust-src rustfmt clippy
       - name: Cache the pinned Go language server
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -224,7 +237,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-language-tools
-          key: test-language-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/provision-test-tools.sh') }}
+          key: test-language-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/provision-test-tools.sh', 'scripts/ci/install-ridx.sh') }}
+      - name: Restore the Rust Intelligence pair
+        if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/test-language-tools/bin/ridx*
+          key: ridx-pair-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-ridx.sh') }}
       - name: Provision real-server test prerequisites
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
         # 32–186 s per shard in the v0.3.63 run, longer on a cold cache that builds ridx from

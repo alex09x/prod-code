@@ -23,7 +23,6 @@ pub mod embed;
 pub mod exec_shim;
 pub mod memory;
 mod metrics;
-pub mod priming;
 pub mod python_cache;
 pub mod search;
 pub mod shadow;
@@ -36,7 +35,6 @@ pub mod engines;
 pub(crate) mod gossip;
 pub(crate) mod janitor_task;
 pub(crate) mod lsp;
-pub(crate) mod lsp_handlers;
 pub mod runner;
 pub mod seed_cache;
 pub mod server;
@@ -49,7 +47,6 @@ pub use engines::*;
 pub(crate) use gossip::*;
 pub(crate) use janitor_task::*;
 pub(crate) use lsp::*;
-pub(crate) use lsp_handlers::*;
 pub use metrics::MetricsEventLevel;
 pub use runner::*;
 pub use seed_cache::*;
@@ -61,6 +58,8 @@ pub use sync::*;
 pub(crate) use anyhow::{Context, Result};
 pub(crate) use clap::Parser;
 pub(crate) use futures_util::{SinkExt, StreamExt};
+#[cfg(test)]
+pub(crate) use prod_code_protocol::path::file_uri;
 pub(crate) use prod_code_protocol::{
     AnyStream, ClusterResponse, ExecChanges, ExecChunk, ExecExit, ExecRequest, FileDelta,
     FileStamp, HandshakeResponse, LoadedWorkspaceInfo, NodeGossip, PathTranslator, PeerInfo,
@@ -68,8 +67,7 @@ pub(crate) use prod_code_protocol::{
     RemoteExecLanguage, RemoteExecRequest, RemoteExecResult, RemoteExecStream, RemoteExecTestEvent,
     ScrubSecrets, StatusResponse, SyncProbeRequest, SyncProbeResponse, SyncRequest, SyncResponse,
     WireMessage, content_hash, negotiate_protocol_version, parse_cargo_json_event,
-    parse_go_test_json_event,
-    path::{file_uri, uri_or_path},
+    parse_go_test_json_event, path::uri_or_path,
 };
 pub(crate) use std::net::SocketAddr;
 pub(crate) use std::path::{Path, PathBuf};

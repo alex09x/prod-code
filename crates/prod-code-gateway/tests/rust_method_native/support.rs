@@ -122,9 +122,10 @@ pub fn dispatch_identity(answers: &[Answer], rewritten: &str, calls: usize) {
             if !a.validation || a.method != "textDocument/definition" {
                 return false;
             }
-            let Some(locations) = a.response["result"].as_array() else {
-                return false;
-            };
+            let result = &a.response["result"];
+            let locations = result
+                .as_array()
+                .map_or(std::slice::from_ref(result), Vec::as_slice);
             let matches = locations.len() == 1
                 && locations[0]["range"]["start"] == json!({"line":line-1,"character":col-1})
                 && locations[0]["uri"] == a.request["params"]["textDocument"]["uri"];

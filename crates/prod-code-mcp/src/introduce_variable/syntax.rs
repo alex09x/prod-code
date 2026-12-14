@@ -24,6 +24,23 @@ struct RawNode {
     children: Vec<RawNode>,
 }
 
+fn detail(element: ra_ap_syntax::SyntaxElement, depth: usize) -> Result<RawNode> {
+    ensure!(depth < 256, "Rust syntax nesting is unproven");
+    let range = element.text_range();
+    let mut children = Vec::new();
+    if let Some(node) = element.as_node() {
+        for child in node.children_with_tokens() {
+            children.push(detail(child, depth + 1)?);
+        }
+    }
+    Ok(RawNode {
+        kind: format!("{:?}", element.kind()),
+        start: [usize::from(range.start()), 0, 0],
+        end: [usize::from(range.end()), 0, 0],
+        children,
+    })
+}
+
 pub(super) struct Node {
     pub kind: String,
     pub span: Range<usize>,
@@ -44,7 +61,7 @@ impl<'a> Syntax<'a> {
             .query_with_text(
                 file,
                 text,
-                "rust-analyzer/viewSyntaxTree",
+                "ridx/syntaxTree",
                 serde_json::json!({"textDocument": {"uri": uri.as_str()}}),
             )
             .await;
@@ -64,6 +81,31 @@ impl<'a> Syntax<'a> {
             nodes: Vec::new(),
         };
         syntax.add(raw, None, 0)?;
+        // Some ridx trees leave field selectors as bare tokens. Refine only
+        // selectors whose exact expression boundaries both parsers agree on.
+        let incomplete =
+            syntax.nodes.iter().enumerate().filter(|(id, n)| {
+                n.kind == "FIELD_EXPR" && syntax.child(*id, "NAME_REF").is_none()
+            });
+        if incomplete.clone().next().is_some() {
+            let parsed =
+                ra_ap_syntax::SourceFile::parse(text, crate::move_item::rust_syntax::edition(file));
+            ensure!(parsed.errors().is_empty(), "unknown field syntax");
+            let mut full = Self {
+                text,
+                nodes: Vec::new(),
+            };
+            full.add(detail(parsed.syntax_node().into(), 0)?, None, 0)?;
+            for (_, field) in incomplete {
+                ensure!(
+                    full.nodes
+                        .iter()
+                        .any(|n| n.kind == "FIELD_EXPR" && n.span == field.span),
+                    "unknown field syntax"
+                );
+            }
+            return Ok(full);
+        }
         Ok(syntax)
     }
 

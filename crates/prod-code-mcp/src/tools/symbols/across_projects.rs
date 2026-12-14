@@ -9,7 +9,7 @@
  */
 
 pub(crate) use super::files_naming::files_naming_qualified;
-use super::matching::{bare_symbol_name, match_rank, qualifier_matches};
+use super::matching::{bare_symbol_name, match_rank, qualifier_matches, same_declaration};
 pub(crate) use super::nested_projects::{names_word, read_name_scan_text};
 use super::nested_projects::{nested_project_anchors, projects_naming};
 pub(crate) use super::search::declarations_in;
@@ -164,7 +164,7 @@ pub(crate) async fn symbol_search_across_projects(
             if !qualifiers.is_empty() && !qualifier_matches(root, &d, qualifiers) {
                 continue;
             }
-            if !hits.iter().any(|h| h.path == d.path && h.line == d.line) {
+            if !hits.iter().any(|h| same_declaration(h, &d)) {
                 hits.push(d);
             }
         }

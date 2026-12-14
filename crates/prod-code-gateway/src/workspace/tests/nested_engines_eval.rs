@@ -11,12 +11,11 @@
 //! #1488: a change under a checkout reaches the Rust engine of a nested project loaded below
 //! it, whose key is `checkout/<subpath>` and not the checkout's.
 
-use crate::workspace::{SharedWorkspace, WorkspaceManager};
-use std::path::{Path, PathBuf};
+use crate::workspace::{WatchedChange, WorkspaceManager, watched_events};
+use std::path::Path;
 use std::sync::Arc;
 
-/// A real, small Rust engine for the crate at `root`.
-async fn engine_for(root: &Path) -> Arc<tokio::sync::Mutex<prod_code_engine_rust::RustEngine>> {
+fn project(root: &Path) {
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(
         root.join("Cargo.toml"),
@@ -29,125 +28,47 @@ async fn engine_for(root: &Path) -> Arc<tokio::sync::Mutex<prod_code_engine_rust
         "[rust]\nproc_macro_srv = \"disabled\"\nbuild_scripts = false\n",
     )
     .unwrap();
-    let load = root.to_path_buf();
-    let engine =
-        tokio::task::spawn_blocking(move || prod_code_engine_rust::RustEngine::load(&load))
-            .await
-            .unwrap()
-            .unwrap();
-    Arc::new(tokio::sync::Mutex::new(engine))
 }
 
 #[tokio::test]
-async fn a_change_in_a_nested_project_reaches_its_engine_once() {
+async fn nested_ridx_receives_only_its_own_watched_files() {
     let dir = tempfile::tempdir().unwrap();
-    let checkout = dir.path().join("checkout");
-    let nested_root = checkout.join("tools/nested");
-    let main = engine_for(&checkout).await;
-    let nested = engine_for(&nested_root).await;
-    let workspace = |root: &Path, engine: &Arc<_>| {
-        Arc::new(SharedWorkspace::new(
-            root.to_path_buf(),
-            "rust".into(),
-            Some(Arc::clone(engine)),
-            None,
-            None,
-            None,
-        ))
-    };
-    let manager = WorkspaceManager::new();
-    manager
-        .insert_ready_for_test(workspace(&checkout, &main))
-        .await;
-    manager
-        .insert_ready_for_test(workspace(&nested_root, &nested))
-        .await;
-    // A third workspace sharing the main engine must not make it listed twice.
-    manager
-        .insert_ready_for_test(workspace(&checkout.join("tools/shared"), &main))
-        .await;
-    let reached = |changed: Vec<PathBuf>| {
-        let manager = &manager;
-        let checkout = &checkout;
-        async move { manager.rust_engines_for_changes(checkout, &changed).await }
-    };
-    let is = |engines: &[Arc<_>], engine: &Arc<_>| engines.iter().any(|e| Arc::ptr_eq(e, engine));
-
-    let only_root = reached(vec![checkout.join("src/lib.rs")]).await;
-    assert_eq!(only_root.len(), 1, "the checkout's own engine, once");
-    assert!(is(&only_root, &main));
-
-    let nested_change = reached(vec![nested_root.join("src/lib.rs")]).await;
-    assert_eq!(
-        nested_change.len(),
-        2,
-        "the checkout's and the nested project's"
-    );
-    assert!(is(&nested_change, &main) && is(&nested_change, &nested));
-}
-
-/// #1490: a change made while the validation engine loads, after its loader read the file and
-/// before the engine is among those a change reaches, is caught up when it is published.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_change_made_while_the_validation_engine_loads_reaches_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("checkout");
-    let main = engine_for(&root).await;
-    let ws = Arc::new(SharedWorkspace::new(
-        root.clone(),
-        "rust".into(),
-        Some(main),
-        None,
-        None,
-        None,
-    ));
-    let manager = WorkspaceManager::new();
-    manager.insert_ready_for_test(Arc::clone(&ws)).await;
-
-    // The loader reads the tree, says so, and waits for the test before it returns.
-    let (started_tx, mut started) = rapidfire::mpsc::unbounded();
-    let (gate, gate_rx) = std::sync::mpsc::channel::<()>();
-    let gate_rx = std::sync::Mutex::new(gate_rx);
-    let load: crate::workspace::types::RustLoader = Arc::new(move |root: &Path| {
-        let engine = prod_code_engine_rust::RustEngine::load(root)?;
-        let _ = started_tx.try_send(());
-        let _ = gate_rx.lock().unwrap().recv();
-        Ok(engine)
-    });
-    let admission = super::fixtures::roomy_admission();
-    let validating = {
-        let ws = Arc::clone(&ws);
-        tokio::spawn(async move { ws.validation_engine(&admission, load).await })
-    };
-    started.recv().await.expect("the load read the tree");
-
-    let lib = root.join("src/lib.rs");
-    std::fs::write(&lib, "pub fn one() -> u8 { 1 }\npub fn two() -> u8 { 2 }\n").unwrap();
-    let reached = manager
-        .rust_engines_for_changes(&root, std::slice::from_ref(&lib))
-        .await;
-    assert_eq!(reached.len(), 1, "only the main engine is published yet");
-    gate.send(()).unwrap();
-
-    let engine = validating
+    let root = dir.path();
+    let nested = root.join("tools/nested");
+    project(root);
+    project(&nested);
+    let manager = Arc::new(WorkspaceManager::new());
+    let main = manager.get_or_load(root, "rust").await.unwrap();
+    let child = manager.get_or_load(&nested, "rust").await.unwrap();
+    assert_eq!(manager.loaded_under(root).await.len(), 2);
+    let file = nested.join("src/lib.rs");
+    let events = [
+        (file.clone(), WatchedChange::Changed),
+        (root.join("src/lib.rs"), WatchedChange::Changed),
+    ];
+    assert_eq!(watched_events(&child.root, &events).len(), 1);
+    assert_eq!(watched_events(&main.root, &events).len(), 2);
+    let validation = child
+        .workspace()
+        .validation_view(manager.admission())
         .await
-        .unwrap()
-        .expect("the validation engine loads");
-    let names: Vec<String> = engine
-        .lock()
-        .await
-        .snapshot()
-        .document_symbols(&lib)
-        .unwrap()
-        .into_iter()
-        .map(|symbol| symbol.name)
-        .collect();
-    assert!(names.iter().any(|n| n == "two"), "{names:?}");
+        .unwrap();
+    std::fs::write(&file, "pub fn updated() {}").unwrap();
+    for ws in manager.loaded_under(root).await {
+        ws.notify_watched_files(&events).await;
+    }
+    let params = serde_json::json!({"textDocument":{"uri":url::Url::from_file_path(file).unwrap().to_string()}});
+    for ws in [child.workspace(), &validation] {
+        let answer = ws
+            .generic_engine
+            .as_ref()
+            .unwrap()
+            .send_request("textDocument/documentSymbol", params.clone())
+            .await
+            .unwrap();
+        assert!(answer["result"].to_string().contains("updated"), "{answer}");
+    }
 }
-
-/// A warm Rust workspace loaded while build scripts were allowed is not reused once a
-/// prod-code.toml at its root or above it in the checkout turns them off: the next session
-/// reloads it under the new policy (onto the in-process engine, which honours it).
 #[test]
 fn a_warm_rust_workspace_is_not_reused_after_its_inherited_policy_forbids_build_scripts() {
     let checkout = tempfile::tempdir().unwrap();

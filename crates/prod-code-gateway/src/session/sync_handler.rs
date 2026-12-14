@@ -35,8 +35,6 @@ pub async fn handle_session_sync(
         files_deleted,
         bytes_transferred,
         watched,
-        safe_paths,
-        base_paths,
         stale_paths,
         project_config_changed,
     ) = tokio::spawn(async move {
@@ -48,8 +46,6 @@ pub async fn handle_session_sync(
         let mut failed: Vec<String> = Vec::new();
         let mut project_config_changed: Vec<String> = Vec::new();
         let mut synced: Vec<(String, Option<u64>)> = Vec::with_capacity(req.files.len());
-        let mut safe_paths = Vec::with_capacity(req.files.len());
-        let mut base_paths = Vec::new();
         let arrived: Vec<String> = req.files.iter().map(|f| f.relative_path.clone()).collect();
         if let Some(links) = req.symlinks.as_deref() {
             let result = crate::sync::symlinks::apply(&workspace_root, links);
@@ -75,7 +71,6 @@ pub async fn handle_session_sync(
                         continue;
                     }
                 };
-            safe_paths.push(target_path.clone());
             match delta.content {
                 Some(content_bytes) => {
                     bytes_transferred += content_bytes.len();
@@ -112,7 +107,6 @@ pub async fn handle_session_sync(
                     // The workspace is this worktree's own: synced files are its
                     // new base, visible to every session except one that still
                     // holds an unsaved buffer for the same path.
-                    base_paths.push(target_path);
                 }
                 None => {
                     // `exists` follows a link: a link to nothing must go as well.
@@ -143,7 +137,6 @@ pub async fn handle_session_sync(
                         }
                     }
                     synced.push((delta.relative_path, None));
-                    base_paths.push(target_path);
                 }
             }
         }
@@ -164,8 +157,6 @@ pub async fn handle_session_sync(
             files_deleted,
             bytes_transferred,
             watched,
-            safe_paths,
-            base_paths,
             stale_paths,
             project_config_changed,
         )
@@ -177,49 +168,7 @@ pub async fn handle_session_sync(
         stale_paths.push(prod_code_protocol::messages::sync::SYNC_SYMLINKS_ACK.to_string());
     }
 
-    // A stuck query can keep the engine locked; the answer must not wait for it (#1143).
-    crate::sync::base_updates::push_base_updates(
-        view.workspace.mirrored_rust_engines(),
-        base_paths,
-        crate::sync::base_updates::BASE_UPDATE_WAIT,
-    )
-    .await;
-
-    if req.clean_others
-        && let Some(engine_lock) = &view.workspace.rust_engine
-    {
-        // The request is the session's complete dirty set: any other
-        // overlay this session still holds is stale (reverted or committed).
-        // A busy engine keeps them until the next full sync rather than stalling this one.
-        match tokio::time::timeout(
-            crate::sync::base_updates::BASE_UPDATE_WAIT,
-            engine_lock.lock(),
-        )
-        .await
-        {
-            Ok(mut engine) => match engine.retain_session_overlays(view.session_id, &safe_paths) {
-                Ok(dropped) if dropped > 0 => tracing::info!(
-                    session = view.session_id,
-                    dropped,
-                    "🧹 [OVERLAY] dropped stale session buffers after full dirty sync"
-                ),
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        session = view.session_id,
-                        "failed to drop stale session buffers"
-                    )
-                }
-            },
-            Err(_) => tracing::warn!(
-                session = view.session_id,
-                "Rust engine busy; stale session buffers are dropped on a later sync"
-            ),
-        }
-    }
-
-    view.workspace.notify_watched_files(&watched).await;
+    view.accounted.notify_watched_files(&watched).await;
     let duration_ms = start.elapsed().as_millis() as u64;
     let _ = out_tx
         .send(WireMessage::SyncResponse(SyncResponse {

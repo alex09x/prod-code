@@ -122,6 +122,15 @@ impl GenericLspEngine {
             .await?;
 
         let capabilities = validate_initialize_response(&resp)?;
+        if self.config.is_ridx() && self.config.env.contains_key("RIDX_NO_BUILD_SCRIPTS") {
+            anyhow::ensure!(
+                capabilities
+                    .pointer("/experimental/ridx/initializationOptions/buildScripts")
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|version| version >= 1),
+                "ridx did not confirm restricted indexing. This workspace forbids build scripts"
+            );
+        }
 
         self.send_notification("initialized", serde_json::json!({}))
             .await?;
@@ -204,8 +213,7 @@ impl GenericLspEngine {
             anyhow::bail!("Language server process has exited before request '{method}'{details}");
         }
         let _activity = OrdinaryActivity::begin(&self.ordinary_activity, &self.ordinary_epoch);
-        // A rust-analyzer extension the tools send goes to the Rust Intelligence method that
-        // answers it, when the server declares one.
+        // Older clients still use the original extension method names.
         let aliased = self
             .capabilities
             .read()
@@ -215,7 +223,15 @@ impl GenericLspEngine {
         let method = aliased.unwrap_or(method);
         // A question answered from the index waits until the server has built it; one still
         // not built when the wait ends is answered with a note of how far it got (#391).
-        let busy = if needs_index(method) {
+        let rust_index = self.config.is_ridx()
+            && matches!(
+                method,
+                "ridx/modulePath"
+                    | "ridx/structuralReplace"
+                    | "textDocument/typeDefinition"
+                    | "textDocument/documentHighlight"
+            );
+        let busy = if rust_index || needs_index(method) {
             if self.config.is_ridx() {
                 // Rust Intelligence's answer is final only when `ridx/status` proves its index
                 // covers every reported change; otherwise it is refused. Its progress does not

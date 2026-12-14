@@ -165,7 +165,7 @@ async fn run_exec_command(
     let upload_excluded = outcome.upload_excluded;
     let exit = outcome.exit;
     if exit.error.is_none() {
-        crate::exec::remember_exec_node(placement, workspace_root, remote);
+        crate::exec::remember_exec_node(placement, workspace_root, outcome.executor.node.parse()?);
     }
     // The node that ran it as the gateway confirmed on the command's own connection under a
     // strict pin, not only the address it was sent to (#1793).

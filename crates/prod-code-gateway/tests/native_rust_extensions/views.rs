@@ -10,7 +10,6 @@
 
 use super::{Fixture, SOURCE, check_tree, expanded};
 use prod_code_gateway::admission::Admission;
-use prod_code_gateway::workspace::SharedWorkspace;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -31,28 +30,12 @@ async fn native_extensions_respect_worktree_and_validation_views() {
     .unwrap();
     let worktree_source = SOURCE.replace("+ 10", "+ 50");
     std::fs::write(worktree.join("src/lib.rs"), &worktree_source).unwrap();
-    fixture
-        .workspace
-        .rust_engine
-        .as_ref()
-        .unwrap()
-        .lock()
-        .await
-        .attach_worktree(&worktree)
-        .unwrap();
-    let workspace = Arc::new(SharedWorkspace::with_base(
-        worktree.clone(),
-        "rust".into(),
-        fixture.workspace.rust_engine.clone(),
-        None,
-        None,
-        None,
-        Some(Arc::clone(&fixture.workspace)),
-    ));
-    fixture
+    let lease = fixture
         .manager
-        .insert_ready_for_test(Arc::clone(&workspace))
-        .await;
+        .get_or_load(&worktree, "rust")
+        .await
+        .unwrap();
+    let workspace = Arc::clone(lease.workspace());
     let mut base = fixture.session(41).await;
     let mut wt = fixture.session_in(42, &workspace).await;
     let validation = workspace
@@ -61,8 +44,8 @@ async fn native_extensions_respect_worktree_and_validation_views() {
         .unwrap();
     assert!(validation.backend.is_none());
     assert!(!Arc::ptr_eq(
-        validation.rust_engine.as_ref().unwrap(),
-        workspace.rust_engine.as_ref().unwrap()
+        validation.generic_engine.as_ref().unwrap(),
+        workspace.generic_engine.as_ref().unwrap()
     ));
     let mut a = fixture.session_in(43, &workspace).await;
     let mut b = fixture.session_in(44, &workspace).await;
@@ -118,7 +101,7 @@ async fn native_extensions_use_the_consumers_edition() {
                 session
                     .expand(json!("edition-expansion"), source, "choose!(const")
                     .await,
-                "(const{7})",
+                "const{7}",
             );
         }
         fixture.finish(vec![session]).await;

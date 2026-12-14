@@ -3,11 +3,11 @@ name = "prod-code"
 version = "0.1.0"
 schema_version = 1
 authors = ["Alexander Panasenko <alex@prod.codes>"]
-description = "Remote code intelligence: rust-analyzer, gopls, clangd, basedpyright, the TypeScript server and sourcekit-lsp run on your build nodes, and prod-code lsp brings them to Zed."
+description = "Use ridx, gopls, clangd, basedpyright, the TypeScript server and sourcekit-lsp on your build nodes through prod-code lsp."
 repository = "https://github.com/alex09x/prod-code"
 
 [language_servers.prod-code-rust]
-name = "prod-code (rust-analyzer)"
+name = "prod-code (Rust Intelligence)"
 languages = ["Rust"]
 
 [language_servers.prod-code-go]

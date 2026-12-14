@@ -11,22 +11,14 @@
 use super::*;
 use crate::state::config::{GatewayConfigFile, PrometheusConfig};
 
-/// The gateway serves Rust from Rust Intelligence unless started with `--rust-server
-/// rust-analyzer`; any other name is refused at startup.
 #[test]
-fn the_rust_server_defaults_to_ridx() {
-    use prod_code_engine_generic::RustServer;
+fn rust_only_accepts_ridx() {
     assert_eq!(
         ServerCli::try_parse_from(["gateway"]).unwrap().rust_server,
-        RustServer::Ridx
+        "ridx"
     );
-    assert_eq!(
-        ServerCli::try_parse_from(["gateway", "--rust-server", "rust-analyzer"])
-            .unwrap()
-            .rust_server,
-        RustServer::RustAnalyzer
-    );
-    assert!(ServerCli::try_parse_from(["gateway", "--rust-server", "ra"]).is_err());
+    assert!(ServerCli::try_parse_from(["gateway", "--rust-server", "ridx"]).is_ok());
+    assert!(ServerCli::try_parse_from(["gateway", "--rust-server", "rust-analyzer"]).is_err());
 }
 
 #[test]

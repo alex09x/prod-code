@@ -19,7 +19,7 @@ use super::imports::{add_import, carry_imports, drop_import, has_use_super_glob,
 use super::item::{append_item, cut, display, move_inherent_method, offset_of, span_at};
 use super::module::extract_inline_module;
 use super::types::Move;
-use super::{ownership::filesystem, plan::ItemPlan, rust_syntax};
+use super::{plan::ItemPlan, rust_syntax};
 
 /// Moves the declaration at `file:line:col` into `target`, rewriting the imports of every file
 /// that uses it. Nothing is written unless `apply`, and not then if it does not compile.
@@ -47,15 +47,7 @@ pub async fn move_item(
         .await;
     }
     let budget = MoveBudget::new();
-    anyhow::ensure!(
-        target.extension().is_some_and(|e| e == "rs"),
-        "{} is not a Rust source file",
-        display(root, target)
-    );
-    filesystem::no_links(root, file)?;
-    filesystem::no_links(root, target)?;
-    let source_text =
-        std::fs::read_to_string(file).with_context(|| format!("cannot read {}", file.display()))?;
+    let source_text = ItemPlan::source(root, file, target)?;
     let plan = ItemPlan::new(root, file, target, line, col, &source_text)?;
     let (graph, from_owners, to_owners) = (&plan.graph, &plan.from, &plan.to);
     let from_module = from_owners[0].module.clone();
@@ -81,8 +73,7 @@ pub async fn move_item(
         && to_module.segments.starts_with(&from_module.segments);
     let (name, decl_start, decl_end) =
         span_at(&symbols, line).with_context(|| format!("no declaration at line {line}"))?;
-    // A method belongs to its `impl`; pasted into a module without a verified inherent `impl` of
-    // the same resolved owner type it cannot be moved by `code_move` (#196, #1084).
+    // A method needs a verified inherent impl of the same owner (#196, #1084).
     let decl_offset = crate::signature::offset_of(&source_text, decl_start, 1).unwrap_or(0);
     let enclosing_impl = crate::extract_field::impl_blocks(&source_text)
         .into_iter()
@@ -368,33 +359,16 @@ pub async fn move_item(
         }
     }
 
-    // A new module is declared last: the imports above were placed at the positions the
-    // analyzer gave, which a line inserted into the parent first would have shifted.
+    // Declare the module last to preserve import positions.
     if let Some(parent) = &new_module_parent {
         let public = rust_syntax::public(&source_text, decl_start, edition);
         plan.declare(&mut rewritten, target, public)?;
         created = Some((display(root, target), display(root, parent)));
     }
 
-    let edits: Vec<(PathBuf, String)> = rewritten
-        .iter()
-        .map(|(p, t)| (p.clone(), t.clone()))
-        .collect();
-    callers.extend(from_owners.iter().map(|owner| owner.root.clone()));
-    callers.extend(
-        graph
-            .nodes
-            .iter()
-            .filter(|owner| rewritten.contains_key(&owner.file))
-            .map(|owner| owner.root.clone()),
-    );
-    callers.sort();
-    callers.dedup();
-    for (path, _) in &edits {
-        filesystem::no_links(root, path)?;
-    }
-    graph.ensure_unaliased(root, edits.iter().map(|(p, _)| p.as_path()))?;
-    let diagnostics = budget.validate(remote, root, &edits, &callers).await?;
+    let (diagnostics, unchecked) = plan
+        .check(&budget, remote, root, &rewritten, callers, apply)
+        .await?;
 
     let mut result = Move {
         symbol: name.clone(),
@@ -417,6 +391,7 @@ pub async fn move_item(
         left_alone,
         unmatched,
         diagnostics,
+        unchecked,
         applied: false,
         created,
     };

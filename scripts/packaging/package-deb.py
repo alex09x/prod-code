@@ -59,7 +59,7 @@ def create_control_tar(version: str, arch: str) -> bytes:
             f"Homepage: https://prod.codes\n"
             f"Description: Remote Code Intelligence for AI coding agents and editors\n"
             f" prod-code mirrors your repository to cluster nodes with warm language\n"
-            f" servers (rust-analyzer, gopls, clangd, basedpyright, typescript-language-server,\n"
+            f" servers (ridx, gopls, clangd, basedpyright, typescript-language-server,\n"
             f" sourcekit-lsp) and runs builds, tests, refactorings and MCP tools remotely.\n"
         ).encode("utf-8")
 

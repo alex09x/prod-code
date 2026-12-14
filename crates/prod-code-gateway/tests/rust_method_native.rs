@@ -131,10 +131,7 @@ async fn positive(label: &str, source: &str, declaration: &str, expected: &str, 
             &["textDocument/typeDefinition", "textDocument/hover"],
         );
     } else {
-        support::require_methods(
-            &answers,
-            &["rust-analyzer/viewSyntaxTree", "rust-analyzer/expandMacro"],
-        );
+        support::require_methods(&answers, &["ridx/syntaxTree", "ridx/expandMacro"]);
     }
 }
 
@@ -194,8 +191,5 @@ async fn expanded_method_type_capture_refuses_before_writes_including_force() {
             .to_string();
         assert!(error.contains("shadows the impl self type"), "{error}");
     }
-    support::require_methods(
-        &answers,
-        &["rust-analyzer/viewSyntaxTree", "rust-analyzer/expandMacro"],
-    );
+    support::require_methods(&answers, &["ridx/syntaxTree", "ridx/expandMacro"]);
 }

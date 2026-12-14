@@ -36,6 +36,8 @@ pub struct Move {
     /// not (#446).
     pub unmatched: Vec<String>,
     pub diagnostics: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unchecked: Option<String>,
     pub applied: bool,
     /// The target module did not exist: the file created, and the parent that declares it now.
     pub created: Option<(String, String)>,
@@ -43,6 +45,10 @@ pub struct Move {
 
 impl Move {
     pub(super) fn write(&mut self, force: bool) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.unchecked.is_none(),
+            "unchecked move: nothing was written"
+        );
         anyhow::ensure!(
             self.unmatched.is_empty(),
             "{} reference(s) to `{}` were not rewritten; nothing was written:\n  {}",
@@ -140,7 +146,9 @@ impl Move {
                 out.push_str(&format!("  {l}\n"));
             }
         }
-        if self.diagnostics.is_empty() {
+        if let Some(reason) = &self.unchecked {
+            out.push_str(&format!("\nNOT TYPE-CHECKED: {reason}\n"));
+        } else if self.diagnostics.is_empty() {
             out.push_str("\nthe analyzer accepts the result: 0 errors\n");
         } else {
             out.push_str("\nthe analyzer rejects the result:\n");
@@ -164,6 +172,10 @@ impl Move {
                 "\n[applied to {} file(s)]\n",
                 self.rewritten.len()
             ));
+        } else if self.unchecked.is_some() {
+            out.push_str(
+                "\nnothing was written. Check `prod-code status` and retry the preview.\n",
+            );
         } else {
             out.push_str("\nnothing was written; pass `apply: true` to make these edits\n");
         }

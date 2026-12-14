@@ -179,3 +179,22 @@ jobs:
           path: ${{ runner.temp }}/release/SHA256SUMS
           retention-days: 1
           if-no-files-found: error
+
+  verify-downloads:
+    needs: [plan, collect]
+    if: github.event_name == 'push' || inputs.publish
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - name: Install both published binaries and connect to the gateway
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: python3 scripts/ci/native_smoke.py "$TAG"

@@ -19,6 +19,7 @@ pub(crate) mod pin_marker;
 pub(crate) mod probes;
 pub(crate) mod prune;
 pub(crate) mod prune_report;
+mod ridx_session;
 pub(crate) mod session;
 pub(crate) mod shared;
 pub(crate) mod stale;
@@ -45,15 +46,11 @@ pub use prune::{
 pub use prune_report::PrunedCopy;
 pub use session::{
     DirectEditLeaseHandle, SessionView, WorkspaceLease, WorktreeEntry, WorktreeOwner,
-    migrate_direct_edits_to_overlays,
 };
 pub use shared::{SharedWorkspace, watched_events};
 pub use stale::{
     ActiveExecGuard, STALE_MARKER, active_exec_snapshot, clear_stale_paths, forget_stale_paths,
     record_stale_paths, record_synced, register_active_exec, stale_paths, synced_since,
 };
-pub use types::{
-    RustEngines, RustLoader, WatchedChange, WorkspaceKey, default_max_concurrent_engine_loads,
-    unix_now,
-};
+pub use types::{WatchedChange, WorkspaceKey, default_max_concurrent_engine_loads, unix_now};
 pub use usage::WorkspaceUse;
