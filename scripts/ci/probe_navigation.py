@@ -96,7 +96,32 @@ impl Iterator for SampleSequence {
         assert "nuid-0.5.0" not in result.stdout
 
 
-CASES = {"2196": trait_methods, "2204": iterator_method}
+def git_dependency(root, env):
+    dep = root.parent / "records"
+    dep.mkdir()
+    write(dep, {"Cargo.toml": MANIFEST.replace("example", "records"),
+                "src/lib.rs": """pub struct RecordType;
+pub struct RemoteCollection;
+impl RemoteCollection {
+    pub fn add(&self, _record: RecordType) {}
+    pub fn new_param() -> Self { Self }
+}
+"""})
+    write(root, {"Cargo.toml": MANIFEST + f'[dependencies]\nrecords={{git="{dep.as_uri()}"}}\n',
+                 "src/lib.rs": """use records::{RecordType, RemoteCollection};
+pub fn store() { RemoteCollection::new_param().add(RecordType); }
+"""})
+    result, elapsed = query(root, env, "--symbol", "RemoteCollection::add",
+                            "--symbol", "RecordType", "--symbol", "RemoteCollection::new_param")
+    sections = result.stdout.split("=== [")
+    assert elapsed < 12 and len(sections) == 4, result.stdout
+    for section, line, name in zip(sections[1:], (4, 1, 5), ("fn add", "struct RecordType", "fn new_param"), strict=True):
+        assert "Definition:" in section and f"src/lib.rs:{line}:" in section, section
+        assert name in section, section
+        print(name, line)
+
+
+CASES = {"2196": trait_methods, "2204": iterator_method, "2205": git_dependency}
 
 
 if __name__ == "__main__":

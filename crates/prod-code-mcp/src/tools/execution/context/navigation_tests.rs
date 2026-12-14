@@ -63,3 +63,14 @@ fn interactive_definition_limits_apply_to_the_selected_project() {
     resolve_workspace_root(&ts.root(), "code_definition", &mut explicit).unwrap();
     assert!(explicit.get("budget_ms").is_none());
 }
+
+#[test]
+fn rust_batch_limits_the_shared_wait_but_preserves_single_lookups() {
+    let rust = Workspace::new(&[("Cargo.toml", "[package]\nname='demo'\n")]);
+    let mut batch = json!({"symbols": ["Remote::add", "Record", "Remote::new"]});
+    resolve_workspace_root(&rust.root(), "code_definition", &mut batch).unwrap();
+    assert_eq!(batch["budget_ms"], 9000);
+    let mut single = json!({"symbol":"Record"});
+    resolve_workspace_root(&rust.root(), "code_definition", &mut single).unwrap();
+    assert!(single.get("budget_ms").is_none());
+}
