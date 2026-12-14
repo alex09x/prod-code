@@ -17,6 +17,45 @@ use std::path::{Path, PathBuf};
 use super::matching::module_path_ends_with;
 use super::types::SymbolHit;
 
+/// Follow a named public import only when its source module matches the
+/// candidate file. Another module can define a type with the same name.
+pub(super) fn exports_owner(root: &Path, file: &Path, owner: &[&str]) -> bool {
+    use ra_ap_syntax::{AstNode, Edition, SourceFile, ast, ast::HasVisibility};
+
+    let Some((&name, modules)) = owner.split_last() else {
+        return false;
+    };
+    if modules.is_empty() || file.extension().is_none_or(|e| e != "rs") {
+        return false;
+    }
+    let modules = modules.strip_prefix(&["crate"]).unwrap_or(modules);
+    for parent in enclosing_module_files(root, file) {
+        if !module_path_ends_with(root, &parent, modules) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&parent) else {
+            continue;
+        };
+        let parsed = SourceFile::parse(&text, Edition::CURRENT);
+        for item in parsed.syntax_node().children().filter_map(ast::Use::cast) {
+            let Some(tree) = item.use_tree().filter(|_| item.visibility().is_some()) else {
+                continue;
+            };
+            let path = tree.syntax().text().to_string();
+            let path = path.strip_prefix("self::").unwrap_or(&path);
+            let Some((origin, exported)) = path.rsplit_once("::") else {
+                continue;
+            };
+            let mut expected = modules.to_vec();
+            expected.extend(origin.split("::"));
+            if exported == name && module_path_ends_with(root, file, &expected) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Whether the Rust item `hit`, named `name`, is re-exported by a module that encloses it and
 /// whose path ends with `qualifiers`: that module's file has a `pub use` naming `name` (not
 /// renamed with `as`). A glob re-export is not followed, since it does not say which items.

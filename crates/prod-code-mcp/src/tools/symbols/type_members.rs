@@ -102,7 +102,12 @@ pub(crate) async fn type_members(
             continue;
         };
         let mut found = Vec::new();
-        collect_members(&outline, root, file, owner, member, &[], &mut found)?;
+        let lookup_owner = if super::reexport::exports_owner(root, file, owner) {
+            &owner[owner.len() - 1..]
+        } else {
+            owner
+        };
+        collect_members(&outline, root, file, lookup_owner, member, &[], &mut found)?;
         for (name, kind, line, col) in found {
             let hit = SymbolHit {
                 path: file.clone(),
