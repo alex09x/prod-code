@@ -23,12 +23,12 @@ pub enum DropTarget {
     Path(PathBuf),
 }
 
-/// Whether `text` is the name of a main copy: `<folder>--<8 lowercase hex>`, the folder one path
-/// component. A worktree copy (`<folder>--wt-<hex>`) is not one.
+/// Exact main and worktree keys both end in eight lowercase hex digits.
 pub fn is_copy_key(text: &str) -> bool {
     let Some((folder, hash)) = text.rsplit_once("--") else {
         return false;
     };
+    let hash = hash.strip_prefix("wt-").unwrap_or(hash);
     !folder.is_empty()
         && folder != "."
         && folder != ".."
@@ -49,7 +49,7 @@ pub fn resolve_key(target: &DropTarget, cwd: &Path) -> Result<String> {
     match target {
         DropTarget::Key(key) if is_copy_key(key) => Ok(key.clone()),
         DropTarget::Key(key) => bail!(
-            "`{key}` is not a copy key (`<folder>--<8 hex digits>`, as `prod-code cluster` or \
+            "`{key}` is not a copy key (`<folder>--<8 hex digits>` or `<repo>--wt-<8 hex digits>`, as `prod-code cluster` or \
              the node's storage lists it); pass an existing checkout path or such a key"
         ),
         DropTarget::Path(path) => {
@@ -62,8 +62,9 @@ pub fn resolve_key(target: &DropTarget, cwd: &Path) -> Result<String> {
                 let identity = crate::sync::workspace_identity(&absolute);
                 if identity.base.is_some() {
                     bail!(
-                        "{} is a git worktree: drop never touches worktree copies",
-                        absolute.display()
+                        "{} is a live git worktree. To drop its mirror explicitly, pass the key {}",
+                        absolute.display(),
+                        identity.name
                     );
                 }
                 return Ok(identity.name);
@@ -73,9 +74,11 @@ pub fn resolve_key(target: &DropTarget, cwd: &Path) -> Result<String> {
     }
 }
 
-/// The copy name of a plain checkout at `path`, which need not exist.
+/// Prefer the successful sync receipt when Git metadata has disappeared.
 pub fn key_for_deleted_path(path: &Path) -> String {
-    crate::sync::cache::plain_checkout_name(&canonical_even_if_missing(path))
+    let canonical = canonical_even_if_missing(path);
+    crate::sync::receipt::remembered(&canonical)
+        .unwrap_or_else(|| crate::sync::cache::plain_checkout_name(&canonical))
 }
 
 /// The canonical form of `path` as `canonicalize` would give it were it there: components are

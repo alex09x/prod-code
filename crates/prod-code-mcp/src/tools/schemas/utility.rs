@@ -45,12 +45,12 @@ pub fn utility_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_drop".to_string(),
-            description: "Hand back this checkout's copy on every node of the cluster: removes `<folder>--<hash>` with its `target/`, indexes and metadata from each node's storage, and reports one line per node (removed with bytes freed, no such copy, busy, unreachable, or does not support drop). Works when the local folder is already deleted: the copy is named from the nearest existing parent's canonical path plus the rest. With no arguments it drops the configured checkout's copy. A copy still used by a session or a running command answers busy and nothing is removed; `wait_secs` waits that long for it first. Git worktree copies (`<folder>--wt-*`) are never touched. Nothing is synced or placed first, and a node that never held the copy gets none.".to_string(),
+            description: "Remove one checkout mirror with its target, indexes and metadata from each node. Deleted worktree paths use the last local sync record. For older copies or live worktrees pass the exact worktree key. With no arguments this drops the configured main checkout. Busy copies remain untouched. Set wait_secs to wait for active use to end. Returns one result per node.".to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "Checkout path whose copy to drop; it may no longer exist. Not with `key`." },
-                    "key": { "type": "string", "description": "A copy name as it is on the nodes: `<folder>--<8 hex digits>`. Not with `path`." },
+                    "key": { "type": "string", "description": "Exact `<folder>--<8 hex digits>` or `<repo>--wt-<8 hex digits>`. Omit `path`." },
                     "wait_secs": { "type": "integer", "minimum": 0, "description": "Wait up to this many seconds for a running session or command to end before answering busy (default 0: busy at once)" }
                 }
             }),

@@ -8,11 +8,11 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! The node's side of `drop`: a client hands back the main copy it keeps here, by its key.
+//! The node's side of `drop`: a client hands back one copy by its exact key.
 //!
 //! The key is the copy's directory name in the storage root. The handler looks the copy up
 //! without creating anything (it never goes through `resolve_server_workspace`), refuses a key
-//! that is not a single plain name or that names a worktree copy, waits for a session or a
+//! that is not a single plain name or has a malformed worktree suffix, waits for a session or a
 //! running command to end when asked to, and takes the copy away only through
 //! [`claim_for_removal`], so a command that enters it meanwhile is never broken. Worktree copies
 //! recorded against the base are left alone.
@@ -36,8 +36,7 @@ fn answer(outcome: DropOutcome, bytes_freed: u64, reason: Option<String>) -> Dro
     }
 }
 
-/// Why `key` is not the key of a main copy, or `None` when it is one: a single plain name, no
-/// `..`, no separators, not hidden, not a worktree copy.
+/// A single plain name. Worktrees require the full, generated hash.
 pub(crate) fn refusal(key: &str) -> Option<&'static str> {
     if key.is_empty() {
         Some("the key is empty")
@@ -47,8 +46,12 @@ pub(crate) fn refusal(key: &str) -> Option<&'static str> {
         Some("the key contains `..`")
     } else if key.starts_with('.') {
         Some("the key starts with a dot")
-    } else if key.contains("--wt-") {
-        Some("the key names a worktree copy, not a main copy")
+    } else if let Some((folder, hash)) = key.rsplit_once("--wt-")
+        && (folder.is_empty()
+            || hash.len() != 8
+            || !hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    {
+        Some("expected <repo>--wt-<8 lowercase hex digits>")
     } else if !matches!(
         Path::new(key).components().collect::<Vec<_>>().as_slice(),
         [Component::Normal(_)]

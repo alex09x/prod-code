@@ -229,6 +229,7 @@ async fn push_workspace_sync_inner(
                     }
                 }
             }
+            super::receipt::remember(root, identity);
             return Ok(outcome);
         }
     }

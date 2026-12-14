@@ -253,6 +253,19 @@ async fn an_unknown_or_unfit_key_creates_nothing() {
 }
 
 #[tokio::test]
+async fn an_exact_worktree_drop_preserves_the_parent_and_sibling() {
+    let mut node = serve().await;
+    let parent = node.copy_with_target("app--0123abcd");
+    let sibling = node.copy_with_target("app--wt-9876abcd");
+    let selected = node.copy_with_target("app--wt-1234abcd");
+    let resp = node.drop_key("app--wt-1234abcd", 0).await;
+    assert_eq!(resp.outcome, DropOutcome::Removed, "{resp:?}");
+    assert!(!selected.exists());
+    assert!(parent.join("target/debug/app").is_file());
+    assert!(sibling.join("target/debug/app").is_file());
+}
+
+#[tokio::test]
 async fn a_worktree_copy_recorded_against_the_base_is_left_alone() {
     let mut node = serve().await;
     node.copy_with_target("app--0123abcd");

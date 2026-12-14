@@ -40,7 +40,7 @@ fn folder_name(canonical: &Path) -> &str {
         .unwrap_or("workspace")
 }
 
-fn path_hash(canonical: &Path) -> u32 {
+pub(super) fn path_hash(canonical: &Path) -> u32 {
     stable_hash(canonical.to_string_lossy().as_bytes()) as u32
 }
 
@@ -113,7 +113,7 @@ fn cache_dir() -> PathBuf {
     cache_dir
 }
 
-fn worktree_cache_id(root: &Path) -> String {
+pub(super) fn worktree_cache_id(root: &Path) -> String {
     let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     format!(
         "{:016x}",

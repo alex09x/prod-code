@@ -12,7 +12,8 @@ use super::*;
 use std::path::Path;
 
 #[test]
-fn only_a_main_copy_name_is_a_copy_key() {
+fn only_exact_copy_names_are_keys() {
+    assert!(is_copy_key("app--wt-0123abcd"));
     for good in ["app--0123abcd", "my--app--0123abcd", "a b--ffffffff"] {
         assert!(is_copy_key(good), "{good}");
     }
@@ -21,7 +22,9 @@ fn only_a_main_copy_name_is_a_copy_key() {
         "app--0123abc",
         "app--0123abcde",
         "app--0123ABCD",
-        "app--wt-0123abcd",
+        "app--wt-0123abc",
+        "app--wt-0123abcg",
+        "--wt-0123abcd",
         "--0123abcd",
         "../x--0123abcd",
         "a/b--0123abcd",

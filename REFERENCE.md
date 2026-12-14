@@ -234,6 +234,43 @@ For Zed there is an extension in [`editors/zed`](editors/zed/README.md). Or poin
 rust-analyzer at `prod-code lsp --language rust`, which keeps everything Zed wires to
 rust-analyzer.
 
+### VS Code
+
+After [installing the client](README.md#install), open the checkout and create
+`.vscode/mcp.json`. Replace the example address with your gateway address.
+The editor needs the client on its PATH. If you start VS Code from the Dock,
+you may need to use the absolute path to the client instead.
+
+```json
+{
+  "servers": {
+    "prod-code": {
+      "type": "stdio",
+      "command": "prod-code",
+      "args": ["mcp"],
+      "env": { "PROD_CODE_REMOTE": "192.0.2.10:9400" }
+    }
+  }
+}
+```
+
+Start the server from [VS Code's MCP controls](https://code.visualstudio.com/docs/copilot/customization/mcp-servers).
+In the Go example, ask for the definition of `Double`. The result should point
+to `double.go` on line 2. This setup uses the editor's MCP client.
+
+### Pi
+
+With the client installed and `PROD_CODE_REMOTE` set, run the following from
+the prod-code repository. For a different checkout, pass the absolute path to
+the [extension](editors/pi/index.ts) from that checkout.
+
+```sh
+pi --extension ./editors/pi/index.ts
+```
+
+The extension invokes the CLI for navigation and diagnostics. The package is
+private. It requires Pi and its TypeBox peer dependency.
+
 ## What it gives an agent
 
 Tools use the node that holds the workspace. The tables describe current source; check
@@ -522,8 +559,10 @@ configured checkout's copy.
   at once and the command exits with status 1; `--wait SECS` (`wait_secs`) waits up to that many
   seconds for the command to end first. The command also exits 1 when every node was
   unreachable. No copy anywhere is not an error: it says so and exits 0.
-- **Worktree copies are not touched.** `<folder>--wt-*` copies are left alone, and a worktree path
-  is refused.
+- For a deleted worktree, `drop --path` uses the last successful sync record on this client.
+  For older copies without that record, use `prod-code drop <repo>--wt-<8 hex digits>`
+  with the exact key printed by exec. A live worktree requires the explicit key.
+  Dropping the main checkout leaves its worktrees alone.
 - A single argument is a copy key when it looks like one (`<folder>--<8 hex digits>`), otherwise
   it must be an existing checkout path; anything else is refused before the network is touched.
   Use `--path` for a path that no longer exists.
