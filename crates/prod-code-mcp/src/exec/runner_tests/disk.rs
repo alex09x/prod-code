@@ -98,6 +98,40 @@ async fn disk_refusal_before_start_resyncs_on_a_listed_peer() {
 }
 
 #[tokio::test]
+async fn disk_refusals_with_and_without_storage_paths_are_actionable() {
+    for message in [
+        "refused: node has only 43.8 GB free (95% full)",
+        "refused: node builder has only 21.9 GB free on /srv/workspaces/app (98% full)",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let WireMessage::ExecExit(mut response) = refused() else {
+            unreachable!()
+        };
+        response.error = Some(message.into());
+        let (full, first) = gateway(vec![WireMessage::ExecExit(response)], End::Close).await;
+        let run = run_remote(
+            full,
+            root.path(),
+            None,
+            vec!["mitts".into(), "fmt".into()],
+            vec![],
+            20,
+            false,
+            |_, _| {},
+        );
+        let result = with_root_policy(root.path(), listed(full, full), run)
+            .await
+            .unwrap();
+        let error = result.exit.error.unwrap();
+        assert!(
+            error.starts_with(message) && error.contains("prod-code cluster"),
+            "{error}"
+        );
+        first.await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn no_retry_after_output_or_an_ordinary_failure() {
     for script in [vec![chunk(true, Some("started")), refused()], vec![exit(1)]] {
         let root = tempfile::tempdir().unwrap();

@@ -45,7 +45,7 @@ fn refused(message: &WireMessage) -> bool {
     error.is_some_and(|s| {
         s.starts_with("refused: node ")
             && s.contains("has only ")
-            && s.contains(" GB free on ")
+            && (s.contains(" GB free on ") || s.contains(" GB free ("))
             && s.ends_with("% full)")
     })
 }
@@ -99,13 +99,13 @@ pub(super) async fn start(
         let mut prepared = prepare_rooted(remote, root, identity, output).await?;
         let mut monitor = ExecMonitor::new(timeout);
         monitor.send(&mut prepared.framed, request.clone()).await?;
-        let first = loop {
+        let mut first = loop {
             match monitor.next(&mut prepared.framed, output).await? {
                 Some(Ok(WireMessage::Pong | WireMessage::LspPayload(_))) => continue,
                 other => break other,
             }
         };
-        if let Some(Ok(message)) = &first
+        if let Some(Ok(message)) = &mut first
             && refused(message)
         {
             tried.push(remote);
@@ -119,6 +119,17 @@ pub(super) async fn start(
                 );
                 remote = peer;
                 continue;
+            }
+            let error = match message {
+                WireMessage::ExecExit(exit) => exit.error.as_mut(),
+                WireMessage::RemoteExecResult(result) => result.error.as_mut(),
+                _ => None,
+            };
+            if let Some(error) = error {
+                error.push_str(
+                    ". The command did not start. No other eligible node was available. \
+                     Check `prod-code cluster`, free space or select a compatible node with --remote.",
+                );
             }
         }
         return Ok(Started {
