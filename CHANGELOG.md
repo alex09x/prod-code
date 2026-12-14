@@ -6,6 +6,7 @@
 Register each worker before sending it work. [Worker setup](docs/workers.md) covers SSH, local sockets, rollback and Docker. [Manual installation](docs/distribution.md) and the [agent setup guide](docs/agent-setup.md) cover the two roles (#2220, #2225).
 
 ### Fixed
+- Use `setup --ssh build-box --storage /vol/builds` to run a trial on a separate workspace disk if the home volume is low on space (#2239).
 - The test toolchain includes the Rust Intelligence fix for a private session opening while another process is writing the first index (#2229, [upstream fix](https://github.com/alex09x/rust-intelligence/pull/52)).
 - The [GitHub guide](README.md) now shows the first test, definition and build in ten languages (#2218). GitHub releases include changes from the exact tagged commit (#2223).
 

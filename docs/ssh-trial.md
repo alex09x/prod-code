@@ -48,6 +48,11 @@ the temporary workspace. The versioned binary remains. Close the second
 terminal or restore its previous environment. After a disconnect, run setup
 again and use the new exports. No login service is installed.
 
+If the gateway reports low disk space, use `--storage /vol/builds` to select
+an existing writable directory on another disk on the SSH host. Setup creates
+and removes a private subdirectory there. The versioned executable stays in
+your home directory. The gateway still checks the selected disk.
+
 If the remote port is busy, add `--gateway-port 19401`. For another host,
 start a separate trial with its own alias. For a direct connection on a
 trusted network, see [manual setup](distribution.md).

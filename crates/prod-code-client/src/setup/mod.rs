@@ -30,6 +30,9 @@ pub struct Trial {
     /// Loopback port on the gateway. Choose another if it is already in use.
     #[arg(long, default_value_t=19400, value_parser=clap::value_parser!(u16).range(1..))]
     gateway_port: u16,
+    /// Existing absolute directory on the SSH host for a private temporary workspace.
+    #[arg(long)]
+    storage: Option<String>,
     /// Verify navigation and tests in a disposable project.
     #[arg(long, value_parser = ["go", "rust"])]
     language: Option<String>,
@@ -90,6 +93,13 @@ impl Trial {
             "supply one SSH config alias such as build-box"
         );
         let version = env!("CARGO_PKG_VERSION");
+        if let Some(path) = &self.storage {
+            ensure!(
+                path.starts_with('/') && !path.chars().any(char::is_control),
+                "--storage requires an absolute path on the SSH host"
+            );
+            println!("Temporary workspace under {path}");
+        }
         let remote = self.gateway_port;
         println!(
             "{}: install verified gateway {version} in user trial storage and forward its loopback port {remote}. The gateway runs commands as the SSH user.",
@@ -102,10 +112,11 @@ impl Trial {
             .context("local port unavailable. Choose another --local-port")?;
         let local = listener.local_addr()?.to_string();
         let script = format!(
-            "python3 -u -c {} {remote} {version} {} {}",
+            "python3 -u -c {} {remote} {version} {} {} {}",
             quote(include_str!("trial.py")),
             quote(self.language.as_deref().unwrap_or("")),
-            quote(include_str!("../../../../scripts/packaging/install.sh"))
+            quote(include_str!("../../../../scripts/packaging/install.sh")),
+            quote(self.storage.as_deref().unwrap_or(""))
         );
         let mut command = Command::new("ssh");
         command
