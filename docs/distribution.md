@@ -45,6 +45,12 @@ and check [MCP tool discovery](mcp-catalog-refresh.md) after an upgrade.
 
 ## Release checks
 
+Before tagging, add one `## vX.Y.Z` section to [CHANGELOG.md](../CHANGELOG.md)
+with the fixes, behavior changes and any upgrade steps. The release workflow
+reads that section from the tagged commit. It rejects a missing, empty or
+duplicate section. A dry run prints the notes. Publication checks the draft
+and public text against the generated notes and keeps the download instructions.
+
 [Native builds](../scripts/ci/build-native.sh) check the version and architecture.
 The [glibc gate](../scripts/packaging/glibc_compat.py) inspects ELF version needs,
 including weak references. A missing or unreadable version table cannot prove
