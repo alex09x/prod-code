@@ -44,6 +44,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check install instructions and translations offline
+        run: python3 scripts/ci/check_guide.py
       - uses: ./.github/actions/install-mitts
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

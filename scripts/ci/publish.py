@@ -147,6 +147,7 @@ if __name__ == "__main__":
     root = Path(os.environ["RUNNER_TEMP"])
     out = root / "release"
     manifest = collect(root / "incoming", out)
+    subprocess.run(["python3", "scripts/ci/check_guide.py", str(out)], check=True)
     print(manifest)
     if os.environ.get("PUBLISH_RELEASE") == "true":
         publish(os.environ["RELEASE_TAG"], out)
