@@ -1,14 +1,34 @@
-<!-- translation-source: sha256:4c33a9ff0928cc5416610cc2090d4ac42d2f4a36b881a361bd2f03361363cf35 -->
-[English @ 4c33a9ff](../README.md)
+<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
+[English @ 482488f7](../README.md)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/ignite-dark.svg">
+    <img src="../assets/ignite-light.svg" width="308" alt="prod-code">
+  </picture>
+</p>
+<h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+<p align="center">Mantenha o editor e o Git no notebook. Outra máquina indexa o código, compila o projeto e executa os testes.</p>
+<p align="center"><a href="#install"><strong>Início rápido</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ Ver demonstração</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">Referência</a></p>
+
+[![Ver demonstração — prod-code](../assets/demo.webp)](https://prod.codes/prod-code/demo.mp4?v=ignite-mix2)
 
 [English](https://github.com/alex09x/prod-code/blob/main/README.md) · [Русский](https://github.com/alex09x/prod-code/blob/main/readme/README.ru.md) · [简体中文](https://github.com/alex09x/prod-code/blob/main/readme/README.zh-CN.md) · [Español](https://github.com/alex09x/prod-code/blob/main/readme/README.es.md) · **Português (Brasil)** · [日本語](https://github.com/alex09x/prod-code/blob/main/readme/README.ja.md) · [Deutsch](https://github.com/alex09x/prod-code/blob/main/readme/README.de.md) · [Français](https://github.com/alex09x/prod-code/blob/main/readme/README.fr.md) · [한국어](https://github.com/alex09x/prod-code/blob/main/readme/README.ko.md) · [العربية](https://github.com/alex09x/prod-code/blob/main/readme/README.ar.md)
 
-# prod-code
+## O que volta ao editor
 
-Edite no notebook. Uma segunda máquina mantém uma cópia do projeto, responde a consultas sobre o código e executa testes. Neste exemplo em Go, você verá um teste falhar, irá até a definição e corrigirá uma linha.
+**LSP / MCP / CLI** → `prod-code` → `prod-code-server` → `gopls` · `ridx` · `go` · `cargo`
+
+| prod-code | CLI |
+|---|---|
+| Ir para a definição → `double.go:2:6` | `prod-code def --symbol Double` |
+| Executar um teste → `got 5` → `PASS` | `prod-code test TestDouble` |
+| Compilar o pacote | `prod-code exec -- go build ./...` |
 
 <a id="install"></a>
 ## Instalação
+
+[Instalação manual](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 Há [binários](https://github.com/alex09x/prod-code/releases/latest) de cliente e servidor para GNU/Linux x86-64 e ARM64 (glibc 2.35+) e macOS com Apple Silicon. Instale Go 1.22+ e uma versão compatível do `gopls` na máquina de compilação. O notebook precisa do Git.
 
@@ -64,6 +84,16 @@ Em `double.go`, troque `n + 2` por `n * 2`, salve e repita o teste. Agora ele de
 ```sh
 prod-code test TestDouble
 ```
+
+## Uma execução do exemplo
+
+Cliente e gateway rodaram na mesma máquina Linux ARM64 via loopback. Os tempos incluem a inicialização de cada processo e excluem a latência entre máquinas.
+
+| Teste com falha | Definição | Teste aprovado |
+|---:|---:|---:|
+| 1.30 s | 0.66 s | 0.65 s |
+
+Go 1.27.1 · gopls 0.23.0 · [Reproduzir](../scripts/ci/native_smoke.py) · `python3 scripts/ci/native_smoke.py v0.3.76 --demo`
 
 ## Editores e agentes
 

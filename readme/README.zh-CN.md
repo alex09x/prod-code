@@ -1,14 +1,34 @@
-<!-- translation-source: sha256:4c33a9ff0928cc5416610cc2090d4ac42d2f4a36b881a361bd2f03361363cf35 -->
-[English @ 4c33a9ff](../README.md)
+<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
+[English @ 482488f7](../README.md)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/ignite-dark.svg">
+    <img src="../assets/ignite-light.svg" width="308" alt="prod-code">
+  </picture>
+</p>
+<h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+<p align="center">编辑器和 Git 工作区留在笔记本上。另一台机器负责索引代码、构建项目和运行测试。</p>
+<p align="center"><a href="#install"><strong>快速开始</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ 观看演示</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">参考手册</a></p>
+
+[![观看演示 — prod-code](../assets/demo.webp)](https://prod.codes/prod-code/demo.mp4?v=ignite-mix2)
 
 [English](https://github.com/alex09x/prod-code/blob/main/README.md) · [Русский](https://github.com/alex09x/prod-code/blob/main/readme/README.ru.md) · **简体中文** · [Español](https://github.com/alex09x/prod-code/blob/main/readme/README.es.md) · [Português (Brasil)](https://github.com/alex09x/prod-code/blob/main/readme/README.pt-BR.md) · [日本語](https://github.com/alex09x/prod-code/blob/main/readme/README.ja.md) · [Deutsch](https://github.com/alex09x/prod-code/blob/main/readme/README.de.md) · [Français](https://github.com/alex09x/prod-code/blob/main/readme/README.fr.md) · [한국어](https://github.com/alex09x/prod-code/blob/main/readme/README.ko.md) · [العربية](https://github.com/alex09x/prod-code/blob/main/readme/README.ar.md)
 
-# prod-code
+## 编辑器收到的结果
 
-在笔记本上编辑代码。另一台机器保存项目副本，响应代码查询并运行测试。下面用一个失败的 Go 测试演示如何跳转到定义并修改一行代码。
+**LSP / MCP / CLI** → `prod-code` → `prod-code-server` → `gopls` · `ridx` · `go` · `cargo`
+
+| prod-code | CLI |
+|---|---|
+| 跳转到定义 → `double.go:2:6` | `prod-code def --symbol Double` |
+| 运行单个测试 → `got 5` → `PASS` | `prod-code test TestDouble` |
+| 构建包 | `prod-code exec -- go build ./...` |
 
 <a id="install"></a>
 ## 安装
+
+[手动安装](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 客户端和网关均提供适用于 GNU/Linux x86-64 和 ARM64（glibc 2.35+）以及 Apple Silicon 版 macOS 的[预编译文件](https://github.com/alex09x/prod-code/releases/latest)。请在构建机上安装 Go 1.22+ 和兼容的 `gopls`。笔记本需要 Git。
 
@@ -64,6 +84,16 @@ prod-code def --symbol Double
 ```sh
 prod-code test TestDouble
 ```
+
+## 示例实测一次
+
+客户端和网关在同一台 Linux ARM64 机器上通过回环接口通信。每条命令的耗时包含进程启动时间，不包含机器间的网络延迟。
+
+| 修复前测试 | 查找定义 | 修复后测试 |
+|---:|---:|---:|
+| 1.30 s | 0.66 s | 0.65 s |
+
+Go 1.27.1 · gopls 0.23.0 · [复现](../scripts/ci/native_smoke.py) · `python3 scripts/ci/native_smoke.py v0.3.76 --demo`
 
 ## 编辑器和智能体
 

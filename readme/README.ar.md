@@ -1,14 +1,34 @@
-<!-- translation-source: sha256:4c33a9ff0928cc5416610cc2090d4ac42d2f4a36b881a361bd2f03361363cf35 -->
-[English @ 4c33a9ff](../README.md)
+<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
+[English @ 482488f7](../README.md)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/ignite-dark.svg">
+    <img src="../assets/ignite-light.svg" width="308" alt="prod-code">
+  </picture>
+</p>
+<h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+<p align="center">احتفظ بالمحرر ونسخة Git على حاسوبك المحمول. يتولى جهاز آخر فهرسة الشيفرة وبناء المشروع وتشغيل الاختبارات.</p>
+<p align="center"><a href="#install"><strong>البدء السريع</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ شاهد العرض</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">المرجع</a></p>
+
+[![شاهد العرض — prod-code](../assets/demo.webp)](https://prod.codes/prod-code/demo.mp4?v=ignite-mix2)
 
 [English](https://github.com/alex09x/prod-code/blob/main/README.md) · [Русский](https://github.com/alex09x/prod-code/blob/main/readme/README.ru.md) · [简体中文](https://github.com/alex09x/prod-code/blob/main/readme/README.zh-CN.md) · [Español](https://github.com/alex09x/prod-code/blob/main/readme/README.es.md) · [Português (Brasil)](https://github.com/alex09x/prod-code/blob/main/readme/README.pt-BR.md) · [日本語](https://github.com/alex09x/prod-code/blob/main/readme/README.ja.md) · [Deutsch](https://github.com/alex09x/prod-code/blob/main/readme/README.de.md) · [Français](https://github.com/alex09x/prod-code/blob/main/readme/README.fr.md) · [한국어](https://github.com/alex09x/prod-code/blob/main/readme/README.ko.md) · **العربية**
 
-# prod-code
+## ما الذي يعود إلى المحرر؟
 
-حرّر الشيفرة على حاسوبك المحمول. يحتفظ جهاز ثانٍ بنسخة من المشروع ويجيب عن استعلامات الشيفرة ويشغّل الاختبارات. في مثال Go التالي ستنتقل من اختبار فاشل إلى تعريف الدالة وتصحّح سطرًا واحدًا.
+**LSP / MCP / CLI** → `prod-code` → `prod-code-server` → `gopls` · `ridx` · `go` · `cargo`
+
+| prod-code | CLI |
+|---|---|
+| الانتقال إلى التعريف → `double.go:2:6` | `prod-code def --symbol Double` |
+| تشغيل اختبار واحد → `got 5` → `PASS` | `prod-code test TestDouble` |
+| بناء الحزمة | `prod-code exec -- go build ./...` |
 
 <a id="install"></a>
 ## التثبيت
+
+[التثبيت اليدوي](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 تتوفر [ملفات تنفيذية](https://github.com/alex09x/prod-code/releases/latest) للعميل والبوابة على GNU/Linux بمعماريتي x86-64 وARM64 مع glibc 2.35+، وعلى macOS بمعالجات Apple Silicon. ثبّت Go 1.22+ وإصدارًا متوافقًا من `gopls` على جهاز البناء. يحتاج الحاسوب المحمول إلى Git.
 
@@ -64,6 +84,16 @@ prod-code def --symbol Double
 ```sh
 prod-code test TestDouble
 ```
+
+## نتائج تشغيل المثال مرة واحدة
+
+عمل العميل والبوابة على جهاز Linux ARM64 واحد عبر واجهة الاسترجاع المحلية. تشمل مدة كل أمر بدء العملية ولا تشمل زمن انتقال الشبكة بين جهازين.
+
+| الاختبار قبل الإصلاح | التعريف | الاختبار بعد الإصلاح |
+|---:|---:|---:|
+| 1.30 s | 0.66 s | 0.65 s |
+
+Go 1.27.1 · gopls 0.23.0 · [إعادة التجربة](../scripts/ci/native_smoke.py) · `python3 scripts/ci/native_smoke.py v0.3.76 --demo`
 
 ## المحرّرات والوكلاء
 

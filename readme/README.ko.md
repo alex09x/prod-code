@@ -1,14 +1,34 @@
-<!-- translation-source: sha256:4c33a9ff0928cc5416610cc2090d4ac42d2f4a36b881a361bd2f03361363cf35 -->
-[English @ 4c33a9ff](../README.md)
+<!-- translation-source: sha256:482488f779f8008b75340db3fcab7eb23bf0ffac0fa37ef37a8f2cb97161f59a -->
+[English @ 482488f7](../README.md)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/ignite-dark.svg">
+    <img src="../assets/ignite-light.svg" width="308" alt="prod-code">
+  </picture>
+</p>
+<h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+<p align="center">편집기와 Git 작업 트리는 노트북에 두세요. 다른 컴퓨터가 코드 색인과 빌드, 테스트를 처리합니다.</p>
+<p align="center"><a href="#install"><strong>빠른 시작</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ 데모 보기</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">참조 문서</a></p>
+
+[![데모 보기 — prod-code](../assets/demo.webp)](https://prod.codes/prod-code/demo.mp4?v=ignite-mix2)
 
 [English](https://github.com/alex09x/prod-code/blob/main/README.md) · [Русский](https://github.com/alex09x/prod-code/blob/main/readme/README.ru.md) · [简体中文](https://github.com/alex09x/prod-code/blob/main/readme/README.zh-CN.md) · [Español](https://github.com/alex09x/prod-code/blob/main/readme/README.es.md) · [Português (Brasil)](https://github.com/alex09x/prod-code/blob/main/readme/README.pt-BR.md) · [日本語](https://github.com/alex09x/prod-code/blob/main/readme/README.ja.md) · [Deutsch](https://github.com/alex09x/prod-code/blob/main/readme/README.de.md) · [Français](https://github.com/alex09x/prod-code/blob/main/readme/README.fr.md) · **한국어** · [العربية](https://github.com/alex09x/prod-code/blob/main/readme/README.ar.md)
 
-# prod-code
+## 편집기로 돌아오는 결과
 
-노트북에서 코드를 편집하세요. 다른 컴퓨터가 프로젝트 사본을 보관하고 코드 조회에 응답하며 테스트를 실행합니다. Go 테스트가 실패하면 함수 정의로 이동해 한 줄을 고쳐 봅니다.
+**LSP / MCP / CLI** → `prod-code` → `prod-code-server` → `gopls` · `ridx` · `go` · `cargo`
+
+| prod-code | CLI |
+|---|---|
+| 정의로 이동 → `double.go:2:6` | `prod-code def --symbol Double` |
+| 테스트 하나 실행 → `got 5` → `PASS` | `prod-code test TestDouble` |
+| 패키지 빌드 | `prod-code exec -- go build ./...` |
 
 <a id="install"></a>
 ## 설치
+
+[수동 설치](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 클라이언트와 게이트웨이 모두 GNU/Linux x86-64 및 ARM64(glibc 2.35+), Apple Silicon 기반 macOS용 [바이너리](https://github.com/alex09x/prod-code/releases/latest)를 제공합니다. 빌드 머신에 Go 1.22+와 호환되는 `gopls`를 설치하세요. 노트북에는 Git이 필요합니다.
 
@@ -64,6 +84,16 @@ prod-code def --symbol Double
 ```sh
 prod-code test TestDouble
 ```
+
+## 예제 1회 실행 결과
+
+클라이언트와 게이트웨이를 같은 Linux ARM64 컴퓨터에서 루프백으로 연결했습니다. 각 명령의 실행 시간에는 프로세스 시작 시간이 포함되며 컴퓨터 간 네트워크 지연은 제외됩니다.
+
+| 수정 전 테스트 | 정의 검색 | 수정 후 테스트 |
+|---:|---:|---:|
+| 1.30 s | 0.66 s | 0.65 s |
+
+Go 1.27.1 · gopls 0.23.0 · [재현 방법](../scripts/ci/native_smoke.py) · `python3 scripts/ci/native_smoke.py v0.3.76 --demo`
 
 ## 편집기와 에이전트
 
