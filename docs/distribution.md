@@ -17,23 +17,83 @@ binaries, without system packages, disk images or service units.
 
 ## Check a download by hand
 
-Choose a release tag and download the file for your role and its `SHA256SUMS`
-from that same release. For example, on Linux x86-64, in an empty directory:
+On each machine, open the same [release](https://github.com/alex09x/prod-code/releases/latest).
+Download `SHA256SUMS` and the file for that machine from the table above.
+Use an empty directory. You can use a browser or the commands below.
+
+Set `binary=prod-code` on the laptop or `binary=prod-code-server` on the build
+machine. The example uses v0.3.76. When choosing a newer release, change
+`tag` on both machines. The commands run in a subshell so a failed check
+stops the installation without closing your terminal.
 
 ```sh
-base=https://github.com/alex09x/prod-code/releases/latest/download
-file=prod-code-x86_64-unknown-linux-gnu
-curl -fLO "$base/$file"
-curl -fLO "$base/SHA256SUMS"
-awk -v file="$file" '$2 == file {print}' SHA256SUMS | sha256sum -c - &&
-  install -Dm755 "$file" "$HOME/.local/bin/prod-code"
+binary=prod-code
+tag=v0.3.76
+(
+  set -eu
+  case "$binary" in prod-code|prod-code-server) ;; *) exit 1 ;; esac
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
+    Linux-aarch64|Linux-arm64) target=aarch64-unknown-linux-gnu ;;
+    Darwin-arm64) target=aarch64-apple-darwin ;;
+    *) echo 'Unsupported platform' >&2; exit 1 ;;
+  esac
+  file="$binary-$target"
+  base="https://github.com/alex09x/prod-code/releases/download/$tag"
+  curl -fsSLo "$file" "$base/$file"
+  curl -fsSLo SHA256SUMS "$base/SHA256SUMS"
+  expected=$(awk -v name="$file" 'NF == 2 && $2 == name {print $1}' SHA256SUMS)
+  if [ "$target" = aarch64-apple-darwin ]; then
+    actual=$(shasum -a 256 < "$file")
+    codesign --verify --strict -R '=anchor apple generic and certificate leaf[subject.OU] = "284V2M3LN9" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$file"
+  else
+    actual=$(sha256sum < "$file")
+  fi
+  [ "${actual%% *}" = "$expected" ] || { echo 'Checksum mismatch' >&2; exit 1; }
+  chmod 755 "$file"
+  banner=$("./$file" --version)
+  [ "$(printf '%s\n' "$banner" | tail -n 1)" = "$binary ${tag#v}" ] || exit 1
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 "$file" "$HOME/.local/bin/$binary"
+)
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-On macOS use `shasum -a 256` and verify the Developer ID signature.
-The [installer](../scripts/packaging/install.sh) checks both automatically on macOS.
+If you downloaded both files in a browser, omit the two curl commands.
+The [installer](../scripts/packaging/install.sh) performs these checks automatically.
 It accepts `client` (the default) or `server`. Set `VERSION` to an available
 release tag to pin both machines. Set `PROD_CODE_INSTALL_DIR` to override
 `$HOME/.local/bin`. It needs curl and either sha256sum or shasum.
+
+## Connect the two machines
+
+Install the compiler and language server on the build machine. The [Go example](../README.md#install)
+needs Go 1.22+ and gopls. For Rust, see [the toolchain guide](build-node-toolchains.md).
+Use a trusted network and replace `192.0.2.10` with the gateway's private IP.
+Only allow trusted clients to reach TCP 9400. They can upload source and run
+commands as the gateway user. Choose a writable storage directory with room
+for project copies and build outputs.
+
+On the build machine, leave this process running in the foreground.
+
+```sh
+prod-code-server --version
+prod-code-server --bind 192.0.2.10:9400 --storage "$HOME/prod-code-workspaces"
+```
+
+On the laptop, check that the versions match and the selected gateway answers.
+
+```sh
+prod-code --version
+export PROD_CODE_REMOTE=192.0.2.10:9400
+prod-code status --remote "$PROD_CODE_REMOTE" --pin-node remote
+```
+
+Expect a healthy status from your chosen endpoint. Check the address, firewall
+and running gateway if the connection fails. In an existing cluster, keep
+`--remote "$PROD_CODE_REMOTE" --pin-node remote` on test and build commands
+to prevent placement on a different machine. Stop the foreground gateway with
+Ctrl-C after the trial.
 
 ## Updates
 
