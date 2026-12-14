@@ -173,6 +173,28 @@ pub fn loaded_index_busy(
 /// the caller reads why instead of its own bare timeout (#2090-#2093).
 pub const RIDX_GATE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Renames need a fresh index. Give them the configured wait (at most 30 s),
+/// while ordinary navigation can use the loaded index after the shorter gate.
+pub(super) fn gate_wait(method: &str, configured: std::time::Duration) -> std::time::Duration {
+    if method == "textDocument/rename" {
+        configured.min(std::time::Duration::from_secs(30))
+    } else {
+        configured.min(RIDX_GATE_WAIT)
+    }
+}
+
+#[test]
+fn rename_can_wait_for_a_rebuild_without_extending_navigation() {
+    use std::time::Duration;
+    let wait = Duration::from_secs(30);
+    assert_eq!(gate_wait("textDocument/rename", wait), wait);
+    assert_eq!(gate_wait("textDocument/definition", wait), RIDX_GATE_WAIT);
+    assert_eq!(
+        gate_wait("textDocument/rename", Duration::ZERO),
+        Duration::ZERO
+    );
+}
+
 /// Why an index answer of a `ridx/status` result cannot become final by waiting: a root whose
 /// last build failed, or a status without its `roots`. A root not built yet is not a failure:
 /// [`index_building`] waits for it.

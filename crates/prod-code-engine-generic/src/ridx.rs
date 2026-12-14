@@ -284,7 +284,7 @@ impl GenericLspEngine {
         }
         // One deadline bounds the whole wait: every status request and every pause gets only
         // what is left of it.
-        let wait = self.config.index_wait.min(RIDX_GATE_WAIT);
+        let wait = status::gate_wait(method, self.config.index_wait);
         let deadline = tokio::time::Instant::now() + wait;
         let behind_after = |behind: String| {
             anyhow!(
