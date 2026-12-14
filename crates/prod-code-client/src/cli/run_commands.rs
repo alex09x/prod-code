@@ -82,7 +82,7 @@ pub enum RunCommands {
         #[arg(long, default_value_t = false)]
         events: bool,
     },
-    /// Lint the workspace remotely (Rust: clippy -D warnings through Mitts by default, through Cargo with `[rust] runner = "cargo"`; golangci-lint or go vet, ruff,
+    /// Lint the workspace remotely (Rust: Clippy through Mitts by default, through Cargo with `[rust] runner = "cargo"`; golangci-lint or go vet, ruff,
     /// eslint / biome, clang-tidy) with structured findings.
     Lint {
         /// The crate, package or directory to run in (a nested project, or one member of a
