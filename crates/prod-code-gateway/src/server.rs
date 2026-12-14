@@ -173,10 +173,7 @@ pub(crate) async fn run_announcing(
         .filter(|p| !p.is_empty())
         .map(String::from)
         .collect();
-    let advertise = cli
-        .advertise
-        .clone()
-        .unwrap_or_else(|| detect_advertise_addr(bound, peers.first().map(String::as_str)));
+    let advertise = cli.advertise.clone().unwrap_or_else(|| bound.to_string());
     *state.advertise.write().await = advertise.clone();
     state.metrics.set_node(&advertise);
     {

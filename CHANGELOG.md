@@ -2,6 +2,9 @@
 
 ## v0.4.0
 
+### Removed
+- UDP worker discovery and the `Gossip` message have been removed. Old heartbeats are rejected. Register every worker explicitly. Scripts reading `prod-code cluster --json` should use `nodes` instead of `gossip.nodes`.
+
 ### Changed
 - The gateway listens on loopback by default. Use SSH to reach a remote worker or configure mutual TLS before binding to a network interface. Review existing service arguments before upgrading.
 - Worker selection uses explicitly configured endpoints. Cached addresses and multicast announcements no longer register machines.

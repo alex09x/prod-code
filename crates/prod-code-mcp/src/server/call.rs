@@ -109,12 +109,12 @@ where
         }
         Err(e) => return Err(e),
     };
-    // Gateway unreachable before dispatch — try UDP discovery to find a live node.
+    // Retry only on a configured worker after a pre-dispatch failure.
     tracing::warn!(
         old_gateway = %remote,
         error = %e,
         tool = tool_name,
-        "gateway unreachable, running UDP discovery"
+        "gateway unreachable, checking configured workers"
     );
     let old = *remote;
     let search = rediscover(old, workspace_root.to_path_buf());
@@ -141,7 +141,7 @@ where
     tracing::info!(
         old = %old,
         new = %new_addr,
-        "re-placed to a live gateway via UDP discovery"
+        "selected another configured gateway"
     );
     // Retry the tool call on the new node with the same deadline, and say that it moved.
     let note = relocation_note(old, new_addr, &e);

@@ -8,8 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! How a running command reads in status answers and cluster gossip. Those go to every peer
-//! and status caller, so a value that looks like a credential is replaced, and the line is
+//! Command summaries appear in gateway status replies. Credential-shaped values are masked and the line is
 //! bounded; the command itself runs with its real arguments (#1484).
 
 /// The longest display line; the rest is cut at a character boundary.
@@ -134,7 +133,7 @@ fn display_arg(arg: &str, after_secret_flag: bool) -> String {
     without_url_secrets(arg).unwrap_or_else(|| arg.to_string())
 }
 
-/// The command as status and gossip show it: credential-shaped values replaced, at most
+/// The status display masks credential-shaped values and keeps at most
 /// [`MAX_DISPLAY`] bytes.
 pub(crate) fn display_command(command: &[String]) -> String {
     let mut shown = Vec::with_capacity(command.len());
@@ -274,7 +273,7 @@ mod tests {
         );
     }
 
-    /// What status answers and gossip carry comes from this table, so it is checked there.
+    /// Status replies use this table, so check the stored text directly.
     #[test]
     fn the_running_command_table_never_holds_the_secret() {
         let command: Vec<String> = ["tool", "--token", "SENTINEL-8"]

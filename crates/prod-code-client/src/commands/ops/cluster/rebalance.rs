@@ -79,7 +79,7 @@ pub(super) async fn ask_rebalance_cluster(
     }
 
     let mut selected = None;
-    // Preview every holder before any redirect so conflicting gossip cannot move sessions
+    // Preview every holder before any redirect so conflicting replies cannot move sessions
     // to different targets.
     let previews = join_all(holders.iter().map(|holder| {
         prod_code_mcp::cluster::ask_placement_preview(*holder, workspace_name, engine, required_os)

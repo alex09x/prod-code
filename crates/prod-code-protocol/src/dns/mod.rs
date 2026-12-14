@@ -8,10 +8,23 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! Lightweight DNS & Service Discovery for prod-code cluster (*.code.internal).
-//!
-//! Provides embedded DNS/mDNS resolution, project-to-node mapping, SRV record
-//! encoding/decoding (RFC 1035 / RFC 2782), and zero-configuration cluster discovery (Phase 5.2).
+//! Resolve synthetic names against a supplied list of workers.
+
+/// Routing data for one explicitly configured endpoint.
+#[derive(Clone, Debug)]
+pub struct DiscoveredNode {
+    pub addr: std::net::SocketAddr,
+    pub load_per_cpu: f64,
+    pub mem_avail_mb: u64,
+    pub workspaces: Vec<LoadedWorkspace>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LoadedWorkspace {
+    pub name: String,
+    pub engine: String,
+    pub sessions: u32,
+}
 
 mod smart;
 mod types;

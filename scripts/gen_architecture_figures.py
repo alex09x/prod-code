@@ -19,7 +19,7 @@ RING, RING_FILL = "#c0392b", "#fdecea"      # Primary server
 NET, NET_FILL = "#1d4ed8", "#e8efff"        # Blue: Network, 10GbE, Protocol Bridges
 OK, OK_FILL = "#2e7d32", "#e8f5e9"          # Green: Shadow Validation, Passing Tests
 PURPLE, PURPLE_FILL = "#6f42c1", "#f3e8ff"  # Purple: AI Agents, Language Servers
-AMBER, AMBER_FILL = "#b45309", "#fef3c7"    # Amber: Telemetry, Gossip Router
+AMBER, AMBER_FILL = "#b45309", "#fef3c7"    # Worker status
 
 def esc(t):
     return str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -85,7 +85,7 @@ def write(name: str, s: Sequence[str]) -> None:
 # ==============================================================================
 W, H = 960, 480
 s = head(W, H, "Architecture: developer workstation to 9-node cluster, isolated worktree overlays",
-         "Mirroring over mounting · Base64 delta sync · In-memory shadow validation · Gossip routing")
+         "Incremental sync · Private sockets · Registered workers")
 
 # Left: Workstation Panel
 s.append(panel(16, 56, 310, 260, "developer workstation (0% CPU load)"))
@@ -110,7 +110,7 @@ s.append(f"<text x='420' y='88' text-anchor='middle' fill='{NET}' font-weight='b
 s.append(arrow(312, 232, 514, 232, "Base64 delta", NET, "n"))
 s.append(arrow(514, 166, 312, 166, "AST responses", NET, "n"))
 s.append(f"<text x='420' y='125' text-anchor='middle' fill='{NET}' font-size='10'>RPC: :9400</text>")
-s.append(f"<text x='420' y='140' text-anchor='middle' fill='{NET}' font-size='10'>Gossip: :9401 UDP</text>")
+s.append(f"<text x='420' y='140' text-anchor='middle' fill='{NET}' font-size='10'>SSH / mTLS</text>")
 s.append(f"<text x='420' y='198' text-anchor='middle' fill='{MUTED}' font-size='10'>rendezvous hashing</text>")
 s.append(f"<text x='420' y='212' text-anchor='middle' fill='{MUTED}' font-size='10'>failover on dead node</text>")
 s.append(f"<text x='420' y='265' text-anchor='middle' fill='{NET}' font-weight='bold' font-size='11'>&lt; 1 ms RTT</text>")
@@ -118,7 +118,7 @@ s.append(f"<text x='420' y='280' text-anchor='middle' fill='{MUTED}' font-size='
 
 # Right: Cluster Node Panel
 s.append(panel(514, 56, 430, 260, "cluster gateway node (1 of 9 · 355 cpus total)"))
-s.append(box(526, 86, 120, 38, "gossip router", "UDP broadcast", fill=AMBER_FILL, stroke=AMBER))
+s.append(box(526, 86, 120, 38, "worker status", "private socket", fill=AMBER_FILL, stroke=AMBER))
 s.append(arrow(646, 105, 676, 105))
 s.append(box(676, 86, 134, 38, "worktree mirror", "<repo>--wt-<hash>", fill="white", stroke=INK))
 s.append(arrow(810, 105, 836, 105))
@@ -207,7 +207,7 @@ write("shadow-validation-pipeline.svg", s)
 # ==============================================================================
 W, H = 960, 460
 s = head(W, H, "Production cluster: 9 nodes, 355 cores, language-aware routing",
-         "Decentralized UDP gossip (:9401) · Automatic node placement · Specialized Darwin routing")
+         "Registered workers · Explicit routes · Language-aware placement")
 
 # Panels
 s.append(panel(16, 56, 250, 250, "client dispatch"))
@@ -222,7 +222,7 @@ s.append(box(30, 212, 222, 44, "nested path router", "e.g. path: 'swift/Package.
 s.append(box(324, 86, 290, 50, "128c Linux aarch64 (Ampere Altra)", "Heavy Polyglot: Rust, Go, C++, Python\nload: 0.05/cpu · 10GbE LAN", fill=RING_FILL, stroke=RING))
 s.append(box(624, 86, 306, 50, "192c Linux x86_64 (Zen 5 & Zen 4)", "6 Nodes × 32 Cores · NVMe storage & RAM\nHigh-throughput compilation & parallel tests", fill=NET_FILL, stroke=NET))
 s.append(box(324, 146, 290, 50, "35c macOS Apple Silicon (M-series)", "Mac Studio (24c) + MacBook Pro (11c)\nDedicated: Swift, sourcekit-lsp, xcodebuild", fill=PURPLE_FILL, stroke=PURPLE))
-s.append(box(624, 146, 306, 50, "decentralized UDP gossip (:9401)", "heartbeats every 5s · load, memory, status\nzero master SPOF · instant failover", fill=AMBER_FILL, stroke=AMBER))
+s.append(box(624, 146, 306, 50, "per-user coordinator", "local sockets and SSH forwards\nperiodic worker status checks", fill=AMBER_FILL, stroke=AMBER))
 s.append(box(324, 206, 606, 44, "observability: Prometheus (:9401/metrics) · Pushgateway (:9091) · VictoriaMetrics & Grafana", "Events logged to events-YYYY-MM-DD.jsonl · p50/p95 latency audit via `prod-code metrics`", fill="white", stroke=GRID, bold=False, size=10))
 
 s.append(f"<text x='627' y='278' text-anchor='middle' fill='{MUTED}' font-size='10'>Sequential cluster binary rollout via scripts/cluster-rollout.py</text>")
@@ -235,12 +235,12 @@ for x, val, label in [
     (28, "128 cores", "Ampere Altra aarch64"),
     (250, "192 cores", "AMD Zen 4/5 x86_64"),
     (480, "35 cores", "Apple Silicon Darwin"),
-    (710, "5 seconds", "decentralized gossip interval"),
+    (710, "5 seconds", "worker status interval"),
 ]:
     s.append(f"<text x='{x}' y='{y}' fill='{INK}' font-weight='bold' font-size='14'>{esc(val)}</text>")
     s.append(f"<text x='{x}' y='{y + 16}' fill='{MUTED}' font-size='11'>{esc(label)}</text>")
 
-s.append(para(28, 380, "Gateways broadcast UDP status packets every 5 seconds. Workspaces are assigned using rendezvous ordering (highest-random-weight) with stickiness so warm compilation caches stay resident. If a request targets a nested SwiftPM package inside a Rust repo, the placement engine automatically reroutes that specific execution to an Apple Silicon macOS node without disrupting primary workspace placement.", 125))
+s.append(para(28, 380, "Register each worker explicitly. The coordinator maintains SSH forwards and local sockets. The client chooses an eligible endpoint for the project and can reuse a previous placement while that worker remains registered and available.", 125))
 
 write("cluster-topology.svg", s)
 

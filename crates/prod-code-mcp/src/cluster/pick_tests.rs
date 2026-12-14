@@ -87,17 +87,16 @@ async fn issue_1807_pinned_dns_candidates_do_not_follow_unlisted_placement() {
     let ordinary = pick_node_with(&candidates, "ordinary", Some("rust"), None, None)
         .await
         .unwrap();
+    assert!(candidates.contains(&ordinary));
+    assert_ne!(ordinary, outside.addr);
     assert_eq!(
-        ordinary, outside.addr,
-        "the fixture must offer an unlisted node"
+        first.placements.load(Ordering::SeqCst) + second.placements.load(Ordering::SeqCst),
+        0
     );
-    let previous =
-        first.placements.load(Ordering::SeqCst) + second.placements.load(Ordering::SeqCst);
-    assert!(previous > 0);
 
     let pinned = tokio::time::timeout(
         std::time::Duration::from_secs(3),
-        pick_node_policy(&candidates, "pinned", Some("rust"), None, None, false),
+        pick_pinned_node(&candidates, "pinned", Some("rust"), None),
     )
     .await
     .expect("pinned candidate probing must remain bounded")
@@ -105,7 +104,7 @@ async fn issue_1807_pinned_dns_candidates_do_not_follow_unlisted_placement() {
     assert!(candidates.contains(&pinned));
     assert_eq!(
         first.placements.load(Ordering::SeqCst) + second.placements.load(Ordering::SeqCst),
-        previous,
+        0,
         "a pinned lookup must not request active cluster placement"
     );
 }
@@ -117,7 +116,7 @@ async fn issue_1807_pinned_address_fallback_only_probes_the_given_host() {
     let nodes = [refused, live.addr];
     let selected = tokio::time::timeout(
         std::time::Duration::from_secs(3),
-        pick_node_policy(&nodes, "dual-stack-pin", Some("rust"), None, None, false),
+        pick_pinned_node(&nodes, "dual-stack-pin", Some("rust"), None),
     )
     .await
     .expect("address fallback must remain bounded")
@@ -137,15 +136,8 @@ async fn issue_1807_explicit_loopback_does_not_use_saved_other_node() {
     )
     .unwrap();
     let loopback: SocketAddr = "127.0.0.1:9400".parse().unwrap();
-    let selected = pick_node_policy(
-        &[loopback],
-        "pinned",
-        None,
-        None,
-        Some(&placement_file),
-        false,
-    )
-    .await
-    .unwrap();
+    let selected = pick_node_with(&[loopback], "pinned", None, None, Some(&placement_file))
+        .await
+        .unwrap();
     assert_eq!(selected, loopback);
 }

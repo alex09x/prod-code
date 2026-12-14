@@ -24,7 +24,7 @@ use tokio_util::codec::Framed;
 use super::placement::{load_placement, placement_path, save_placement};
 use super::routing::PROBE_TIMEOUT;
 
-/// Asks one node for the cluster as it sees it (gossip view).
+/// Fetch a worker's status and loaded workspaces.
 pub async fn cluster_view(addr: SocketAddr) -> Result<ClusterResponse> {
     let stream = tokio::time::timeout(PROBE_TIMEOUT, prod_code_protocol::transport::connect(addr))
         .await

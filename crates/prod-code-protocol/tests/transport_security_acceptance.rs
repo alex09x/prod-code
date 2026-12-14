@@ -20,20 +20,16 @@
 //! 6. Secret hygiene: environment variable scrubbing, restrictive key permissions (0600),
 //!    and absence of private keys from debug representations.
 //! 7. TLS handshake & warm-request latency overhead against plaintext baseline (< 1ms).
-//! 8. Discovery security: replay resistance via challenge nonces, HMAC forgery rejection,
-//!    and privacy-preserving minimal announcements.
+//! 8. Obsolete peer announcements cannot be decoded.
 
 use std::io::Write;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use futures_util::{SinkExt, StreamExt};
 use prod_code_protocol::codec::ProdCodeCodec;
-use prod_code_protocol::discovery::{
-    format_minimal_node_line, format_node_line_with_nonce, format_probe_with_nonce, generate_nonce,
-    inspect_probe, parse_node_line_with_auth_and_nonce,
-};
+
 use prod_code_protocol::messages::{
     AuthToken, FileDelta, ReadFileRequest, ReadFileResponse, SyncRequest, SyncResponse, WireMessage,
 };
@@ -1495,98 +1491,18 @@ async fn test_tls_handshake_and_warm_request_overhead_benchmark() {
     );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 8. Discovery Replay Resistance, HMAC Forgery Rejection, and Privacy
-// ─────────────────────────────────────────────────────────────────────────────
-
 #[test]
-fn test_forged_or_replayed_discovery_rejected() {
-    let token = "cluster-secret-discovery-key";
-    let nonce = generate_nonce().unwrap();
-    let sender_ip: IpAddr = "192.0.2.100".parse().unwrap();
-
-    // 1. Legitimate probe and reply with 128-bit challenge nonce
-    let probe = format_probe_with_nonce(Some(token), Some(&nonce));
-    let parsed_nonce = inspect_probe(&probe, Some(token)).unwrap();
-    assert_eq!(parsed_nonce.as_deref(), Some(nonce.as_str()));
-
-    let workspaces = vec![("proj-a".to_string(), "rust".to_string(), 2)];
-    let legitimate_reply = format_node_line_with_nonce(
-        "192.0.2.100:9400",
-        "rust,go",
-        1024,
-        0.05,
-        16,
-        64000,
-        32000,
-        2,
-        &workspaces,
-        Some(token),
-        Some(&nonce),
-    );
-
-    let parsed_node = parse_node_line_with_auth_and_nonce(
-        &legitimate_reply,
-        Some(token),
-        Some(sender_ip),
-        Some(&nonce),
-    )
-    .expect("legitimate announcement must authenticate");
-    assert_eq!(parsed_node.workspaces.len(), 1);
-    assert_eq!(parsed_node.workspaces[0].name, "proj-a");
-    assert_eq!(parsed_node.nonce.as_deref(), Some(nonce.as_str()));
-
-    // 2. Replayed announcement with expired / different nonce fails
-    let attacker_stale_nonce = generate_nonce().unwrap();
-    assert!(
-        parse_node_line_with_auth_and_nonce(
-            &legitimate_reply,
-            Some(token),
-            Some(sender_ip),
-            Some(&attacker_stale_nonce)
-        )
-        .is_none(),
-        "replayed announcement with mismatched nonce MUST be rejected"
-    );
-
-    // 3. Forged routing fields (e.g. modified available RAM to falsely attract traffic) fails HMAC
-    let mut tokens: Vec<&str> = legitimate_reply.split_whitespace().collect();
-    // Tamper with mem_avail_mb (index 8)
-    tokens[8] = "999999";
-    let tampered_reply = tokens.join(" ");
-    assert!(
-        parse_node_line_with_auth_and_nonce(
-            &tampered_reply,
-            Some(token),
-            Some(sender_ip),
-            Some(&nonce)
-        )
-        .is_none(),
-        "forged announcement with tampered routing telemetry MUST be rejected by HMAC"
-    );
-
-    // 4. Cross-host IP spoofing fails
-    let spoofed_ip: IpAddr = "192.0.2.1".parse().unwrap();
-    assert!(
-        parse_node_line_with_auth_and_nonce(
-            &legitimate_reply,
-            Some(token),
-            Some(spoofed_ip),
-            Some(&nonce)
-        )
-        .is_none(),
-        "spoofed IP address MUST be rejected"
-    );
-
-    // 5. Privacy: Minimal periodic multicast strips workspace names and detailed telemetry
-    let minimal_line = format_minimal_node_line("192.0.2.100:9400", "rust,go", Some(token));
-    let minimal_node =
-        parse_node_line_with_auth_and_nonce(&minimal_line, Some(token), Some(sender_ip), None)
-            .expect("minimal announcement must parse");
-    assert!(
-        minimal_node.workspaces.is_empty(),
-        "minimal multicast announcement must NOT disclose workspace names"
-    );
-    assert_eq!(minimal_node.rss_mb, 0);
-    assert_eq!(minimal_node.mem_total_mb, 0);
+fn retired_peer_frames_cannot_update_workers() {
+    let old = serde_json::json!({
+        "type": "Gossip",
+        "payload": {
+            "addr": "127.0.0.1:9000",
+            "status": prod_code_protocol::StatusResponse::default(),
+            "workspaces": [], "peers": ["127.0.0.1:9001"], "sent_at_ms": 1
+        }
+    });
+    let error = serde_json::from_value::<WireMessage>(old).unwrap_err();
+    assert!(error.to_string().contains("unknown variant"), "{error}");
+    let request: WireMessage = serde_json::from_str(r#"{"type":"ClusterRequest"}"#).unwrap();
+    assert_eq!(request, WireMessage::ClusterRequest);
 }

@@ -14,20 +14,15 @@ use super::smart::{
 };
 use super::types::{DnsAnswer, DnsQueryType, DnsQuestion, DnsRecordData, DnsSrvRecord};
 use super::wire::{format_dns_response, parse_dns_query};
-use crate::discovery::{DiscoveredNode, LoadedWorkspace};
+use super::{DiscoveredNode, LoadedWorkspace};
 use crate::messages::content_hash;
 use std::net::Ipv4Addr;
 
 fn mock_node(addr: &str, workspaces: &[(&str, &str, u32)]) -> DiscoveredNode {
     DiscoveredNode {
         addr: addr.parse().unwrap(),
-        engines: vec!["rust".into(), "go".into()],
-        rss_mb: 1024,
         load_per_cpu: 0.25,
-        cpus: 16,
-        mem_total_mb: 64000,
         mem_avail_mb: 32000,
-        sessions: 2,
         workspaces: workspaces
             .iter()
             .map(|(n, e, s)| LoadedWorkspace {
@@ -36,7 +31,6 @@ fn mock_node(addr: &str, workspaces: &[(&str, &str, u32)]) -> DiscoveredNode {
                 sessions: *s,
             })
             .collect(),
-        nonce: None,
     }
 }
 

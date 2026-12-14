@@ -140,13 +140,6 @@ pub async fn cluster_snapshot(
     required_os: Option<&str>,
     rebalance: bool,
 ) -> serde_json::Value {
-    let mut gossip = serde_json::Value::Null;
-    for node in nodes {
-        if let Ok(view) = prod_code_mcp::cluster::cluster_view(*node).await {
-            gossip = serde_json::to_value(view).unwrap_or_default();
-            break;
-        }
-    }
     let mut listed = Vec::new();
     for node in nodes {
         let started = std::time::Instant::now();
@@ -182,7 +175,7 @@ pub async fn cluster_snapshot(
     let remembered = prod_code_mcp::cluster::remembered_node(workspace_name);
     let placed_on_is_cached = remembered.is_some_and(|r| !nodes.contains(&r));
     serde_json::json!({
-        "gossip": gossip,
+
         "nodes": listed,
         "workspace": workspace_name,
         "engine": engine,
@@ -225,37 +218,7 @@ pub async fn run_cluster(
     }
     println!("⚡ prod-code cluster ({} node(s))", nodes.len());
     println!("────────────────────────────────────────────────────");
-    // The gossip view of the first node that answers: what every node holds.
-    for node in nodes {
-        if let Ok(view) = prod_code_mcp::cluster::cluster_view(*node).await {
-            println!("gossip view from {}:", view.this_node);
-            for peer in &view.nodes {
-                let ws: Vec<String> = peer
-                    .workspaces
-                    .iter()
-                    .map(|w| format!("{}[{}:{}]", w.name, w.engine, w.sessions))
-                    .collect();
-                println!(
-                    "  {:<22} {:<5} load {:>5.2}/cpu  score {:>5.2}  seen {:>3}s ago  {}",
-                    peer.addr,
-                    if peer.alive { "UP" } else { "STALE" },
-                    peer.status.load_per_cpu().unwrap_or(0.0),
-                    peer.status.congestion_score(),
-                    peer.last_seen_secs,
-                    if ws.is_empty() {
-                        "-".to_string()
-                    } else {
-                        ws.join(" ")
-                    }
-                );
-                if let Some(why) = peer.status.host.pressure() {
-                    println!("  {:<22} short: {why}", "");
-                }
-            }
-            println!("────────────────────────────────────────────────────");
-            break;
-        }
-    }
+
     let home = prod_code_mcp::cluster::rendezvous_order(nodes, workspace_name)
         .first()
         .copied();

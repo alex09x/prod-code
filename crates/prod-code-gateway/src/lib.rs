@@ -32,7 +32,6 @@ pub mod warmup;
 pub mod workspace;
 
 pub mod engines;
-pub(crate) mod gossip;
 pub(crate) mod janitor_task;
 pub(crate) mod lsp;
 pub mod runner;
@@ -41,10 +40,10 @@ pub mod server;
 pub mod session;
 pub mod state;
 pub mod sync;
+pub(crate) mod worker_status;
 
 pub use detect::detect_engine;
 pub use engines::*;
-pub(crate) use gossip::*;
 pub(crate) use janitor_task::*;
 pub(crate) use lsp::*;
 pub use metrics::MetricsEventLevel;
@@ -54,6 +53,7 @@ pub use server::*;
 pub use session::*;
 pub use state::*;
 pub use sync::*;
+pub(crate) use worker_status::*;
 
 pub(crate) use anyhow::{Context, Result};
 pub(crate) use clap::Parser;
@@ -62,12 +62,12 @@ pub(crate) use futures_util::{SinkExt, StreamExt};
 pub(crate) use prod_code_protocol::path::file_uri;
 pub(crate) use prod_code_protocol::{
     AnyStream, ClusterResponse, ExecChanges, ExecChunk, ExecExit, ExecRequest, FileDelta,
-    FileStamp, HandshakeResponse, LoadedWorkspaceInfo, NodeGossip, PathTranslator, PeerInfo,
-    PlaceRequest, PlaceResponse, ProdCodeCodec, RemoteExecCommand, RemoteExecFormat,
-    RemoteExecLanguage, RemoteExecRequest, RemoteExecResult, RemoteExecStream, RemoteExecTestEvent,
-    ScrubSecrets, StatusResponse, SyncProbeRequest, SyncProbeResponse, SyncRequest, SyncResponse,
-    WireMessage, content_hash, negotiate_protocol_version, parse_cargo_json_event,
-    parse_go_test_json_event, path::uri_or_path,
+    FileStamp, HandshakeResponse, LoadedWorkspaceInfo, PathTranslator, PeerInfo, PlaceRequest,
+    PlaceResponse, ProdCodeCodec, RemoteExecCommand, RemoteExecFormat, RemoteExecLanguage,
+    RemoteExecRequest, RemoteExecResult, RemoteExecStream, RemoteExecTestEvent, ScrubSecrets,
+    StatusResponse, SyncProbeRequest, SyncProbeResponse, SyncRequest, SyncResponse, WireMessage,
+    content_hash, negotiate_protocol_version, parse_cargo_json_event, parse_go_test_json_event,
+    path::uri_or_path,
 };
 pub(crate) use std::net::SocketAddr;
 pub(crate) use std::path::{Path, PathBuf};

@@ -11,7 +11,17 @@
 use super::*;
 use crate::tests::common::peer;
 use futures_util::StreamExt;
-use prod_code_protocol::{ClientCapabilities, HostResources, LoadedWorkspaceInfo, NodeGossip};
+use prod_code_protocol::{ClientCapabilities, HostResources, LoadedWorkspaceInfo, PeerInfo};
+
+async fn insert_peer(state: &ServerState, info: PeerInfo) {
+    state.cluster.write().await.insert(
+        info.addr.clone(),
+        crate::PeerEntry {
+            info,
+            last_seen: std::time::Instant::now(),
+        },
+    );
+}
 
 fn request(redirects: bool, redirect_count: u32) -> HandshakeRequest {
     HandshakeRequest {
@@ -51,7 +61,7 @@ fn workspace_model_unload_disconnects_even_clients_that_support_redirects() {
 }
 
 /// A peer with plenty of memory and disk, so that nothing but the case under test excludes it.
-fn roomy_peer(addr: &str, engines: &[&str], warm: &[&str]) -> NodeGossip {
+fn roomy_peer(addr: &str, engines: &[&str], warm: &[&str]) -> PeerInfo {
     let gib = 1u64 << 30;
     let mut info = peer(addr, "linux x86_64", engines, 0.05);
     info.status.host = HostResources {
@@ -59,7 +69,7 @@ fn roomy_peer(addr: &str, engines: &[&str], warm: &[&str]) -> NodeGossip {
         memory_total_bytes: Some(100 * gib),
         storage_free_millis: Some(500),
     };
-    NodeGossip {
+    PeerInfo {
         addr: addr.to_string(),
         status: info.status,
         workspaces: warm
@@ -70,8 +80,8 @@ fn roomy_peer(addr: &str, engines: &[&str], warm: &[&str]) -> NodeGossip {
                 sessions: 1,
             })
             .collect(),
-        peers: Vec::new(),
-        sent_at_ms: 0,
+        alive: true,
+        last_seen_secs: 0,
     }
 }
 
@@ -79,15 +89,15 @@ fn roomy_peer(addr: &str, engines: &[&str], warm: &[&str]) -> NodeGossip {
 async fn check(
     req: HandshakeRequest,
     serves: &[&str],
-    peers: Vec<NodeGossip>,
+    peers: Vec<PeerInfo>,
     engine: &str,
 ) -> (Option<()>, Option<WireMessage>) {
     let dir = tempfile::tempdir().unwrap();
     let mut state = ServerState::new(dir.path().join("storage"));
     state.engine_allowlist = serves.iter().map(ToString::to_string).collect();
     let state = Arc::new(state);
-    for gossip in peers {
-        state.absorb_gossip(gossip).await;
+    for info in peers {
+        insert_peer(&state, info).await;
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
@@ -212,9 +222,7 @@ async fn a_workspace_warm_on_another_node_sends_a_client_that_follows_redirects_
 async fn validation_and_rebalance_redirects_reach_only_clients_that_follow_them() {
     let dir = tempfile::tempdir().unwrap();
     let state = Arc::new(ServerState::new(dir.path().join("storage")));
-    state
-        .absorb_gossip(roomy_peer("roomy:9400", &["rust (ra_ap_ide)"], &[]))
-        .await;
+    insert_peer(&state, roomy_peer("roomy:9400", &["rust (ridx)"], &[])).await;
     let capacity = anyhow::anyhow!("capacity: this node has no memory for a new rust engine");
     let (state, capacity) = (&state, &capacity);
     let target = |req: HandshakeRequest| async move {
@@ -273,8 +281,8 @@ async fn validation_and_rebalance_redirects_reach_only_clients_that_follow_them(
     ] {
         let dir = tempfile::tempdir().unwrap();
         let state = Arc::new(ServerState::new(dir.path().join("storage")));
-        for gossip in peers {
-            state.absorb_gossip(gossip).await;
+        for info in peers {
+            insert_peer(&state, info).await;
         }
         let chosen = validation_redirect_target(&request(true, 0), &state, "rust", capacity).await;
         assert_eq!(chosen.as_deref(), expected, "{name}");
@@ -284,10 +292,8 @@ async fn validation_and_rebalance_redirects_reach_only_clients_that_follow_them(
     // handshake attempt, even when that peer has the largest admissible headroom.
     let dir = tempfile::tempdir().unwrap();
     let state = Arc::new(ServerState::new(dir.path().join("storage")));
-    state.absorb_gossip(sized("first:9400", 50, 100, &[])).await;
-    state
-        .absorb_gossip(sized("second:9400", 30, 100, &[]))
-        .await;
+    insert_peer(&state, sized("first:9400", 50, 100, &[])).await;
+    insert_peer(&state, sized("second:9400", 30, 100, &[])).await;
     assert_eq!(
         validation_redirect_target(&request(true, 0), &state, "rust", capacity)
             .await

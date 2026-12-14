@@ -19,13 +19,11 @@ pub struct ServerState {
     pub workspace_manager: Arc<WorkspaceManager>,
     /// This gateway's address as peers and clients reach it.
     pub advertise: tokio::sync::RwLock<String>,
-    /// Peers to gossip with: configured ones plus those learned from gossip.
+    /// Explicitly configured addresses for administrative requests.
     pub peers: tokio::sync::RwLock<std::collections::BTreeSet<String>>,
-    /// Latest heartbeat from every peer and when it arrived.
+    /// Status samples supplied by the local owner of this state.
     pub cluster: tokio::sync::RwLock<std::collections::HashMap<String, PeerEntry>>,
-    /// Peer addresses that were forgotten by hand, and until when: other nodes' gossip does not
-    /// bring them back before then (#1973). The peer itself speaking to this node clears an entry.
-    pub forgotten: tokio::sync::RwLock<std::collections::HashMap<String, Instant>>,
+
     /// Usage metrics (JSONL on disk + in-memory ring).
     pub metrics: Arc<metrics::Metrics>,
     /// Engines this node serves (`--engines`); empty means every installed engine.
@@ -55,9 +53,9 @@ pub(crate) const AUTH_WAIT: std::time::Duration = std::time::Duration::from_secs
 /// What a connection without the cluster's token is told before it is closed.
 pub(crate) const AUTH_REFUSED: &str = "this gateway requires the cluster's connection token: set PROD_CODE_AUTH_TOKEN to it, or PROD_CODE_AUTH_TOKEN_FILE to a file that holds it";
 
-/// A peer's latest heartbeat.
+/// A locally supplied placement sample and its age.
 pub struct PeerEntry {
-    pub gossip: NodeGossip,
+    pub info: PeerInfo,
     pub last_seen: Instant,
 }
 
@@ -83,7 +81,7 @@ impl ServerState {
             advertise: tokio::sync::RwLock::new(String::new()),
             peers: tokio::sync::RwLock::new(std::collections::BTreeSet::new()),
             cluster: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-            forgotten: tokio::sync::RwLock::new(std::collections::HashMap::new()),
+
             metrics: Arc::new(metrics::Metrics::new(metrics_dir)),
             engine_allowlist: Vec::new(),
             auth_token: None,
@@ -119,8 +117,8 @@ impl ServerState {
         filtered
     }
 
-    /// This node's heartbeat.
-    pub async fn own_gossip(&self) -> NodeGossip {
+    /// Report this worker without accepting peer announcements.
+    pub async fn cluster_view(&self) -> ClusterResponse {
         let status = self.status().await;
         let workspaces = self
             .workspace_manager
@@ -133,70 +131,11 @@ impl ServerState {
                 sessions,
             })
             .collect();
-        let peers = {
-            let cluster = self.cluster.read().await;
-            self.peers
-                .read()
-                .await
-                .iter()
-                .filter(|p| {
-                    cluster
-                        .get(*p)
-                        .map(|e| e.last_seen.elapsed() < PEER_ALIVE)
-                        .unwrap_or(false)
-                })
-                .cloned()
-                .collect()
-        };
-        NodeGossip {
-            addr: self.advertise.read().await.clone(),
+        let addr = self.advertise.read().await.clone();
+        let mut nodes = vec![PeerInfo {
+            addr: addr.clone(),
             status,
             workspaces,
-            peers,
-            sent_at_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0),
-        }
-    }
-
-    /// Records a peer's heartbeat and learns the peers it knows.
-    pub async fn absorb_gossip(&self, gossip: NodeGossip) {
-        let me = self.advertise.read().await.clone();
-        if gossip.addr.is_empty() || gossip.addr == me {
-            return;
-        }
-        {
-            // The peer itself speaking is proof it is there, whatever was decided about it; a
-            // third node merely naming it is not (#1973).
-            let mut forgotten = self.forgotten.write().await;
-            let now = Instant::now();
-            forgotten.retain(|_, until| *until > now);
-            forgotten.remove(&gossip.addr);
-            let mut peers = self.peers.write().await;
-            peers.insert(gossip.addr.clone());
-            for p in &gossip.peers {
-                if *p != me && peers.len() < 64 && !forgotten.contains_key(p) {
-                    peers.insert(p.clone());
-                }
-            }
-        }
-        self.cluster.write().await.insert(
-            gossip.addr.clone(),
-            PeerEntry {
-                gossip,
-                last_seen: Instant::now(),
-            },
-        );
-    }
-
-    /// The cluster as this node sees it, itself first.
-    pub async fn cluster_view(&self) -> ClusterResponse {
-        let own = self.own_gossip().await;
-        let mut nodes = vec![PeerInfo {
-            addr: own.addr.clone(),
-            status: own.status,
-            workspaces: own.workspaces,
             last_seen_secs: 0,
             alive: true,
         }];
@@ -204,16 +143,14 @@ impl ServerState {
         for entry in cluster.values() {
             let age = entry.last_seen.elapsed();
             nodes.push(PeerInfo {
-                addr: entry.gossip.addr.clone(),
-                status: entry.gossip.status.clone(),
-                workspaces: entry.gossip.workspaces.clone(),
                 last_seen_secs: age.as_secs(),
                 alive: age < PEER_ALIVE,
+                ..entry.info.clone()
             });
         }
         nodes[1..].sort_by(|a, b| a.addr.cmp(&b.addr));
         ClusterResponse {
-            this_node: own.addr,
+            this_node: addr,
             nodes,
         }
     }

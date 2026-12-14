@@ -62,7 +62,7 @@ pub(crate) fn status_fits(status: &StatusResponse, engine: Option<&str>, os: Opt
 }
 
 /// Plain work leaves a developer's Mac once a compatible, unpressured non-Mac
-/// answers again. Probe directly rather than trusting a stale gossip placement.
+/// answers again. Check current status before changing placement.
 pub(crate) async fn prefer_non_mac(
     nodes: &[SocketAddr],
     current: SocketAddr,

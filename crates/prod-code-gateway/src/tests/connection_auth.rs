@@ -17,35 +17,6 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio_util::codec::Framed;
 
-#[tokio::test]
-async fn own_gossip_does_not_propagate_unconfirmed_transitive_peers() {
-    let storage = tempfile::tempdir().unwrap();
-    let state = ServerState::new(storage.path().to_path_buf());
-    *state.advertise.write().await = "127.0.0.1:9400".into();
-
-    // Absorb gossip from peer A that mentions a transitive dead peer B.
-    let peer_a_gossip = NodeGossip {
-        addr: "127.0.0.1:9401".into(),
-        status: state.status().await,
-        workspaces: Vec::new(),
-        peers: vec!["127.0.0.1:9402".into()], // peer B (unconfirmed)
-        sent_at_ms: 1000,
-    };
-    state.absorb_gossip(peer_a_gossip).await;
-
-    // own_gossip should contain peer A (which is confirmed alive by absorb_gossip),
-    // but must NOT propagate peer B (which has never been directly observed alive).
-    let own = state.own_gossip().await;
-    assert!(
-        own.peers.contains(&"127.0.0.1:9401".to_string()),
-        "confirmed peer A must be gossiped"
-    );
-    assert!(
-        !own.peers.contains(&"127.0.0.1:9402".to_string()),
-        "unconfirmed peer B must NOT be propagated transitively"
-    );
-}
-
 #[test]
 fn shadow_root_ownership_follows_the_last_server_state_reference() {
     let fixture = tempfile::tempdir().unwrap();

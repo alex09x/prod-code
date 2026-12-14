@@ -313,20 +313,23 @@ async fn no_node_reachable_names_why_the_first_did_not_answer() {
 }
 
 #[tokio::test]
-async fn retains_remembered_placement_when_single_seed_unsupported_or_down() {
+async fn a_cached_worker_is_eligible_only_while_registered() {
     let temp = tempfile::tempdir().unwrap();
     let placement = temp.path().join("placement.json");
-    // A developer can have a real Swift gateway on the default loopback port.
-    // Only our fake peer advertises this fixture's engine.
+    // Use a real listener on an ephemeral port so machine services cannot affect placement.
     const ENGINE: &str = "fixture-swift";
     let mac = node_on(&[ENGINE], Some("macos aarch64")).await;
     let mut remembered = Placement::default();
     remembered.workspaces.insert("ws#swift".to_string(), mac);
     save_placement(&placement, &remembered);
 
-    let dead_loopback: SocketAddr = "127.0.0.1:9400".parse().unwrap();
+    let other = node_on(&["go"], Some("linux x86_64")).await;
+    let denied = pick_node_with(&[other], "ws#swift", Some(ENGINE), None, Some(&placement))
+        .await
+        .unwrap_err();
+    assert!(denied.to_string().contains(ENGINE), "{denied}");
     let picked = pick_node_with(
-        &[dead_loopback],
+        &[other, mac],
         "ws#swift",
         Some(ENGINE),
         None,
@@ -334,8 +337,5 @@ async fn retains_remembered_placement_when_single_seed_unsupported_or_down() {
     )
     .await
     .unwrap();
-    assert_eq!(
-        picked, mac,
-        "retains remembered mac node for swift workspace"
-    );
+    assert_eq!(picked, mac);
 }

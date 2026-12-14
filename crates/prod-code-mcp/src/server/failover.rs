@@ -66,13 +66,7 @@ fn is_busy_analyzer_timeout(msg: &str) -> bool {
         || msg.contains("(including sync and engine load)")
 }
 
-/// Check the configured endpoints for a compatible live worker.
-///
-/// Routing priority:
-/// 1. Only consider nodes that support the required engine and OS (e.g., Swift requires macOS)
-/// 2. Nodes that already have the current workspace loaded (warm engine, no cold start)
-/// 3. Among those (or all candidates if none has it), pick the one with the most available memory
-///    and the lowest load.
+/// Choose a compatible live worker from the configured addresses.
 pub async fn rediscover_node(old: SocketAddr, workspace_root: &Path) -> Option<SocketAddr> {
     // A pinned workspace searches only the addresses its pin allows (#1793).
     let policy = crate::cluster::node_policy();
@@ -89,23 +83,20 @@ pub async fn rediscover_node(old: SocketAddr, workspace_root: &Path) -> Option<S
         old,
         workspace_root,
         crate::cluster::known_cluster_nodes(),
-        |_| async { Vec::new() },
         crate::cluster::node_status,
     )
     .await
 }
 
-/// [`rediscover_node`] with the known nodes, the UDP discovery and the TCP status query given.
-pub(crate) async fn rediscover_node_with<D, DF, S, SF>(
+/// Query only known endpoints, excluding the failed worker.
+pub(crate) async fn rediscover_node_with<S, SF>(
     old: SocketAddr,
     workspace_root: &Path,
     known: Option<Vec<SocketAddr>>,
-    discover: D,
+
     node_status: S,
 ) -> Option<SocketAddr>
 where
-    D: FnOnce(Vec<SocketAddr>) -> DF,
-    DF: std::future::Future<Output = Vec<prod_code_protocol::discovery::DiscoveredNode>>,
     S: Fn(SocketAddr) -> SF,
     SF: std::future::Future<Output = anyhow::Result<prod_code_protocol::StatusResponse>>,
 {
@@ -117,7 +108,6 @@ where
             }
         }
     }
-    let nodes = discover(seeds.clone()).await;
 
     // Detect required engine and OS for this workspace.
     let (subproject, detected_engine) = crate::sync::engine_project(workspace_root, workspace_root);
@@ -133,125 +123,22 @@ where
     };
     let needs_macos = detected_engine == Some("swift") || macos_cgo.is_some();
 
-    if nodes.is_empty() {
-        // Fallback: query known cluster nodes over TCP
-        let mut candidates = Vec::new();
-        for seed in seeds {
-            if seed == old {
+    let mut candidates = Vec::new();
+    for seed in seeds {
+        if seed == old {
+            continue;
+        }
+        if let Ok(st) = node_status(seed).await {
+            if needs_macos && !crate::cluster::runs_os(&st, "macos") {
                 continue;
             }
-            if let Ok(st) = node_status(seed).await {
-                if needs_macos && !crate::cluster::runs_os(&st, "macos") {
+            if let Some(engine) = detected_engine {
+                if !crate::cluster::supports_engine(&st, engine) {
                     continue;
                 }
-                if let Some(engine) = detected_engine {
-                    if !crate::cluster::supports_engine(&st, engine) {
-                        continue;
-                    }
-                }
-                candidates.push((seed, st.congestion_score()));
             }
+            candidates.push((seed, st.congestion_score()));
         }
-        return crate::cluster::choose_best_node(&candidates);
     }
-
-    // Log what we found.
-    for n in &nodes {
-        tracing::debug!(
-            addr = %n.addr,
-            engines = ?n.engines,
-            cpus = n.cpus,
-            mem_avail_mb = n.mem_avail_mb,
-            mem_total_mb = n.mem_total_mb,
-            rss_mb = n.rss_mb,
-            load = n.load_per_cpu,
-            sessions = n.sessions,
-            workspaces = n.workspaces.len(),
-            "discovered node"
-        );
-    }
-
-    // Exclude the dead node (unless it's the only one that answered).
-    let viable: Vec<_> = nodes.iter().filter(|n| n.addr != old).collect();
-    let viable = if viable.is_empty() {
-        nodes.iter().collect()
-    } else {
-        viable
-    };
-
-    // Filter by required engine and OS!
-    let candidates: Vec<_> = viable
-        .into_iter()
-        .filter(|n| {
-            if let Some(engine) = detected_engine {
-                let has_engine = n.engines.iter().any(|e| {
-                    e.as_str() == engine
-                        || e.strip_prefix(engine)
-                            .is_some_and(|rest| rest.starts_with(' '))
-                });
-                if !has_engine {
-                    return false;
-                }
-            }
-            if needs_macos {
-                let has_macos = n
-                    .engines
-                    .iter()
-                    .any(|e| e == "swift" || e.starts_with("swift "));
-                if !has_macos {
-                    return false;
-                }
-            }
-            true
-        })
-        .collect();
-
-    if candidates.is_empty() {
-        tracing::warn!(
-            engine = ?detected_engine,
-            needs_macos,
-            "no discovered nodes support the required engine/OS for this workspace"
-        );
-        return None;
-    }
-
-    // The workspace identity (directory basename) — matches what the gateway uses.
-    let ws_name = workspace_root
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("");
-
-    // Prefer a node that already has this workspace loaded (warm engine),
-    // provided it has sufficient memory (at least 512 MB available).
-    let warm: Vec<_> = candidates
-        .iter()
-        .filter(|n| n.workspaces.iter().any(|w| w.name == ws_name) && n.mem_avail_mb >= 512)
-        .copied()
-        .collect();
-
-    // Prefer nodes with at least 512 MB available memory if any exist.
-    let roomy: Vec<_> = candidates
-        .iter()
-        .filter(|n| n.mem_avail_mb >= 512)
-        .copied()
-        .collect();
-
-    let pool = if !warm.is_empty() {
-        &warm
-    } else if !roomy.is_empty() {
-        &roomy
-    } else {
-        &candidates
-    };
-
-    // Score: more available memory is better, lower load is better.
-    pool.iter()
-        .max_by(|a, b| {
-            let score_a = a.mem_avail_mb as f64 - a.load_per_cpu * 10000.0;
-            let score_b = b.mem_avail_mb as f64 - b.load_per_cpu * 10000.0;
-            score_a
-                .partial_cmp(&score_b)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|n| n.addr)
+    crate::cluster::choose_best_node(&candidates)
 }

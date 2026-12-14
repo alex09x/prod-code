@@ -116,11 +116,6 @@ pub async fn handle_client(
                 state.metrics.record(ev);
                 framed.send(WireMessage::StatusResponse(status)).await?;
             }
-            WireMessage::Gossip(gossip) => {
-                state.absorb_gossip(gossip).await;
-                let own = state.own_gossip().await;
-                framed.send(WireMessage::Gossip(own)).await?;
-            }
             WireMessage::ClusterRequest => {
                 let start = std::time::Instant::now();
                 let view = state.cluster_view().await;

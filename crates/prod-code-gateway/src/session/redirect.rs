@@ -238,7 +238,7 @@ pub(crate) async fn validation_redirect_target(
             let host = &n.status.host;
             let spare = match (host.memory_available_bytes, host.memory_total_bytes) {
                 // What the peer would admit, as `Admission::try_reserve` counts it: its limit
-                // less what is in use. The free memory it gossips has its own reservations
+                // less what is in use. Reported free memory has its own reservations
                 // taken off already, so a big, nearly full host ranks below a small idle one.
                 (Some(available), Some(total)) if total > 0 => {
                     let used = total.saturating_sub(available.min(total));

@@ -822,7 +822,7 @@ async fn validation_under_memory_pressure_redirects_to_available_cluster_peer() 
         cluster.insert(
             peer_addr.clone(),
             prod_code_gateway::PeerEntry {
-                gossip: prod_code_protocol::NodeGossip {
+                info: prod_code_protocol::PeerInfo {
                     addr: peer_addr.clone(),
                     status: prod_code_protocol::StatusResponse {
                         server_pid: 9999,
@@ -847,8 +847,8 @@ async fn validation_under_memory_pressure_redirects_to_available_cluster_peer() 
                         workspace_indexes: Vec::new(),
                     },
                     workspaces: vec![],
-                    peers: vec![],
-                    sent_at_ms: 0,
+                    alive: true,
+                    last_seen_secs: 0,
                 },
                 last_seen: std::time::Instant::now(),
             },
@@ -950,7 +950,7 @@ async fn validation_under_memory_pressure_refuses_when_redirect_count_reached() 
         cluster.insert(
             peer_addr.clone(),
             prod_code_gateway::PeerEntry {
-                gossip: prod_code_protocol::NodeGossip {
+                info: prod_code_protocol::PeerInfo {
                     addr: peer_addr.clone(),
                     status: prod_code_protocol::StatusResponse {
                         server_pid: 9999,
@@ -975,8 +975,8 @@ async fn validation_under_memory_pressure_refuses_when_redirect_count_reached() 
                         workspace_indexes: Vec::new(),
                     },
                     workspaces: vec![],
-                    peers: vec![],
-                    sent_at_ms: 0,
+                    alive: true,
+                    last_seen_secs: 0,
                 },
                 last_seen: std::time::Instant::now(),
             },
