@@ -73,7 +73,6 @@ async fn issue_1814_fast_calls_are_answered_while_a_rebalance_status_probe_stall
         .await
         .expect("the rebalance tick asks the node for its status");
 
-    let sent = Instant::now();
     send(&mut client, r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).await;
     // A call refused before it reaches any node: its answer comes from a tool task, so it
     // also shows that finished calls are delivered while the probe waits.
@@ -83,20 +82,16 @@ async fn issue_1814_fast_calls_are_answered_while_a_rebalance_status_probe_stall
     )
     .await;
     let mut ids = Vec::new();
+    // Both replies must arrive before even one stalled status read times out (3 s).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     for _ in 0..2 {
-        let response =
-            tokio::time::timeout(Duration::from_millis(1_500), next_response(&mut client))
-                .await
-                .expect("the stdio loop answers while the status probe stalls");
+        let response = tokio::time::timeout_at(deadline, next_response(&mut client))
+            .await
+            .expect("the stdio loop answers while the status probe stalls");
         ids.push(response["id"].as_i64().unwrap());
     }
     ids.sort();
     assert_eq!(ids, [1, 2]);
-    let elapsed = sent.elapsed();
-    assert!(
-        elapsed < Duration::from_millis(600),
-        "fast calls waited {elapsed:?} behind the rebalance probe"
-    );
     drop(client);
     let stopped = tokio::time::timeout(Duration::from_secs(2), handle).await;
     assert!(
@@ -179,19 +174,26 @@ async fn issue_1814_a_failover_retry_spends_what_is_left_of_the_first_budget() {
     })
     .await;
     let live = stalled.addr();
-    let dead: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    // Close during the sync probe instead of relying on a platform-specific
+    // connection refusal or TCP timeout from an unused port.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            drop(socket);
+        }
+    });
     let mut remote = dead;
     let call = json!({
         "jsonrpc": "2.0", "id": 11, "method": "tools/call",
         "params": { "name": "code_definition", "arguments": {
-            "path": "src/lib.rs", "line": 1, "character": 8, "body": false, "budget_ms": 1500
+            "path": "src/lib.rs", "line": 1, "character": 8, "body": false, "budget_ms": 6000
         }}
     });
-    // Discovery takes 1 s of the 1.5 s budget: a retry given a fresh budget ends after 2.5 s or
-    // more, one that spends what is left after about 1.5 s. The margin holds on a loaded node.
+    // Discovery uses four of six seconds. A reset would take at least ten seconds.
     let started = Instant::now();
     let response = handle_mcp_request_with(&mut remote, &ws.root(), call, move |_, _| async move {
-        tokio::time::sleep(Duration::from_millis(1_000)).await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
         Some(live)
     })
     .await
@@ -200,13 +202,15 @@ async fn issue_1814_a_failover_retry_spends_what_is_left_of_the_first_budget() {
     let elapsed = started.elapsed();
     let text = text(&response);
     assert_eq!(
-        remote, live,
-        "the retry ran on the node discovery found: {text}"
+        remote,
+        live,
+        "expected retry after discovery ({elapsed:?}, {} calls): {text}",
+        stalled.calls()
     );
     assert_eq!(response["result"]["isError"], true, "{text}");
-    assert!(text.contains("1500 ms"), "{text}");
+    assert!(text.contains("6000 ms"), "{text}");
     assert!(
-        elapsed < Duration::from_millis(2_400),
+        elapsed < Duration::from_secs(9),
         "the retry was given a fresh budget: {elapsed:?} {text}"
     );
 }

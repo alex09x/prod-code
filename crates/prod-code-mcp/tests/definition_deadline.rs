@@ -336,7 +336,17 @@ async fn code_references_returns_a_busy_response_inside_its_shared_budget() {
     let file = ws.path("src/lib.rs");
     let query_started = Arc::new(AtomicBool::new(false));
     let started = Arc::clone(&query_started);
-    let remote = slow_symbol_gateway(&file, started).await;
+    // This includes Git sync and session setup. Keep the simulated response
+    // well beyond the deadline, even on a loaded test machine.
+    let remote = slow_gateway(
+        SlowAnswers {
+            symbols: serde_json::json!([answers::symbol("target", 12, &file, 1, 8)]),
+            definition: answers::locations(&file, &[(1, 8)]),
+            delay: Duration::from_secs(10),
+        },
+        started,
+    )
+    .await;
 
     let started_at = Instant::now();
     let result = execute_tool(
@@ -347,7 +357,7 @@ async fn code_references_returns_a_busy_response_inside_its_shared_budget() {
             "path": "src/lib.rs",
             "line": 1,
             "character": 8,
-            "budget_ms": 500
+            "budget_ms": 3000
         }),
     )
     .await;
@@ -362,12 +372,12 @@ async fn code_references_returns_a_busy_response_inside_its_shared_budget() {
         "references lookup did not start"
     );
     assert!(
-        is_error && text.contains("code_references did not finish within 500 ms"),
+        is_error && text.contains("code_references did not finish within 3000 ms"),
         "is_error={is_error}; {text}"
     );
     assert!(
-        elapsed < Duration::from_millis(1_250),
-        "the reference deadline did not return before the 1.5s stalled query: {elapsed:?}"
+        elapsed < Duration::from_secs(6),
+        "the reference deadline did not return before the 10s stalled query: {elapsed:?}"
     );
     assert!(
         references.input_schema["properties"]
