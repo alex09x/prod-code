@@ -678,6 +678,14 @@ async fn canceled_real_rust_session_restores_overlay_without_retiring_another_ow
 
     canceled_task.abort();
     drop(canceled);
+    // The workspace lease can be released before the handshake's session guard.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !canceled_task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("canceled session completed its drop handlers");
     let loaded = manager.get_loaded(&server_root).await.unwrap();
     wait_for_retirement(&manager, &loaded, &client_root, 1, 1).await;
     assert_eq!(state.active_sessions.load(Ordering::Relaxed), 1);
