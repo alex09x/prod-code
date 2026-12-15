@@ -52,6 +52,10 @@ Unix socket. The coordinator checks the requested engine and OS, pressure,
 load and which worker already has the project open. Set `PROD_CODE_NODE=build-box` to
 select one. Explicit `--remote` connects independently of registrations.
 Addresses shown beside registered names are routing IDs, not TCP listeners.
+After `prod-code exec`, run `prod-code pull --list build` in the same checkout
+to list the last executor's files. A pin or worker selection still limits
+which machine can answer. For a specific registered worker, use
+`PROD_CODE_NODE=build-box prod-code pull --list build`.
 
 Run `prod-code node stop` before upgrading. Run `prod-code node start` after
 login or to restart the registered workers. Use `prod-code node serve` for

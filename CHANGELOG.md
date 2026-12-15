@@ -3,6 +3,7 @@
 ## v0.4.1 — 2026-12-14
 
 ### Fixed
+- Artifact pulls and listings follow the last build on a registered worker, including a Mac behind an SSH tunnel. Explicit pins still limit which worker can serve the files (#2252).
 - The gateway can reclaim retired workspaces that contain read-only build caches. It changes permissions only on directories it owns and leaves shared files and symlink targets alone (#2251).
 - `prod-code node list` and `prod-code cluster` exit cleanly when a reader such as `head` closes the pipe (#2247).
 - `prod-code node config` detects the Antigravity CLI as `agy` and recognizes Visual Studio Code on macOS even when its `code` launcher is missing from PATH (#2249).

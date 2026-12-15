@@ -49,6 +49,7 @@ async fn main() {
 async fn run_cli() -> Result<()> {
     let mut startup = QueryTiming::labelled("startup");
     let (mut cli, mut remote_typed, drop) = cli::argv::parse_any(env::args().collect());
+    let explicit_remote = remote_typed;
     if let Some(result) = setup::early(&mut cli, &mut remote_typed).await {
         return result;
     }
@@ -220,22 +221,7 @@ async fn run_cli() -> Result<()> {
         _ => None,
     };
     startup.mark("macos_only_cgo");
-    let artifact_node = if !pinned
-        && matches!(
-            cli.command,
-            Some(Commands::Ops(
-                OpsCommands::Pull { .. } | OpsCommands::Sync { pull: true, .. }
-            ))
-        ) {
-        cwd_root.as_deref().and_then(|root| {
-            prod_code_mcp::exec::last_exec_node(
-                &prod_code_mcp::cluster::PlacementStore::user(),
-                root,
-            )
-        })
-    } else {
-        None
-    };
+    let artifact_node = pin::artifact_node(&cli, &policy, cwd_root.as_deref(), explicit_remote)?;
     // Pinned status and shell commands need a live gateway, not the checkout's language server.
     let engine_for_pick = match cli.command.as_ref() {
         Some(
