@@ -128,3 +128,15 @@ link for new installations. A Git tag alone does not guarantee binary availabili
 
 For editor configuration see [Zed](../editors/zed/README.md) and
 [the LSP bridge](../REFERENCE.md#in-an-editor).
+
+## Updating the Homebrew tap
+
+After the three platform checks pass, the release workflow verifies all six
+downloads and saves `prod-code.rb` in the `homebrew-formula` artifact. It opens
+a pull request in `alex09x/homebrew-apps` for the latest stable release.
+Review the formula and check both executable versions before merging.
+
+Set the Actions secret `HOMEBREW_TAP_TOKEN` in the release repository with
+read and write access to Contents and Pull requests on the tap only.
+If the tap step fails, the release and formula artifact remain available.
+Rerun the failed job to reuse the version branch and pull request.
