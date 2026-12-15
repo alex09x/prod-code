@@ -48,6 +48,13 @@ async fn node(
                 let mut framed = Framed::new(socket, ProdCodeCodec::new());
                 while let Some(Ok(message)) = framed.next().await {
                     let response = match message {
+                        WireMessage::NodePinRequest(req) => {
+                            WireMessage::NodePinResponse(prod_code_protocol::NodePinResponse {
+                                accepted: true,
+                                node: req.connected_to,
+                                reason: None,
+                            })
+                        }
                         WireMessage::StatusRequest => WireMessage::StatusResponse(StatusResponse {
                             detected_engines: vec!["rust".into()],
                             cpu_count: Some(4),
@@ -187,5 +194,76 @@ async fn old_gateway_refuses_listing_without_local_writes() {
     assert!(error.contains("older gateways"), "{error}");
     assert_eq!(syncs.load(Ordering::SeqCst), 0);
     assert!(!root.path().join("evidence").exists());
+    server.abort();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn pull_uses_the_registered_executor_and_respects_overrides() {
+    use std::fs;
+    use tokio::net::{TcpStream, UnixListener};
+
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let dir = home.path().join(".prod-code/nodes");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("control.sock"), "").unwrap();
+    fs::write(
+        dir.join("workers.json"),
+        r#"[{"id":20001,"name":"other","ssh":"other","port":9400,"engines":[]},
+            {"id":20002,"name":"builder","ssh":"builder","port":9400,"engines":[]}]"#,
+    )
+    .unwrap();
+    let root = home.path().join("project");
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='example'\nversion='0.1.0'\n",
+    )
+    .unwrap();
+    let store = prod_code_mcp::cluster::PlacementStore::at(
+        home.path().join(".local/share/prod_code/placement.json"),
+    );
+    let id = "127.0.0.1:20002";
+    prod_code_mcp::exec::remember_exec_node(&store, &root, id.parse().unwrap());
+    let (addr, syncs, server) = node(false).await;
+    let listener = UnixListener::bind(dir.join("20002.sock")).unwrap();
+    let relay = tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut backend = TcpStream::connect(addr).await.unwrap();
+                let _ = tokio::io::copy_bidirectional(&mut socket, &mut backend).await;
+            });
+        }
+    });
+    let run = |args: &[&str]| {
+        let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_prod-code"));
+        cmd.current_dir(&root)
+            .env("HOME", home.path())
+            .env_remove("PROD_CODE_NODE")
+            .env_remove("PROD_CODE_PIN_NODE")
+            .env_remove("PROD_CODE_REMOTE")
+            .arg("pull")
+            .args(args)
+            .args(["--list", "evidence/run"]);
+        cmd
+    };
+    for args in [&[][..], &["--remote", id], &["--pin-node", id]] {
+        let output = run(args).output().await.unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("result.json"));
+    }
+    let single = run(&[])
+        .env("PROD_CODE_NODE", "builder")
+        .output()
+        .await
+        .unwrap();
+    assert!(single.status.success(), "{single:?}");
+    for flag in ["--remote", "--pin-node"] {
+        let out = run(&[flag, "127.0.0.1:20001"]).output().await.unwrap();
+        assert!(!out.status.success(), "{flag}: {out:?}");
+    }
+    assert_eq!(syncs.load(Ordering::SeqCst), 0);
+    assert!(!root.join("evidence").exists());
+    relay.abort();
     server.abort();
 }

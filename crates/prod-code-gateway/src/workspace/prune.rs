@@ -15,7 +15,7 @@ use super::manager::WorkspaceManager;
 use super::pin_marker::{is_pinned, log_skipped, removable};
 use super::prune_report::{PrunedCopy, dir_size_bytes, log_sweep_summary};
 use super::types::unix_now;
-use super::usage::{claim_for_removal, in_use_under, remove_leftover_tombstones};
+use super::usage::{claim_for_removal, in_use_under, remove_leftover_tombstones, remove_tombstone};
 
 /// Whether a session, a remote command or a loaded engine uses the copy at `path` or a project
 /// below it: a nested `engine_subpath` engine and a dedicated editor hold keys of their own, not
@@ -145,7 +145,7 @@ pub async fn prune_worktree_dirs_for_space(
         else {
             continue;
         };
-        match std::fs::remove_dir_all(&tombstone) {
+        match remove_tombstone(&tombstone) {
             Ok(()) => {
                 let before = share;
                 share = free(storage_root).unwrap_or(share);
@@ -206,7 +206,7 @@ pub async fn prune_stale_worktree_dirs(
         let Some(tombstone) = claim_for_removal(&path, |p| removable(p, max_age)) else {
             continue;
         };
-        match std::fs::remove_dir_all(&tombstone) {
+        match remove_tombstone(&tombstone) {
             Ok(()) => {
                 crate::sync::config_meta::remove_workspace(&path);
                 tracing::info!(
@@ -304,7 +304,7 @@ pub async fn prune_stale_main_workspace_dirs(
         };
         // The copy is already moved aside and nobody can enter it: measure it before it goes.
         let bytes = dir_size_bytes(&tombstone);
-        match std::fs::remove_dir_all(&tombstone) {
+        match remove_tombstone(&tombstone) {
             Ok(()) => {
                 crate::sync::config_meta::remove_workspace(path);
                 tracing::info!(

@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.4.1 — 2026-12-14
+
+### Fixed
+- Artifact pulls and listings follow the last build on a registered worker, including a Mac behind an SSH tunnel. Explicit pins still limit which worker can serve the files (#2252).
+- The gateway can reclaim retired workspaces that contain read-only build caches. It changes permissions only on directories it owns and leaves shared files and symlink targets alone (#2251).
+- `prod-code node list` and `prod-code cluster` exit cleanly when a reader such as `head` closes the pipe (#2247).
+- `prod-code node config` detects the Antigravity CLI as `agy` and recognizes Visual Studio Code on macOS even when its `code` launcher is missing from PATH (#2249).
+- The Rust session cancellation test waits for the canceled task to finish before checking the server's session count (#2250).
+
+### Installation
+- All ten READMEs now include a [copyable setup prompt](docs/agent-setup.md), Homebrew instructions and an SSH trial. The [worker guide](docs/workers.md) covers login services and rollback (#2246).
+- After checking all six downloads, the release workflow opens a Homebrew tap pull request for review (#2244).
+
 ## v0.4.0 — 2026-12-14
 
 ### Upgrading

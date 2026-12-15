@@ -66,3 +66,39 @@ pub fn startup_policy(
     });
     Ok(policy)
 }
+
+/// The registered worker list is a closed set, but it is not a request
+/// to place a pull on a different worker from the one that built the files.
+pub fn artifact_node(
+    cli: &crate::cli::Cli,
+    policy: &NodePolicy,
+    root: Option<&Path>,
+    explicit_remote: bool,
+) -> Result<Option<std::net::SocketAddr>> {
+    use crate::cli::{Commands, OpsCommands};
+    if !matches!(
+        cli.command,
+        Some(Commands::Ops(
+            OpsCommands::Pull { .. } | OpsCommands::Sync { pull: true, .. }
+        ))
+    ) {
+        return Ok(None);
+    }
+    let last = root
+        .and_then(|root| {
+            prod_code_mcp::exec::last_exec_node(
+                &prod_code_mcp::cluster::PlacementStore::user(),
+                root,
+            )
+        })
+        .filter(|addr| policy.allows(*addr));
+    #[cfg(unix)]
+    if explicit_remote
+        && let Some(addr) = last
+        && addr.ip().is_loopback()
+        && cli.remote.trim() == addr.to_string()
+    {
+        crate::setup::nodes::route_artifact(addr)?;
+    }
+    Ok(last)
+}

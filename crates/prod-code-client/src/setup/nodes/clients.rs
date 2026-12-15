@@ -12,6 +12,32 @@
 use super::*;
 use serde_json::json;
 
+fn executable(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+fn on_path(name: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| executable(&dir.join(name))))
+}
+
+fn installation(tool: &str, home: &Path) -> String {
+    if on_path(tool) {
+        return format!("{tool} found on PATH");
+    }
+    if tool == "code" {
+        for root in [home.join("Applications"), PathBuf::from("/Applications")] {
+            let app = root.join("Visual Studio Code.app");
+            let macos = app.join("Contents/MacOS");
+            if executable(&macos.join("Code")) || executable(&macos.join("Electron")) {
+                return format!("Found {}. No code launcher on PATH", app.display());
+            }
+        }
+    }
+    format!("{tool} not found on PATH")
+}
+
 pub(super) fn preview(client: &str, name: &str, language: &str, workers: &[Worker]) -> Result<()> {
     ensure!(
         workers.iter().any(|w| w.name == name),
@@ -28,6 +54,7 @@ pub(super) fn preview(client: &str, name: &str, language: &str, workers: &[Worke
         ),
         "claude" => ("claude", home.join(".claude.json")),
         "qwen" => ("qwen", home.join(".qwen/settings.json")),
+        "antigravity" if on_path("agy") => ("agy", home.join(".gemini/config/mcp_config.json")),
         "antigravity" => (
             "antigravity",
             home.join(".gemini/antigravity/mcp_config.json"),
@@ -36,12 +63,9 @@ pub(super) fn preview(client: &str, name: &str, language: &str, workers: &[Worke
         "zed" => ("zed", home.join(".config/zed/settings.json")),
         _ => bail!("unknown client"),
     };
-    let found = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .any(|p| p.join(tool).is_file());
     eprintln!(
-        "{} {} on PATH. {} {}. Preview only. Preserve other entries.",
-        tool,
-        if found { "found" } else { "not found" },
+        "{}. {} {}. Preview only. Preserve other entries.",
+        installation(tool, &home),
         path.display(),
         if path.exists() { "exists" } else { "absent" }
     );

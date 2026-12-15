@@ -129,6 +129,22 @@ fn valid_socket(path: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"/-._".contains(&b))
 }
 
+/// An explicit --remote bypasses coordinator discovery. A matching last
+/// executor can still be a worker ID whose transport is a private socket.
+pub(crate) fn route_artifact(addr: SocketAddr) -> Result<()> {
+    if std::env::var_os("HOME").is_none() {
+        return Ok(());
+    }
+    let dir = root()?;
+    if let Some(worker) = read(&dir)?.into_iter().find(|w| w.address() == addr) {
+        prod_code_protocol::transport::install_worker_routes(BTreeMap::from([(
+            addr,
+            worker.socket(&dir),
+        )]));
+    }
+    Ok(())
+}
+
 pub(super) fn routes() -> Result<Option<String>> {
     if std::env::var_os("HOME").is_none() {
         return Ok(None);
@@ -261,7 +277,7 @@ pub async fn run(action: &Action) -> Result<()> {
         Action::Autostart { mode } => startup::configure(mode)?,
         Action::List => {
             if workers.is_empty() {
-                println!("No registered workers");
+                crate::commands::output_line!("No registered workers");
                 return Ok(());
             }
             let online = supervisor::running(&dir).await;
@@ -287,7 +303,7 @@ pub async fn run(action: &Action) -> Result<()> {
                 } else {
                     "coordinator stopped".into()
                 };
-                println!(
+                crate::commands::output_line!(
                     "{} {} {} {}",
                     worker.name,
                     worker.address(),

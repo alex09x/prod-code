@@ -103,3 +103,24 @@ is temporary. Register a separately installed, long-running gateway.
 Trial verification with `--language` supports Go and Rust. For other
 languages setup can check status, but the agent must verify the toolchain
 separately. A configuration preview alone does not prove an editor works.
+
+## Check the client
+
+Run `prod-code node config CLIENT --node ALIAS` to preview a fragment.
+Keep a copy of the previous entry and merge just the requested change.
+Restart the client and run the same check again. When removing the
+integration, restore the previous entry and leave other servers intact.
+
+| Client | Preview | What to check in the application |
+| --- | --- | --- |
+| Codex | `codex` | Discover the tools, call `code_definition` and run `code_test` on the sample. |
+| Claude Code | `claude` | Check `claude mcp get prod-code`, then call both tools. |
+| Qwen Code | `qwen` | Check `qwen mcp list`, then call both tools. |
+| Antigravity | `antigravity` | For the CLI, check `agy mcp list`, then call both tools. |
+| VS Code | `vscode` | The preview configures MCP. For LSP, [configure the language client](../REFERENCE.md#in-an-editor) and jump to a definition. |
+| Zed | `zed` | Select the [language server](../editors/zed/README.md) and jump to a definition. |
+
+In the 0.4.0 integration checks, Codex completed both calls. Zed and VS Code
+resolved a Rust definition through LSP. VS Code used a separate language
+server configuration. Claude Code, Qwen Code and Antigravity listed the
+server, but tool calls inside those clients remain unverified.

@@ -18,6 +18,20 @@ pub mod provenance;
 pub mod query;
 pub mod refactor;
 
+/// Stop a read-only listing when the pipe reader has all the rows it needs.
+macro_rules! output_line {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        if let Err(error) = writeln!(std::io::stdout().lock(), $($arg)*) {
+            if error.kind() == std::io::ErrorKind::BrokenPipe {
+                return Ok(());
+            }
+            return Err(error.into());
+        }
+    }};
+}
+pub(crate) use output_line;
+
 pub use bench::*;
 pub use common::*;
 pub use dispatch::*;
