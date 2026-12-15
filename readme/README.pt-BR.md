@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
-[English @ f246e75f](../README.md)
+<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
+[English @ b1613452](../README.md)
 
 <p align="center">
   <picture>
@@ -28,6 +28,33 @@
 <a id="install"></a>
 ## Instalação
 
+### Instalação com um agente
+
+Cole o bloco sem alterações em um agente com acesso ao terminal. Ele vai perguntar quais máquinas usar.
+
+```text
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.
+```
+
+[Guia do agente](../docs/agent-setup.md) · [Texto simples](../scripts/packaging/setup-prompt.txt)
+
+### Teste uma máquina por SSH
+
+Instale os dois programas com `brew install alex09x/apps/prod-code`. Os serviços não iniciam automaticamente. Substitua `build-box` por um alias SSH de confiança. O servidor precisa de Go e gopls. Execute o comando no notebook e mantenha o terminal aberto.
+
+`prod-code setup --ssh build-box --language go`
+
+[Adicionar máquinas e iniciar ao entrar](../docs/workers.md)
+
+### Configuração manual de duas máquinas
+
 [Instalação manual](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 Há [binários](https://github.com/alex09x/prod-code/releases/latest) de cliente e servidor para GNU/Linux x86-64 e ARM64 (glibc 2.35+) e macOS com Apple Silicon. Instale Go 1.22+ e uma versão compatível do `gopls` na máquina de compilação. O notebook precisa do Git.
@@ -39,7 +66,7 @@ Use duas máquinas confiáveis. O cliente pode copiar código e executar comando
 Baixe e leia o script nas duas máquinas antes de executá-lo. Ele verifica o SHA-256 da versão e instala o arquivo em `~/.local/bin`.
 
 ```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh
+curl -fsSLo install.sh https://prod.codes/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

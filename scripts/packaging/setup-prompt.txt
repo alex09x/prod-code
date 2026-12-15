@@ -1,9 +1,8 @@
-Set up prod-code for a temporary trial. My SSH aliases are [aliases].
-My language is [Go or Rust]. My editor or agent is [name].
-Read docs/agent-setup.md from the matching alex09x/prod-code release.
-First show the planned hosts and file changes. Ask about missing fields.
-Use only my chosen aliases and existing SSH trust. No sudo, public ports,
-permanent services or changes to other clients. Keep my repositories
-private until I explicitly choose one. Verify each host with an isolated
-test and definition lookup. Show the actual executor and how to undo
-your changes. Report partial failures separately.
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.

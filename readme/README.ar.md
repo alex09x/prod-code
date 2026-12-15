@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
-[English @ f246e75f](../README.md)
+<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
+[English @ b1613452](../README.md)
 
 <p align="center">
   <picture>
@@ -28,6 +28,33 @@
 <a id="install"></a>
 ## التثبيت
 
+### التثبيت بمساعدة وكيل
+
+انسخ النص التالي كما هو إلى وكيل يمكنه استخدام الطرفية. سيسألك عن الأجهزة التي تريد استخدامها.
+
+```text
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.
+```
+
+[دليل الوكيل](../docs/agent-setup.md) · [نص عادي](../scripts/packaging/setup-prompt.txt)
+
+### تجربة جهاز واحد عبر SSH
+
+ثبّت البرنامجين بالأمر `brew install alex09x/apps/prod-code`. لن تبدأ الخدمات تلقائيًا. استبدل `build-box` باسم SSH مستعار موثوق. يحتاج الخادم إلى Go وgopls. نفّذ الأمر التالي على الحاسوب المحمول واترك الطرفية مفتوحة.
+
+`prod-code setup --ssh build-box --language go`
+
+[إضافة أجهزة والتشغيل عند تسجيل الدخول](../docs/workers.md)
+
+### إعداد جهازين يدويًا
+
 [التثبيت اليدوي](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 تتوفر [ملفات تنفيذية](https://github.com/alex09x/prod-code/releases/latest) للعميل والبوابة على GNU/Linux بمعماريتي x86-64 وARM64 مع glibc 2.35+، وعلى macOS بمعالجات Apple Silicon. ثبّت Go 1.22+ وإصدارًا متوافقًا من `gopls` على جهاز البناء. يحتاج الحاسوب المحمول إلى Git.
@@ -39,7 +66,7 @@
 نزّل السكربت على الجهازين وراجعه قبل تشغيله. يتحقق من قيمة SHA-256 للإصدار ويثبّت الملف في `~/.local/bin`.
 
 ```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh
+curl -fsSLo install.sh https://prod.codes/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

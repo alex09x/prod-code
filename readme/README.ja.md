@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
-[English @ f246e75f](../README.md)
+<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
+[English @ b1613452](../README.md)
 
 <p align="center">
   <picture>
@@ -28,6 +28,33 @@
 <a id="install"></a>
 ## インストール
 
+### エージェントにインストールを依頼する
+
+ターミナルを操作できるエージェントに以下の文をそのまま貼り付けます。使用するマシンはエージェントが確認します。
+
+```text
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.
+```
+
+[エージェント向けガイド](../docs/agent-setup.md) · [プレーンテキスト](../scripts/packaging/setup-prompt.txt)
+
+### SSH で 1 台のホストを試す
+
+両方のコマンドをインストールします `brew install alex09x/apps/prod-code`。 サービスは起動しません。 `build-box` を信頼できる SSH エイリアスに置き換えます。ホストには Go と gopls が必要です。ノート PC で次のコマンドを実行し、ターミナルを開いたままにします。
+
+`prod-code setup --ssh build-box --language go`
+
+[ホストの追加とログイン時の起動](../docs/workers.md)
+
+### 2 台のマシンを手動で設定する
+
 [手動インストール](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 クライアントとゲートウェイの[バイナリ](https://github.com/alex09x/prod-code/releases/latest)は GNU/Linux x86-64・ARM64（glibc 2.35+）と Apple Silicon 搭載の macOS 向けです。ビルドマシンに Go 1.22+ と対応する `gopls` をインストールします。ノートパソコンには Git が必要です。
@@ -39,7 +66,7 @@
 両方のマシンでスクリプトをダウンロードし、内容を確認してから実行します。リリースの SHA-256 を照合し、`~/.local/bin` にインストールします。
 
 ```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh
+curl -fsSLo install.sh https://prod.codes/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

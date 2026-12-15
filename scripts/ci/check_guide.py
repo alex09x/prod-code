@@ -46,6 +46,13 @@ def guides():
     source = ROOT / "README.md"
     sha = digest(source)
     english = source.read_text()
+    prompt = (ROOT / "scripts/packaging/setup-prompt.txt").read_text().rstrip()
+    require(SITE + "blob/main/docs/agent-setup.md" in prompt, "missing agent guide URL")
+    fence = f"```text\n{prompt}\n```"
+    agent = ROOT / "docs/agent-setup.md"
+    guide = agent.read_text()
+    check_links(agent, guide)
+    require(fence in guide, "agent guide and plain text prompt differ")
     blocks = BLOCKS.findall(english)
     require(len(blocks) == 6, "expected six example blocks")
     for block in blocks:
@@ -60,8 +67,7 @@ def guides():
     ]:
         require(expected in english.splitlines(), f"missing example: {expected}")
     command, url = blocks[0].splitlines()[0].rsplit(" ", 1)
-    require(command == "curl -fsSLo install.sh" and url.startswith("https://")
-            and url.endswith("/alex09x/prod-code/main/scripts/packaging/install.sh"),
+    require(command == "curl -fsSLo install.sh" and url == "https://prod.codes/install.sh",
             "installer command or path changed")
     require(blocks[3].endswith("\n" + blocks[5]), "repeat the same test")
     for cmd in ["prod-code lsp --language go", "prod-code mcp", "code_definition"]:
@@ -70,6 +76,10 @@ def guides():
         path = ROOT / name
         text = path.read_text()
         check_links(path, text)
+        require(fence in text, f"{name}: missing or stale agent prompt")
+        for cmd in ["brew install alex09x/apps/prod-code",
+                    "prod-code setup --ssh build-box --language go"]:
+            require(f"`{cmd}`" in text, f"{name}: missing {cmd}")
         for other in GUIDES:
             if other != name:
                 require(f"]({SITE}blob/main/{other})" in text, f"{name}: missing {other}")

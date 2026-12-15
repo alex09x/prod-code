@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
-[English @ f246e75f](../README.md)
+<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
+[English @ b1613452](../README.md)
 
 <p align="center">
   <picture>
@@ -28,6 +28,33 @@
 <a id="install"></a>
 ## 安装
 
+### 让智能体安装
+
+将以下内容原样复制给能使用终端的智能体。它会询问你要使用哪些机器。
+
+```text
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.
+```
+
+[智能体指南](../docs/agent-setup.md) · [纯文本](../scripts/packaging/setup-prompt.txt)
+
+### 通过 SSH 试用一台主机
+
+用以下命令安装客户端和服务端 `brew install alex09x/apps/prod-code`。 安装后不会启动服务。请将 `build-box` 替换为可信的 SSH 别名。服务器上需要安装 Go 和 gopls。在笔记本上运行以下命令并保持终端打开。
+
+`prod-code setup --ssh build-box --language go`
+
+[添加主机和设置登录时启动](../docs/workers.md)
+
+### 手动配置两台机器
+
 [手动安装](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 客户端和网关均提供适用于 GNU/Linux x86-64 和 ARM64（glibc 2.35+）以及 Apple Silicon 版 macOS 的[预编译文件](https://github.com/alex09x/prod-code/releases/latest)。请在构建机上安装 Go 1.22+ 和兼容的 `gopls`。笔记本需要 Git。
@@ -39,7 +66,7 @@
 在两台机器上下载脚本，检查内容后再运行。脚本会核对发行版的 SHA-256，并将文件安装到 `~/.local/bin`。
 
 ```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh
+curl -fsSLo install.sh https://prod.codes/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

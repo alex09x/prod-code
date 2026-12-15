@@ -26,6 +26,8 @@ jobs:
             "https://api.github.com/repos/alex09x/prod-code/contents/scripts/packaging/install.sh?ref=$GITHUB_SHA" \
             -o "$RUNNER_TEMP/install.sh"
           cmp "$RUNNER_TEMP/install.sh" scripts/packaging/install.sh
+          curl -fsSL --retry 3 https://prod.codes/install.sh -o "$RUNNER_TEMP/site-install.sh"
+          cmp "$RUNNER_TEMP/site-install.sh" scripts/packaging/install.sh
           mkdir downloads
           base=https://github.com/alex09x/prod-code/releases/latest/download
           for name in SHA256SUMS $(python3 -c 'from scripts.ci.publish import EXPECTED; print(*sorted(EXPECTED))'); do
