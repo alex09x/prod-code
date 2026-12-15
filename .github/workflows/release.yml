@@ -57,12 +57,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
           COMMIT: ${{ steps.release.outputs.commit }}
         run: |
-          gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&status=success" > "$RUNNER_TEMP/ci-runs.json"
+          # The status filter can lag behind a completed run. Check the returned records instead.
+          gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push" > "$RUNNER_TEMP/ci-runs.json"
           python3 - <<'PY'
           import json, os
           from pathlib import Path
           runs = json.loads((Path(os.environ['RUNNER_TEMP']) / 'ci-runs.json').read_text())['workflow_runs']
-          assert any(r['head_sha'] == os.environ['COMMIT'] and r['head_branch'] == 'main' and r['conclusion'] == 'success' for r in runs), 'No successful main CI for the release commit'
+          for run in runs:
+              if (run['head_sha'] == os.environ['COMMIT'] and run['head_branch'] == 'main'
+                      and run['event'] == 'push' and run['status'] == 'completed'
+                      and run['conclusion'] == 'success'):
+                  print("Verified main CI", run['html_url'])
+                  break
+          else:
+              raise SystemExit("No successful main CI for the release commit")
           PY
 
   build:
