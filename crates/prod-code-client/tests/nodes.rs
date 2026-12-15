@@ -12,6 +12,47 @@
 use std::process::Command;
 
 #[test]
+fn listing_workers_when_the_reader_exits_is_not_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join(".prod-code/nodes");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for workers in [
+        "[]",
+        r#"[{"id":20000,"name":"box","ssh":"box","port":9400,"engines":[]}]"#,
+    ] {
+        std::fs::write(dir.join("workers.json"), workers).unwrap();
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let out = Command::new(env!("CARGO_BIN_EXE_prod-code"))
+            .env("HOME", home.path())
+            .args(["node", "list"])
+            .stdout(writer)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("panicked"));
+    }
+}
+
+#[test]
+fn cluster_listing_accepts_a_closed_pipe() {
+    let home = tempfile::tempdir().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out = Command::new(env!("CARGO_BIN_EXE_prod-code"))
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .args(["--remote", "127.0.0.1:9", "cluster"])
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
 fn node_config_preview_preserves_settings() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();

@@ -261,7 +261,7 @@ pub async fn run(action: &Action) -> Result<()> {
         Action::Autostart { mode } => startup::configure(mode)?,
         Action::List => {
             if workers.is_empty() {
-                println!("No registered workers");
+                crate::commands::output_line!("No registered workers");
                 return Ok(());
             }
             let online = supervisor::running(&dir).await;
@@ -287,7 +287,7 @@ pub async fn run(action: &Action) -> Result<()> {
                 } else {
                     "coordinator stopped".into()
                 };
-                println!(
+                crate::commands::output_line!(
                     "{} {} {} {}",
                     worker.name,
                     worker.address(),

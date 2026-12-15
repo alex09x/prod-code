@@ -10,6 +10,7 @@
 
 mod rebalance;
 
+use crate::commands::output_line;
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use prod_code_protocol::{ProdCodeCodec, WireMessage};
@@ -205,7 +206,7 @@ pub async fn run_cluster(
     if json {
         let snapshot =
             cluster_snapshot(nodes, workspace_name, engine, required_os, rebalance).await;
-        println!("{}", serde_json::to_string_pretty(&snapshot)?);
+        output_line!("{}", serde_json::to_string_pretty(&snapshot)?);
         return Ok(());
     }
     let rebalanced_target = if rebalance {
@@ -216,8 +217,8 @@ pub async fn run_cluster(
     if let Some((target, _, _)) = &rebalanced_target {
         prod_code_mcp::cluster::remember_placement(workspace_name, *target);
     }
-    println!("⚡ prod-code cluster ({} node(s))", nodes.len());
-    println!("────────────────────────────────────────────────────");
+    output_line!("⚡ prod-code cluster ({} node(s))", nodes.len());
+    output_line!("────────────────────────────────────────────────────");
 
     let home = prod_code_mcp::cluster::rendezvous_order(nodes, workspace_name)
         .first()
@@ -226,7 +227,7 @@ pub async fn run_cluster(
         let started = std::time::Instant::now();
         match prod_code_mcp::cluster::node_status(*node).await {
             Ok(status) => {
-                println!(
+                output_line!(
                     "{node:<22} UP    {:>6.2} ms  score {:>5.2}  load {:>5.2}/cpu ({} cpus)  uptime {}h{:02}m  workspaces {}  sessions {}  commands {}  rss {:.0} MB",
                     started.elapsed().as_secs_f64() * 1000.0,
                     status.congestion_score(),
@@ -251,40 +252,40 @@ pub async fn run_cluster(
                     (None, Some(c)) => format!(" (commit {c})"),
                     (None, None) => String::new(),
                 };
-                println!("{:<22} engines: {}{}", "", engines.join(", "), ver_suffix);
+                output_line!("{:<22} engines: {}{}", "", engines.join(", "), ver_suffix);
                 let host = status.host.describe();
                 if !host.is_empty() {
                     match status.host.pressure() {
                         Some(_) => {
-                            println!("{:<22} host: {host} — short, takes no new workspaces", "")
+                            output_line!("{:<22} host: {host} — short, takes no new workspaces", "")
                         }
-                        None => println!("{:<22} host: {host}", ""),
+                        None => output_line!("{:<22} host: {host}", ""),
                     }
                 }
             }
-            Err(e) => println!("{node:<22} DOWN  {e}"),
+            Err(e) => output_line!("{node:<22} DOWN  {e}"),
         }
     }
-    println!("────────────────────────────────────────────────────");
-    println!("Workspace:           {workspace_name}");
-    println!("Engine needed:       {}", engine.unwrap_or("(any)"));
+    output_line!("────────────────────────────────────────────────────");
+    output_line!("Workspace:           {workspace_name}");
+    output_line!("Engine needed:       {}", engine.unwrap_or("(any)"));
     if let Some(home) = home {
-        println!("Home node (hash):    {home}");
+        output_line!("Home node (hash):    {home}");
     }
     let remembered = prod_code_mcp::cluster::remembered_node(workspace_name);
     if let Some((target, ref reason, notified_sessions)) = rebalanced_target {
-        println!(
+        output_line!(
             "Rebalance:           Target selected {target} ({reason}); {notified_sessions} active session(s) notified; completion is not confirmed"
         );
     } else if rebalance {
-        println!(
+        output_line!(
             "Rebalance:           No consistent holder/target response; active migration is not reported"
         );
     }
     match remembered {
-        Some(node) if nodes.contains(&node) => println!("Placed on:           {node}"),
-        Some(node) => println!("Placed on:           {node} (cached placement)"),
-        None => println!("Placed on:           (not yet)"),
+        Some(node) if nodes.contains(&node) => output_line!("Placed on:           {node}"),
+        Some(node) => output_line!("Placed on:           {node} (cached placement)"),
+        None => output_line!("Placed on:           (not yet)"),
     }
     Ok(())
 }
