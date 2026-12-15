@@ -220,3 +220,45 @@ jobs:
           name: homebrew-formula
           path: prod-code.rb
           if-no-files-found: error
+      - name: Open the Homebrew tap pull request
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          TAP: alex09x/homebrew-apps
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Set HOMEBREW_TAP_TOKEN for the Homebrew tap}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          latest=$(gh release view --repo alex09x/prod-code --json tagName --jq .tagName)
+          if [[ "$latest" != "$TAG" ]]; then
+            echo "Skipping superseded release $TAG. Latest is $latest."
+            exit 0
+          fi
+          branch="automation/prod-code-$TAG"
+          gh repo clone "$TAP" tap -- --branch main --single-branch
+          cp prod-code.rb tap/Formula/prod-code.rb
+          cd tap
+          git add Formula/prod-code.rb
+          if git diff --cached --quiet; then
+            echo "The tap already contains $TAG."
+            exit 0
+          fi
+          if git ls-remote --exit-code origin "refs/heads/$branch"; then
+            git fetch origin "$branch"
+            git diff --exit-code --cached FETCH_HEAD -- Formula/prod-code.rb
+            test "$(git diff --name-only main...FETCH_HEAD)" = Formula/prod-code.rb
+          else
+            test "$?" = 2
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "prod-code $TAG"
+            git -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          fi
+          pr=$(gh pr list --repo "$TAP" --head "$branch" --state all --json url --jq '.[0].url // empty')
+          if [[ -n "$pr" ]]; then
+            echo "Existing pull request $pr"
+            exit 0
+          fi
+          gh pr create --repo "$TAP" --base main --head "$branch" \
+            --title "prod-code $TAG" \
+            --body "Update the client and gateway to [prod-code $TAG](https://github.com/alex09x/prod-code/releases/tag/$TAG). All six downloads match SHA256SUMS."
