@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
-[English @ f246e75f](../README.md)
+<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
+[English @ b1613452](../README.md)
 
 <p align="center">
   <picture>
@@ -28,6 +28,33 @@
 <a id="install"></a>
 ## 설치
 
+### 에이전트에게 설치 요청하기
+
+터미널을 사용할 수 있는 에이전트에게 아래 내용을 그대로 붙여 넣으세요. 에이전트가 사용할 컴퓨터를 물어봅니다.
+
+```text
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.
+```
+
+[에이전트 안내서](../docs/agent-setup.md) · [일반 텍스트](../scripts/packaging/setup-prompt.txt)
+
+### SSH로 호스트 한 대에서 시험하기
+
+다음 명령으로 두 프로그램을 설치하세요 `brew install alex09x/apps/prod-code`. 서비스는 시작되지 않습니다. `build-box` 을 신뢰하는 SSH 별칭으로 바꾸세요. 호스트에는 Go와 gopls가 필요합니다. 노트북에서 다음 명령을 실행하고 터미널을 열어 두세요.
+
+`prod-code setup --ssh build-box --language go`
+
+[호스트 추가 및 로그인 시 시작](../docs/workers.md)
+
+### 두 컴퓨터를 직접 설정하기
+
 [수동 설치](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 클라이언트와 게이트웨이 모두 GNU/Linux x86-64 및 ARM64(glibc 2.35+), Apple Silicon 기반 macOS용 [바이너리](https://github.com/alex09x/prod-code/releases/latest)를 제공합니다. 빌드 머신에 Go 1.22+와 호환되는 `gopls`를 설치하세요. 노트북에는 Git이 필요합니다.
@@ -39,7 +66,7 @@
 두 컴퓨터에서 스크립트를 내려받고 내용을 확인한 뒤 실행하세요. 릴리스의 SHA-256을 검증하고 `~/.local/bin`에 설치합니다.
 
 ```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh
+curl -fsSLo install.sh https://prod.codes/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

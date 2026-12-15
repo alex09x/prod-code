@@ -61,6 +61,80 @@ Use `prod-code node restart` to reconnect all registered workers. This interrupt
 active sessions, so finish running jobs first. See
 `~/.prod-code/nodes/coordinator.log` for SSH startup errors.
 
+## Start a remote gateway at login
+
+The laptop coordinator manages tunnels. Each remote machine needs its own
+gateway process. For a trial, `prod-code setup --ssh build-box` runs that
+process until Ctrl-C. For a persistent worker, install the server first and
+use the host's service manager. Never start two workers on the same port
+or against the same storage directory.
+
+On Linux with a systemd user manager, save this as
+`~/.config/systemd/user/prod-code-gateway.service` for a new worker.
+Adapt the executable path and PATH to the installed server and toolchain.
+An existing service may already set these and other environment variables.
+
+```ini
+[Unit]
+Description=prod-code gateway
+
+[Service]
+ExecStart=%h/.local/bin/prod-code-server --bind 127.0.0.1:9400 --storage %h/prod-code-workspaces
+Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+Run `systemctl --user daemon-reload`, then
+`systemctl --user enable --now prod-code-gateway.service`.
+Check `systemctl --user status prod-code-gateway.service` and
+`journalctl --user -u prod-code-gateway.service`. The service follows the
+user manager's lifetime. For startup before login, ask the host administrator
+about lingering. Undo with `systemctl --user disable --now prod-code-gateway.service`.
+
+On macOS use a user LaunchAgent. Save the following as
+`~/Library/LaunchAgents/codes.prod.gateway.plist` for a new worker.
+Replace every `/Users/example` with the actual home directory and adjust
+the server path if you installed with Homebrew. launchd requires absolute
+paths. Set PATH to include the language tools installed on this host.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>codes.prod.gateway</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/example/.local/bin/prod-code-server</string>
+    <string>--bind</string><string>127.0.0.1:9400</string>
+    <string>--storage</string><string>/Users/example/prod-code-workspaces</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/Users/example/.local/bin:/Users/example/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardErrorPath</key><string>/Users/example/Library/Logs/prod-code-gateway.log</string>
+</dict>
+</plist>
+```
+
+While logged in to the desktop, run
+`launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/codes.prod.gateway.plist"`.
+Check `launchctl print "gui/$(id -u)/codes.prod.gateway"` and
+`~/Library/Logs/prod-code-gateway.log`. To unload it, use
+`launchctl bootout "gui/$(id -u)/codes.prod.gateway"`. Move the plist out
+of LaunchAgents to prevent startup at the next login.
+
+On the laptop, [register the SSH alias](#a-remote-build-machine) once.
+Check `PROD_CODE_NODE=build-box prod-code status --json`. Compare
+`server_pid` to the PID from the remote service manager. Confirm the
+expected version and language tools before sending a project.
+
 ## Start at login
 
 Login startup is optional. Run these commands as the user who owns the registry.
@@ -97,6 +171,25 @@ original directory. Re-enable login startup from that directory if needed.
 Versions before 0.4.0 have no node registry. Keep their gateway on loopback
 behind SSH and follow the manual connection instructions. Retain project
 storage and SSH settings when removing a version.
+
+For example, stage one new server alongside the running version. In an
+empty directory on the build host, inspect the downloaded script first.
+
+```sh
+curl -fsSLo install.sh https://prod.codes/install.sh
+export VERSION=v0.4.0
+export PROD_CODE_INSTALL_DIR="$HOME/.local/share/prod-code/releases/$VERSION"
+sh install.sh server
+"$PROD_CODE_INSTALL_DIR/prod-code-server" --version
+```
+
+After draining the worker, change the service's executable to that absolute
+path and retain the old configuration for rollback. For systemd, reload
+the user manager and restart the unit. For launchd, unload and bootstrap
+the edited plist. On the laptop use a matching client, check the PID and
+run one disposable test through the registered alias. Continue to the next
+worker only after the test passes. If it fails, restore the saved service
+definition and previous pair, then verify their live versions again.
 
 ## Isolated Linux worker
 

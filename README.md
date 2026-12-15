@@ -25,6 +25,33 @@
 <a id="install"></a>
 ## Install
 
+### Let an agent install it
+
+Copy this block into an agent with terminal access. It will ask which machines to use. You can paste it as is.
+
+```text
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.
+```
+
+[Agent guide](docs/agent-setup.md) · [Plain text](scripts/packaging/setup-prompt.txt)
+
+### Try one host over SSH
+
+Install both commands with `brew install alex09x/apps/prod-code`. This leaves services stopped. Replace `build-box` with a trusted SSH alias. For Go, the host needs Go and gopls. Run this on your laptop and keep the terminal open.
+
+`prod-code setup --ssh build-box --language go`
+
+[Add more hosts or start at login](docs/workers.md)
+
+### Set up two machines manually
+
 [Manual installation](docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 Both roles have [native downloads](https://github.com/alex09x/prod-code/releases/latest) for GNU/Linux x86-64 and ARM64 (glibc 2.35+) and macOS on Apple Silicon. Install Go 1.22+ and a compatible `gopls` on the build machine for this example. The laptop needs Git.
@@ -36,7 +63,7 @@ Use two trusted machines. Clients can copy source and run commands as the gatewa
 On each machine, download and inspect the script before running it. It checks the release SHA-256 and installs in `~/.local/bin`.
 
 ```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh
+curl -fsSLo install.sh https://prod.codes/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

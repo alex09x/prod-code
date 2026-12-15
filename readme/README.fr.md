@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
-[English @ f246e75f](../README.md)
+<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
+[English @ b1613452](../README.md)
 
 <p align="center">
   <picture>
@@ -28,6 +28,33 @@
 <a id="install"></a>
 ## Installation
 
+### Installation avec un agent
+
+Collez ce bloc tel quel dans la conversation avec un agent qui a accès au terminal. Il vous demandera quelles machines utiliser.
+
+```text
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.
+```
+
+[Guide de l’agent](../docs/agent-setup.md) · [Texte brut](../scripts/packaging/setup-prompt.txt)
+
+### Essai sur une machine via SSH
+
+Installez les deux programmes avec `brew install alex09x/apps/prod-code`. Les services restent arrêtés. Remplacez `build-box` par un alias SSH de confiance. Installez Go et gopls sur le serveur. Lancez la commande sur le portable et laissez le terminal ouvert.
+
+`prod-code setup --ssh build-box --language go`
+
+[Ajouter des machines et démarrer à la connexion](../docs/workers.md)
+
+### Configuration manuelle de deux machines
+
 [Installation manuelle](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 Les [binaires](https://github.com/alex09x/prod-code/releases/latest) du client et de la passerelle sont disponibles pour GNU/Linux x86-64 et ARM64 (glibc 2.35+) et macOS sur Apple Silicon. Installez Go 1.22+ et une version compatible de `gopls` sur la machine de compilation. Le portable doit disposer de Git.
@@ -39,7 +66,7 @@ Utilisez deux machines de confiance. Le client peut copier le code et exécuter 
 Téléchargez et lisez le script sur chaque machine avant de le lancer. Il vérifie la somme SHA-256 de la version et installe le fichier dans `~/.local/bin`.
 
 ```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh
+curl -fsSLo install.sh https://prod.codes/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

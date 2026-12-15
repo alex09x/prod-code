@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
-[English @ f246e75f](../README.md)
+<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
+[English @ b1613452](../README.md)
 
 <p align="center">
   <picture>
@@ -28,6 +28,33 @@
 <a id="install"></a>
 ## Установка
 
+### Установка с помощью агента
+
+Скопируйте блок в чат агента с доступом к терминалу. Менять текст не нужно. Агент сам спросит, какие машины использовать.
+
+```text
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.
+```
+
+[Инструкция для агента](../docs/agent-setup.md) · [Текст промпта](../scripts/packaging/setup-prompt.txt)
+
+### Пробный запуск по SSH
+
+Установите обе команды через `brew install alex09x/apps/prod-code`. Службы при этом не запускаются. Замените `build-box` на доверенный SSH-псевдоним. На сервере нужны Go и gopls. Запустите на ноутбуке и оставьте терминал открытым.
+
+`prod-code setup --ssh build-box --language go`
+
+[Добавление серверов и автозапуск](../docs/workers.md)
+
+### Настройка двух машин вручную
+
 [Установка вручную](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 [Готовые файлы](https://github.com/alex09x/prod-code/releases/latest) для обеих ролей есть под GNU/Linux x86-64 и ARM64 (glibc 2.35+) и macOS на Apple Silicon. Установите Go 1.22+ и совместимый `gopls` на машину для сборки. На ноутбуке нужен Git.
@@ -39,7 +66,7 @@
 На обеих машинах скачайте и прочитайте скрипт перед запуском. Он проверяет SHA-256 из релиза и устанавливает файл в `~/.local/bin`.
 
 ```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh
+curl -fsSLo install.sh https://prod.codes/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

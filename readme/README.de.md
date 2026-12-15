@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:f246e75f5a9a4a337d8a85b0b47c30886382bda6f277cefdd8e77952eb6928e4 -->
-[English @ f246e75f](../README.md)
+<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
+[English @ b1613452](../README.md)
 
 <p align="center">
   <picture>
@@ -28,6 +28,33 @@
 <a id="install"></a>
 ## Installation
 
+### Installation mit einem Agenten
+
+Kopiere den Block unverändert in den Chat eines Agenten mit Terminalzugriff. Er fragt, welche Rechner er verwenden soll.
+
+```text
+Install prod-code on this computer and the build hosts I choose.
+Follow https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md
+Ask for my SSH aliases, language, editor and whether I want a trial
+or a persistent setup. Show the plan and ask before making changes.
+Use existing SSH trust and matching verified releases. Keep gateways
+private. Never request secrets in chat or overwrite unrelated settings.
+Test each host with a disposable project before using my repositories.
+Report the executor, definition and test results, failures and rollback.
+```
+
+[Anleitung für Agenten](../docs/agent-setup.md) · [Klartext](../scripts/packaging/setup-prompt.txt)
+
+### Einen Rechner über SSH testen
+
+Installiere beide Programme mit `brew install alex09x/apps/prod-code`. Die Dienste bleiben gestoppt. Ersetze `build-box` durch einen vertrauten SSH-Alias. Auf dem Zielrechner brauchst du Go und gopls. Führe den Befehl auf dem Laptop aus und lass das Terminal offen.
+
+`prod-code setup --ssh build-box --language go`
+
+[Weitere Rechner und Autostart](../docs/workers.md)
+
+### Zwei Rechner manuell einrichten
+
 [Manuelle Installation](../docs/distribution.md#check-a-download-by-hand) · [SHA256SUMS](https://github.com/alex09x/prod-code/releases/latest/download/SHA256SUMS)
 
 Für Client und Gateway gibt es [Binärdateien](https://github.com/alex09x/prod-code/releases/latest) für GNU/Linux auf x86-64 und ARM64 (glibc 2.35+) sowie macOS auf Apple Silicon. Installiere Go 1.22+ und ein passendes `gopls` auf dem Build-Rechner. Auf dem Laptop brauchst du Git.
@@ -39,7 +66,7 @@ Nutze zwei vertrauenswürdige Rechner. Der Client kann Quellcode kopieren und Be
 Lade das Skript auf beiden Rechnern herunter und lies es vor dem Start. Es prüft die SHA-256-Summe des Releases und installiert die Datei in `~/.local/bin`.
 
 ```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/alex09x/prod-code/main/scripts/packaging/install.sh
+curl -fsSLo install.sh https://prod.codes/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

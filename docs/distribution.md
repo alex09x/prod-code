@@ -15,6 +15,36 @@ Linux requires glibc 2.35 or newer. Intel Macs, musl and Windows have no native
 download. The packaging scripts are for local builds. GitHub releases ship raw
 binaries, without system packages, disk images or service units.
 
+## Homebrew
+
+On Apple Silicon or Linux x86-64 and ARM64, install both executables with
+one formula. Homebrew does not start a gateway or register any workers.
+
+```sh
+brew install alex09x/apps/prod-code
+brew test alex09x/apps/prod-code
+prod-code --version
+prod-code-server --version
+```
+
+If you already installed the client another way, check `command -v prod-code`.
+Use `"$(brew --prefix prod-code)/bin/prod-code"` to select the Homebrew copy.
+To remove only the formula, use `brew uninstall alex09x/apps/prod-code`
+after stopping services that depend on it.
+
+## Installer
+
+For a single role, download the installer into an empty directory and
+inspect it before running it. This example pins the client to v0.4.0.
+On a build host use `sh install.sh server` with the same version.
+
+```sh
+curl -fsSLo install.sh https://prod.codes/install.sh
+VERSION=v0.4.0 sh install.sh client
+export PATH="$HOME/.local/bin:$PATH"
+prod-code --version
+```
+
 ## Check a download by hand
 
 On each machine, open the same [release](https://github.com/alex09x/prod-code/releases/latest).
@@ -22,13 +52,13 @@ Download `SHA256SUMS` and the file for that machine from the table above.
 Use an empty directory. You can use a browser or the commands below.
 
 Set `binary=prod-code` on the laptop or `binary=prod-code-server` on the build
-machine. The example uses v0.3.76. When choosing a newer release, change
+machine. The example uses v0.4.0. When choosing a newer release, change
 `tag` on both machines. The commands run in a subshell so a failed check
 stops the installation without closing your terminal.
 
 ```sh
 binary=prod-code
-tag=v0.3.76
+tag=v0.4.0
 (
   set -eu
   case "$binary" in prod-code|prod-code-server) ;; *) exit 1 ;; esac
@@ -103,11 +133,15 @@ Ctrl-C after the trial.
 
 ## Updates
 
-Run `prod-code update --check` to check the client, then `prod-code update`.
-For the gateway, stop new work, let active sessions finish, install the matching
-server and restart it with the same storage and bind options. Check both version
-banners and run `prod-code status` from the client. Restart editor sessions
-and check [MCP tool discovery](mcp-catalog-refresh.md) after an upgrade.
+For a standalone client, `prod-code update --check` checks for a release.
+`prod-code update` updates only that executable. For Homebrew use
+`brew update` and `brew upgrade alex09x/apps/prod-code` on each host with
+the formula. Both files change together. Neither method restarts services.
+
+For a fleet, follow [the staged upgrade and rollback procedure](workers.md#upgrade-or-roll-back).
+Keep the previous executable paths and service definitions. A running gateway
+can report the old version even when a new file is on disk. Check the live PID
+and version, restart editor sessions and verify [MCP tools](mcp-catalog-refresh.md).
 
 ## Release checks
 
