@@ -1801,6 +1801,7 @@ dependencies = [
  "prod-code-mcp",
  "prod-code-protocol",
  "rapidfire",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

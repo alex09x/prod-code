@@ -97,6 +97,55 @@ pub(crate) fn while_claims_wait<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Retry a detached copy with read-only build caches. Only directories need
+/// write permission to unlink children. Files can be hard links into a shared
+/// cache, so their permissions must stay unchanged.
+pub(crate) fn remove_tombstone(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            use rustix::fs::{Mode, OFlags, open};
+
+            let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW;
+            let root = open(path, flags, Mode::empty())?;
+            make_cache_dirs_writable(&root, 0)?;
+            std::fs::remove_dir_all(path)
+        }
+        result => result,
+    }
+}
+
+fn make_cache_dirs_writable(dir: &std::os::fd::OwnedFd, depth: usize) -> std::io::Result<()> {
+    use rustix::fs::{Dir, FileType, Mode, OFlags, fchmod, fstat, openat};
+    use rustix::io::Errno;
+
+    if depth >= 128 {
+        return Err(std::io::Error::other("cache directory nesting limit"));
+    }
+    let stat = fstat(dir)?;
+    let mode = Mode::from_raw_mode(stat.st_mode);
+    if stat.st_uid == rustix::process::geteuid().as_raw() && !mode.contains(Mode::WUSR) {
+        fchmod(dir, mode | Mode::WUSR)?;
+    }
+    for entry in Dir::read_from(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..")
+            || !matches!(entry.file_type(), FileType::Directory | FileType::Unknown)
+        {
+            continue;
+        }
+        // Resolve one component at a time against the open parent. A link
+        // swapped in after readdir must never redirect the permission change.
+        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW;
+        match openat(dir, name, flags, Mode::empty()) {
+            Ok(child) => make_cache_dirs_writable(&child, depth + 1)?,
+            Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
 /// Deletes the copies an earlier prune moved aside but did not finish deleting.
 pub(crate) fn remove_leftover_tombstones(storage_root: &Path) {
     let Ok(entries) = std::fs::read_dir(storage_root) else {
@@ -108,8 +157,46 @@ pub(crate) fn remove_leftover_tombstones(storage_root: &Path) {
             .to_string_lossy()
             .starts_with(TOMBSTONE_PREFIX)
             && entry.file_type().is_ok_and(|t| t.is_dir())
+            && let Err(error) = remove_tombstone(&entry.path())
+            && error.kind() != std::io::ErrorKind::NotFound
         {
-            let _ = std::fs::remove_dir_all(entry.path());
+            tracing::warn!(%error, path = %entry.path().display(), "failed to remove a retired workspace");
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn pruning_readonly_cache_preserves_external_files_and_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let outside = root.join("live");
+        let copy = root.join("project");
+        let cache = copy.join("target/cache/nested");
+        fs::create_dir_all(&cache).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let file = outside.join("keep");
+        fs::write(&file, "original").unwrap();
+        fs::hard_link(&file, cache.join("shared")).unwrap();
+        symlink(&outside, cache.join("link")).unwrap();
+        symlink(&outside, root.join(".prod-code-pruning-link-1")).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
+        for dir in [&cache, cache.parent().unwrap(), &outside] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        let retired = claim_for_removal(&copy, |_| true).unwrap();
+        remove_leftover_tombstones(root);
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let outside_mode = mode(&outside);
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(outside_mode, 0o555);
+        assert_eq!(mode(&file), 0o444);
+        assert_eq!(fs::read_to_string(file).unwrap(), "original");
+        assert!(!retired.exists(), "detached read-only cache survived");
     }
 }

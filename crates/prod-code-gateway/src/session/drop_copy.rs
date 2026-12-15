@@ -17,7 +17,7 @@
 //! [`claim_for_removal`], so a command that enters it meanwhile is never broken. Worktree copies
 //! recorded against the base are left alone.
 
-use crate::workspace::usage::{claim_for_removal, in_use_under};
+use crate::workspace::usage::{claim_for_removal, in_use_under, remove_tombstone};
 use crate::*;
 use prod_code_protocol::{DropOutcome, DropWorkspaceRequest, DropWorkspaceResponse};
 use std::path::Component;
@@ -129,7 +129,7 @@ pub(crate) async fn drop_copy(
         let tombstone = tombstone.clone();
         tokio::task::spawn_blocking(move || {
             let bytes = dir_bytes(&tombstone);
-            std::fs::remove_dir_all(&tombstone).map(|()| bytes)
+            remove_tombstone(&tombstone).map(|()| bytes)
         })
         .await
     };
