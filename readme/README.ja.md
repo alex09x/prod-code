@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:d736812d8b418c2301e4b51b7ec61b42954e327df5ff5da97bf5afc24bccfa79 -->
-[English @ d736812d](../README.md)
+<!-- translation-source: sha256:4cea71980a327ecff8a0b8af3495770414678d1e521382c79ecb2823f8241cfb -->
+[English @ 4cea7198](../README.md)
 
 <p align="center">
   <picture>
@@ -133,18 +133,18 @@ MCP ではプロジェクトのディレクトリで `PROD_CODE_REMOTE` を設�
 
 ## 引用方法
 
-アーカイブされた全バージョンをまとめて引用する場合は [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284) を使用してください。v0.3.75 を引用する場合は [CITATION.cff](../CITATION.cff) を参照するか、以下の BibTeX エントリをコピーしてください。
+アーカイブされた全バージョンをまとめて引用する場合は [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284) を使用してください。v0.4.2 を引用する場合は [CITATION.cff](../CITATION.cff) を参照するか、以下の BibTeX エントリをコピーしてください。
 
 ```bibtex
-@software{panasenko_2026_25069906,
+@software{panasenko_2026_25305077,
   author       = {Panasenko, Alexander},
   title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
   month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {0.3.75},
-  doi          = {10.5281/zenodo.25069906},
-  url          = {https://doi.org/10.5281/zenodo.25069906},
+  version      = {0.4.2},
+  doi          = {10.5281/zenodo.25305077},
+  url          = {https://doi.org/10.5281/zenodo.25305077},
 }
 ```
 
