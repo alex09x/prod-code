@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
-[English @ b1613452](../README.md)
+<!-- translation-source: sha256:d736812d8b418c2301e4b51b7ec61b42954e327df5ff5da97bf5afc24bccfa79 -->
+[English @ d736812d](../README.md)
 
 <p align="center">
   <picture>
@@ -129,4 +129,25 @@ Go 1.27.1 · gopls 0.23.0 · [复现](../scripts/ci/native_smoke.py) · `python3
 
 使用 MCP 时，在项目目录中设置 `PROD_CODE_REMOTE`，通过 stdio 启动 `prod-code mcp`。用参数 `{"symbol":"Double"}` 调用 `code_definition`。网关需要安装各语言的工具。参考手册介绍了 Rust、Go、C/C++、Python、TypeScript 和 Swift 的支持情况、配置、实测数据及限制。
 
-[docs/distribution.md](../docs/distribution.md) · [REFERENCE.md](../REFERENCE.md) · [editors/zed/README.md](../editors/zed/README.md) · [editors/pi](../editors/pi) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [LICENSE-MIT](../LICENSE-MIT) · [LICENSE-APACHE](../LICENSE-APACHE)
+[docs/distribution.md](../docs/distribution.md) · [REFERENCE.md](../REFERENCE.md) · [editors/zed/README.md](../editors/zed/README.md) · [editors/pi](../editors/pi) · [CONTRIBUTING.md](../CONTRIBUTING.md)
+
+## 引用
+
+引用所有归档版本时，请使用 [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284)。引用 v0.3.75 时，请参阅 [CITATION.cff](../CITATION.cff) 或复制下方的 BibTeX 条目。
+
+```bibtex
+@software{panasenko_2026_25069906,
+  author       = {Panasenko, Alexander},
+  title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
+  month        = dec,
+  year         = 2026,
+  publisher    = {Zenodo},
+  version      = {0.3.75},
+  doi          = {10.5281/zenodo.25069906},
+  url          = {https://doi.org/10.5281/zenodo.25069906},
+}
+```
+
+## 许可证
+
+您可以选择按照 [MIT](../LICENSE-MIT) 或 [Apache 2.0](../LICENSE-APACHE) 许可证使用 prod-code。
