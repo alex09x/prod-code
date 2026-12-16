@@ -130,6 +130,20 @@ mod tests {
     }
 
     #[test]
+    fn enum_pattern_paths_do_not_hide_the_only_declaration() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("lib.rs");
+        std::fs::write(
+            &file,
+            "pub enum DefKind { Impl, Other }\n\
+             fn inspect(value: DefKind) {\n    let DefKind::Impl = value else { return };\n}\n",
+        )
+        .unwrap();
+        let hit = sole_top_level_declaration(dir.path(), "DefKind").unwrap();
+        assert_eq!((hit.path, hit.line, hit.col), (file, 1, 10));
+    }
+
+    #[test]
     fn a_name_declared_twice_or_only_as_a_member_is_left_to_the_server() {
         let dir = tempfile::Builder::new().prefix("cold").tempdir().unwrap();
         std::fs::write(
