@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
-[English @ b1613452](../README.md)
+<!-- translation-source: sha256:d736812d8b418c2301e4b51b7ec61b42954e327df5ff5da97bf5afc24bccfa79 -->
+[English @ d736812d](../README.md)
 
 <p align="center">
   <picture>
@@ -129,4 +129,25 @@ Go 1.27.1 · gopls 0.23.0 · [Reproducir](../scripts/ci/native_smoke.py) · `pyt
 
 Para usar MCP, inicia `prod-code mcp` por stdio en el directorio del proyecto con `PROD_CODE_REMOTE` definido. Llama a `code_definition` con `{"symbol":"Double"}`. El servidor necesita las herramientas de cada lenguaje. La guía de referencia cubre Rust, Go, C/C++, Python, TypeScript y Swift, la configuración, las mediciones y los límites.
 
-[docs/distribution.md](../docs/distribution.md) · [REFERENCE.md](../REFERENCE.md) · [editors/zed/README.md](../editors/zed/README.md) · [editors/pi](../editors/pi) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [LICENSE-MIT](../LICENSE-MIT) · [LICENSE-APACHE](../LICENSE-APACHE)
+[docs/distribution.md](../docs/distribution.md) · [REFERENCE.md](../REFERENCE.md) · [editors/zed/README.md](../editors/zed/README.md) · [editors/pi](../editors/pi) · [CONTRIBUTING.md](../CONTRIBUTING.md)
+
+## Cómo citar
+
+Para citar todas las versiones archivadas, usa [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284). Para la versión v0.3.75, consulta [CITATION.cff](../CITATION.cff) o copia la siguiente entrada de BibTeX.
+
+```bibtex
+@software{panasenko_2026_25069906,
+  author       = {Panasenko, Alexander},
+  title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
+  month        = dec,
+  year         = 2026,
+  publisher    = {Zenodo},
+  version      = {0.3.75},
+  doi          = {10.5281/zenodo.25069906},
+  url          = {https://doi.org/10.5281/zenodo.25069906},
+}
+```
+
+## Licencia
+
+Puedes usar prod-code bajo la licencia [MIT](../LICENSE-MIT) o [Apache 2.0](../LICENSE-APACHE), a tu elección.

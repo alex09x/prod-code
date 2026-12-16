@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
-[English @ b1613452](../README.md)
+<!-- translation-source: sha256:d736812d8b418c2301e4b51b7ec61b42954e327df5ff5da97bf5afc24bccfa79 -->
+[English @ d736812d](../README.md)
 
 <p align="center">
   <picture>
@@ -129,4 +129,25 @@ Go 1.27.1 · gopls 0.23.0 · [재현 방법](../scripts/ci/native_smoke.py) · `
 
 MCP를 사용하려면 프로젝트 디렉터리에서 `PROD_CODE_REMOTE`를 설정하고 stdio로 `prod-code mcp`를 실행하세요. `{"symbol":"Double"}` 인수로 `code_definition`을 호출하세요. 게이트웨이에는 언어별 도구가 필요합니다. 참조 문서에서 Rust, Go, C/C++, Python, TypeScript, Swift 지원 범위와 설정, 측정값, 제약 사항을 확인하세요.
 
-[docs/distribution.md](../docs/distribution.md) · [REFERENCE.md](../REFERENCE.md) · [editors/zed/README.md](../editors/zed/README.md) · [editors/pi](../editors/pi) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [LICENSE-MIT](../LICENSE-MIT) · [LICENSE-APACHE](../LICENSE-APACHE)
+[docs/distribution.md](../docs/distribution.md) · [REFERENCE.md](../REFERENCE.md) · [editors/zed/README.md](../editors/zed/README.md) · [editors/pi](../editors/pi) · [CONTRIBUTING.md](../CONTRIBUTING.md)
+
+## 인용 방법
+
+보관된 모든 버전을 함께 인용하려면 [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284)를 사용하세요. v0.3.75를 인용하려면 [CITATION.cff](../CITATION.cff)를 참조하거나 아래 BibTeX 항목을 복사하세요.
+
+```bibtex
+@software{panasenko_2026_25069906,
+  author       = {Panasenko, Alexander},
+  title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
+  month        = dec,
+  year         = 2026,
+  publisher    = {Zenodo},
+  version      = {0.3.75},
+  doi          = {10.5281/zenodo.25069906},
+  url          = {https://doi.org/10.5281/zenodo.25069906},
+}
+```
+
+## 라이선스
+
+[MIT](../LICENSE-MIT) 또는 [Apache 2.0](../LICENSE-APACHE) 중 하나를 선택하여 prod-code를 사용할 수 있습니다.

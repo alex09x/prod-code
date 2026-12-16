@@ -126,4 +126,25 @@ Go 1.27.1 · gopls 0.23.0 · [Reproduce](scripts/ci/native_smoke.py) · `python3
 
 For MCP, launch `prod-code mcp` over stdio in the checkout with `PROD_CODE_REMOTE` set. Call `code_definition` with `{"symbol":"Double"}`. The gateway needs the tools for each language. See the reference for Rust, Go, C/C++, Python, TypeScript and Swift, configuration, measurements and limitations.
 
-[docs/distribution.md](docs/distribution.md) · [REFERENCE.md](REFERENCE.md) · [editors/zed/README.md](editors/zed/README.md) · [editors/pi](editors/pi) · [CONTRIBUTING.md](CONTRIBUTING.md) · [LICENSE-MIT](LICENSE-MIT) · [LICENSE-APACHE](LICENSE-APACHE)
+[docs/distribution.md](docs/distribution.md) · [REFERENCE.md](REFERENCE.md) · [editors/zed/README.md](editors/zed/README.md) · [editors/pi](editors/pi) · [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## Citation
+
+For all archived versions, use [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284). For v0.3.75, see [CITATION.cff](CITATION.cff) or copy the BibTeX entry below.
+
+```bibtex
+@software{panasenko_2026_25069906,
+  author       = {Panasenko, Alexander},
+  title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
+  month        = dec,
+  year         = 2026,
+  publisher    = {Zenodo},
+  version      = {0.3.75},
+  doi          = {10.5281/zenodo.25069906},
+  url          = {https://doi.org/10.5281/zenodo.25069906},
+}
+```
+
+## License
+
+You can use prod-code under either [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE).

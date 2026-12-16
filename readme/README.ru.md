@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:b16134524526f890852f2b51a95f83b2a38a5965efe1338461af3ae4d384107e -->
-[English @ b1613452](../README.md)
+<!-- translation-source: sha256:d736812d8b418c2301e4b51b7ec61b42954e327df5ff5da97bf5afc24bccfa79 -->
+[English @ d736812d](../README.md)
 
 <p align="center">
   <picture>
@@ -129,4 +129,25 @@ Go 1.27.1 · gopls 0.23.0 · [Повторить](../scripts/ci/native_smoke.py)
 
 Для MCP запустите `prod-code mcp` по stdio из каталога проекта с заданной переменной `PROD_CODE_REMOTE`. Вызовите `code_definition` с `{"symbol":"Double"}`. Установите на шлюзе инструменты для нужных языков. В справочнике описаны Rust, Go, C/C++, Python, TypeScript и Swift, настройки, замеры и ограничения.
 
-[docs/distribution.md](../docs/distribution.md) · [REFERENCE.md](../REFERENCE.md) · [editors/zed/README.md](../editors/zed/README.md) · [editors/pi](../editors/pi) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [LICENSE-MIT](../LICENSE-MIT) · [LICENSE-APACHE](../LICENSE-APACHE)
+[docs/distribution.md](../docs/distribution.md) · [REFERENCE.md](../REFERENCE.md) · [editors/zed/README.md](../editors/zed/README.md) · [editors/pi](../editors/pi) · [CONTRIBUTING.md](../CONTRIBUTING.md)
+
+## Цитирование
+
+Для ссылки на все архивные версии используйте [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284). Для v0.3.75 откройте [CITATION.cff](../CITATION.cff) или скопируйте запись BibTeX ниже.
+
+```bibtex
+@software{panasenko_2026_25069906,
+  author       = {Panasenko, Alexander},
+  title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
+  month        = dec,
+  year         = 2026,
+  publisher    = {Zenodo},
+  version      = {0.3.75},
+  doi          = {10.5281/zenodo.25069906},
+  url          = {https://doi.org/10.5281/zenodo.25069906},
+}
+```
+
+## Лицензия
+
+Вы можете использовать prod-code по одной из двух лицензий на выбор — [MIT](../LICENSE-MIT) или [Apache 2.0](../LICENSE-APACHE).
