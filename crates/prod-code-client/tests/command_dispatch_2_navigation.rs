@@ -13,6 +13,79 @@ use serde_json::{Value, json};
 use std::process::Output;
 
 #[tokio::test]
+async fn rust_batch_location_only_keeps_the_resolved_type_positions() {
+    use prod_code_testkit::answers;
+
+    let ws = Workspace::new(&[
+        ("Cargo.toml", "[package]\nname='sample'\nversion='0.1.0'\n"),
+        ("src/lib.rs", "pub struct Record;\npub enum Kind { Item }\n"),
+    ]);
+    let file = ws.path("src/lib.rs");
+    let gateway = ScriptedGateway::start(move |method, params| match method {
+        "workspace/symbol" if params["query"] == "Kind" => {
+            json!([answers::symbol("Kind", 10, &file, 2, 10)])
+        }
+        "workspace/symbol" => json!([answers::symbol("Record", 23, &file, 1, 12)]),
+        _ => json!([]),
+    })
+    .await;
+    let out = cli(
+        &ws,
+        &gateway,
+        &["def", "--no-body", "--symbol", "Record", "--symbol", "Kind"],
+    )
+    .await;
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(
+        text.contains("lib.rs:1:12") && text.contains("lib.rs:2:10"),
+        "{text}"
+    );
+    assert!(!text.contains("pub struct") && !text.contains("pub enum"));
+}
+
+#[tokio::test]
+async fn rust_batch_can_answer_both_types_while_the_index_loads() {
+    let ws = Workspace::new(&[
+        ("Cargo.toml", "[package]\nname='cold'\nversion='0.1.0'\n"),
+        (
+            "src/lib.rs",
+            "pub struct ResolvedDefinition;\npub enum DefKind { Impl, Other }\n",
+        ),
+        (
+            "src/usage.rs",
+            "fn check(k: DefKind) { let DefKind::Impl = k else { return }; }\n",
+        ),
+    ]);
+    let gateway = ScriptedGateway::start(|method, _| match method {
+        "workspace/symbol" | "textDocument/definition" | "textDocument/documentSymbol" => {
+            json!({"prod-code/no-response": true})
+        }
+        _ => json!([]),
+    })
+    .await;
+    let out = cli(
+        &ws,
+        &gateway,
+        &[
+            "def",
+            "--symbol",
+            "ResolvedDefinition",
+            "--symbol",
+            "DefKind",
+        ],
+    )
+    .await;
+    let text = stdout(&out);
+    assert!(out.status.success(), "{text} {}", stderr(&out));
+    assert!(
+        text.contains("1 | pub struct ResolvedDefinition;"),
+        "{text}"
+    );
+    assert!(text.contains("2 | pub enum DefKind"), "{text}");
+}
+
+#[tokio::test]
 async fn impact_ci_skips_execution_when_no_function_changed() {
     let ws = workspace();
     let gateway = ScriptedGateway::start(|_, _| json!([])).await;

@@ -85,6 +85,15 @@ pub(crate) fn declared_at(line: &str, name: &str) -> Option<usize> {
             .rsplit(|c: char| c.is_whitespace() || c == '(')
             .next()
             .unwrap_or("");
+        // In `let Kind::Variant = value`, Kind is a use of the enum.
+        // Counting it as a second declaration blocks the cold lookup (#2256).
+        if last == "let"
+            && line[before.len() + name.len()..]
+                .trim_start()
+                .starts_with("::")
+        {
+            return false;
+        }
         if KEYWORDS.contains(&last)
             || (trimmed.ends_with(')') && trimmed.trim_start().starts_with("func"))
         {

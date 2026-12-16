@@ -224,6 +224,13 @@ async fn run_cli() -> Result<()> {
     let artifact_node = pin::artifact_node(&cli, &policy, cwd_root.as_deref(), explicit_remote)?;
     // Pinned status and shell commands need a live gateway, not the checkout's language server.
     let engine_for_pick = match cli.command.as_ref() {
+        // An explicit Go command needs a Go worker even when the coordinator
+        // supplied a closed list. Keep a single manually selected shell target.
+        Some(Commands::Run(RunCommands::Exec { command, .. }))
+            if remotes.len() > 1 && command.first().is_some_and(|arg| arg == "go") =>
+        {
+            Some("go")
+        }
         Some(
             Commands::Ops(
                 OpsCommands::Status { .. }

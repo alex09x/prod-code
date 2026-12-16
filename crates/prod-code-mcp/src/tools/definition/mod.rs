@@ -66,7 +66,7 @@ pub(crate) async fn handle_definition(
     // analyzer fails as well as when it finds nothing: a warming sourcekit-lsp cancels
     // requests (#2083).
     let mut analyzer_failure = None;
-    if local_rust::concrete_method(
+    if let Some(declaration) = local_rust::declaration(
         workspace_root,
         &file_path,
         line,
@@ -74,10 +74,12 @@ pub(crate) async fn handle_definition(
         args.get("symbol").and_then(|s| s.as_str()),
     )? {
         let mut text = format!("📍 Definition: {file_uri}:{line}:{character}");
+        if args.get("syntax_only_unindexed").and_then(|v| v.as_bool()) == Some(true) {
+            text.push_str(" (syntax-only, outside analyzer module graph)");
+        }
         if body {
-            let code = definition_body(remote, workspace_root, &file_uri, line, character).await?;
             text.push('\n');
-            text.push_str(&code);
+            text.push_str(&declaration.body());
         }
         return Ok(McpToolCallResult::text(text));
     }

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.4.2 — 2026-12-15
+
+### Fixed
+- When choosing among multiple workers for `prod-code exec -- go test`, the client now requires a worker advertising Go. An explicit single-worker selection stays on that worker (#2259).
+- Go file outlines now bound the wait for a fresh worktree to six seconds. If gopls times out early, the client retries once within that limit and explains how to recover if the file is still unavailable (#2258).
+- Rust definition batches can return a struct or enum while the index loads. A pattern such as `let Kind::Item = value` no longer counts as a second declaration of `Kind` (#2256).
+- When a Rust file's outline locates a free function, the client verifies the name and reads the body from the source. This avoids a second lookup that could time out even after the outline succeeded (#2257).
+- Release checks verify the result of the exact main commit even when GitHub omits it from the status-filtered list (#2254).
+
+### Changed
+- CI now tests with the matched server and driver from [Rust Intelligence 0.3.28](https://github.com/alex09x/rust-intelligence/releases/tag/v0.3.28).
+
 ## v0.4.1 — 2026-12-14
 
 ### Fixed

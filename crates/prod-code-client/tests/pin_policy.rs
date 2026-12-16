@@ -32,6 +32,7 @@ const CONFIRMED_NODE: &str = "pinned-node.example:9400";
 enum Kind {
     /// Confirms node pins and runs commands.
     Current,
+    Go,
     /// Older than node pins: cannot decode the request and closes the connection.
     Old,
     /// Closes the connection on the pre-flight sync: the command never started.
@@ -103,7 +104,7 @@ async fn serve(
                 reason: None,
             }),
             WireMessage::StatusRequest => WireMessage::StatusResponse(StatusResponse {
-                detected_engines: vec!["rust".into()],
+                detected_engines: vec![if kind == Kind::Go { "go" } else { "rust" }.into()],
                 load_average_millis: Some(load),
                 cpu_count: Some(4),
                 platform: Some("linux x86_64".into()),

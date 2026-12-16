@@ -126,12 +126,12 @@ pub async fn outline_file(
         "textDocument": { "uri": file_uri }
     });
     let source = std::fs::read_to_string(file_path).ok();
-    let budget = if engine == Some("typescript") {
+    let budget = if matches!(engine, Some("typescript" | "go")) {
         std::time::Duration::from_secs(6)
     } else {
         OUTLINE_QUERY_BUDGET
     };
-    let query_fut = outline_query(remote, workspace_root, file_path, params, budget);
+    let query_fut = outline_query(remote, workspace_root, file_path, params.clone(), budget);
     let (res, note) = if engine == Some("swift") {
         match tokio::time::timeout(std::time::Duration::from_secs(4), query_fut).await {
             Ok(res) => swift_result(source.as_deref(), res)?,
@@ -142,6 +142,28 @@ pub async fn outline_file(
                 ),
             ),
         }
+    } else if engine == Some("go") {
+        let deadline = tokio::time::Instant::now() + budget;
+        let first = query_fut.await;
+        // A new worktree can finish loading just as gopls gives up on the
+        // first document. Retry only that response, within the original limit.
+        let result = match first {
+            Err(error) if gopls_timeout(&error) && tokio::time::Instant::now() < deadline => {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                outline_query(remote, workspace_root, file_path, params, remaining).await
+            }
+            result => result,
+        };
+        let symbols = result.map_err(|error| {
+            if gopls_timeout(&error) || error.to_string().starts_with("outline timed out after ") {
+                error.context(format!(
+                    "Go outline timed out for {path_str}. The worktree may still be syncing or gopls may be loading the package. Check `prod-code cluster`, then retry `prod-code outline {path_str}`."
+                ))
+            } else {
+                error
+            }
+        })?;
+        (symbols, None)
     } else {
         (query_fut.await?, None)
     };
@@ -220,6 +242,14 @@ fn swift_result(
             }
         }
     }
+}
+
+fn gopls_timeout(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .to_string()
+            .contains("Timeout waiting for gopls response to method 'textDocument/documentSymbol'")
+    })
 }
 
 async fn outline_query(
