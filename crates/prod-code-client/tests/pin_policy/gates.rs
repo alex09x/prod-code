@@ -13,6 +13,34 @@
 
 use super::*;
 
+#[tokio::test]
+async fn go_exec_and_test_choose_a_compatible_listed_node() {
+    let ws = Workspace::new(&[
+        ("go.mod", "module example.org/placement\n\ngo 1.22\n"),
+        ("file.go", "package placement\n"),
+    ]);
+    let other = Node::start(Kind::Current, 0, None).await;
+    let go = Node::start(Kind::Go, 2000, None).await;
+    let listed = format!("{},{}", other.addr, go.addr);
+    for command in [
+        &["exec", "--", "go", "test", "-mod=readonly", "."][..],
+        &["test"],
+    ] {
+        let mut args = vec!["--remote", listed.as_str()];
+        args.extend_from_slice(command);
+        let before = go.seen().iter().filter(|s| *s == "ExecRequest").count();
+        let output = cli(&ws, &args, &[]).await;
+        assert!(output.status.success(), "{}", err(&output));
+        assert!(
+            !other.received("ExecRequest"),
+            "{command:?}: {:?}",
+            other.seen()
+        );
+        let after = go.seen().iter().filter(|s| *s == "ExecRequest").count();
+        assert_eq!(after, before + 1);
+    }
+}
+
 /// Frames that carry the workspace or start work; none may reach an unconfirmed gateway.
 const WORK: &[&str] = &[
     "SyncProbeRequest",
