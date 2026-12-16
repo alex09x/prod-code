@@ -98,8 +98,14 @@ pub(super) fn declaration(
             path.display()
         );
     }
-    let named_type = is_type && expected.is_some();
-    if !named_type && !concrete_method(&item) {
+    // A free function (including a test) is its own definition. Associated
+    // items and trait signatures still need the normal owner resolution.
+    let free_function = ast::Fn::can_cast(item.kind())
+        && item.parent().is_some_and(|scope| {
+            ast::SourceFile::can_cast(scope.kind()) || ast::ItemList::can_cast(scope.kind())
+        });
+    let named_item = batch && expected.is_some() && (is_type || free_function);
+    if !named_item && !concrete_method(&item) {
         return Ok(None);
     }
     Ok(Some(Declaration {
