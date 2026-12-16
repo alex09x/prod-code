@@ -12,6 +12,69 @@ use super::*;
 use std::time::Duration;
 
 #[tokio::test]
+async fn go_outline_recovers_when_the_first_document_request_times_out() {
+    use prod_code_testkit::{ScriptedGateway, Workspace, answers};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let ws = Workspace::new(&[
+        ("go.mod", "module example.org/cold\n\ngo 1.22\n"),
+        ("example.go", "package cold\nfunc Ready() {}\n"),
+    ]);
+    let first = AtomicBool::new(true);
+    let gateway = ScriptedGateway::start(move |method, _| match method {
+        "textDocument/documentSymbol" if first.swap(false, Ordering::SeqCst) => answers::failure(
+            "Timeout waiting for gopls response to method 'textDocument/documentSymbol'",
+        ),
+        "textDocument/documentSymbol" => {
+            serde_json::json!([answers::document_symbol("Ready", 12, 2, 2, 6)])
+        }
+        _ => serde_json::json!([]),
+    })
+    .await;
+    let text = outline_file(
+        gateway.addr(),
+        &ws.root(),
+        &ws.path("example.go"),
+        "example.go",
+        &OutlineOptions::all(2, false, ""),
+    )
+    .await
+    .unwrap();
+    assert!(text.contains("Ready"), "{text}");
+}
+
+#[tokio::test]
+async fn go_outline_bounds_a_stalled_server_and_explains_recovery() {
+    let ws = prod_code_testkit::Workspace::new(&[
+        ("go.mod", "module example.org/cold\n\ngo 1.22\n"),
+        ("example.go", "package cold\nfunc Ready() {}\n"),
+    ]);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let error = tokio::time::timeout(
+        Duration::from_secs(10),
+        outline_file(
+            listener.local_addr().unwrap(),
+            &ws.root(),
+            &ws.path("example.go"),
+            "example.go",
+            &OutlineOptions::all(2, false, ""),
+        ),
+    )
+    .await
+    .expect("cold Go outline must finish within its own budget")
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("gopls") && error.contains("example.go"),
+        "{error}"
+    );
+    assert!(
+        error.contains("retry") && error.contains("prod-code cluster"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
 async fn typescript_outline_does_not_wait_a_minute_for_a_cold_gateway() {
     let ws = prod_code_testkit::Workspace::new(&[("writer.ts", "export class Writer {}")]);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
