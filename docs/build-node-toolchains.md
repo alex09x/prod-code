@@ -8,11 +8,10 @@ way that goes wrong and stays wrong until someone repairs the node.
 
 For modules included through `#[path]`, use Rust Intelligence with
 [the external module fix](https://github.com/alex09x/rust-intelligence/pull/33).
-The published 0.3.27 pair at `6e828e05` can miss a new file when the parent
-declaration arrives in an earlier sync. The [CI installer](../scripts/ci/install-ridx.sh)
-pins both binaries to `2f41b748`, which includes the fixes for index startup, navigation, module
-renames and macros, plus module paths and structural replacement.
-Check the commit in `ridx --version` because both builds report 0.3.27.
+The 0.3.27 release can miss a new file when the parent declaration arrives
+in an earlier sync. The [CI installer](../scripts/ci/install-ridx.sh) uses
+[Rust Intelligence 0.3.28](https://github.com/alex09x/rust-intelligence/releases/tag/v0.3.28).
+Check that `ridx --version` reports commit `dad5f11f` for that release.
 Install the matching `ridx-driver` beside it. The gateway puts the service
 user's tool directories first, so check for an older installation there.
 

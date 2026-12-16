@@ -5,12 +5,11 @@
 # Author: https://prod.codes/about/
 # Project: https://github.com/alex09x/prod-code
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Pin the server and driver together. The published 0.3.27 lacks the module
-# and rewrite requests and fixes for rename, macros and unsaved buffers.
+# Pin the server and driver together at the Rust Intelligence 0.3.28 release.
 set -euo pipefail
 : "${RUNNER_TEMP:?}"
-revision=2f41b74839d33afed0d1fa9f40b747aec475344e
-checksum=444d50444fa862f568432733f0e3ff533a4762fa925d3412f3c7c64080a63533
+revision=dad5f11f57ea0b647113cc73243a4c8aec4f1732
+checksum=5a263f86e97cdc302095de63b72f90fc88164f16ecaf6368b7bc4d5009a736fa
 bin="$RUNNER_TEMP/test-language-tools/bin"
 mkdir -p "$bin"
 if test -x "$bin/ridx-driver" && test -x "$bin/ridx" &&
