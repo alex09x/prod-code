@@ -8,6 +8,8 @@
   </picture>
 </p>
 <h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-alex09x-prod-code-4848bdd7/badge.svg)](https://www.tensorblock.co/mcp/servers/github-alex09x-prod-code-4848bdd7)
+
 <p align="center">エディタと Git の作業ツリーはノート PC に置いたまま、別のマシンでコードの索引作成、ビルド、テストを実行します。</p>
 <p align="center"><a href="#install"><strong>クイックスタート</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ デモを見る</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">リファレンス</a></p>
 
