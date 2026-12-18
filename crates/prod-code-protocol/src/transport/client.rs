@@ -9,6 +9,7 @@
  */
 
 use super::buffer::tune;
+use super::refusal::remote_plaintext_refusal;
 use super::stream::{AUTH_TOKEN_ENV, AUTH_TOKEN_FILE_ENV, AnyStream};
 use crate::messages::{AuthToken, WireMessage};
 use std::net::SocketAddr;
@@ -257,10 +258,7 @@ pub async fn connect_stream_with_client_config(
     }
     let mode = crate::tls::TlsMode::from_env()?;
     if !addr.ip().is_loopback() && mode != crate::tls::TlsMode::Mutual {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "remote connections require mutual TLS or a loopback SSH tunnel",
-        ));
+        return Err(remote_plaintext_refusal(addr));
     }
     let configured_tls = match client_config {
         Some(c) => Some(c),

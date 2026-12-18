@@ -11,6 +11,7 @@
 pub mod buffer;
 pub mod client;
 pub mod lsp;
+mod refusal;
 pub mod stream;
 #[cfg(unix)]
 pub use client::install_worker_routes;
