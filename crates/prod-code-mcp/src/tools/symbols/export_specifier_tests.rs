@@ -113,7 +113,10 @@ async fn issue_2265_a_same_named_nested_member_does_not_replace_the_export_speci
     let text = text_of(&result);
     // The export is kept as a candidate beside the method, so the method is not silently chosen.
     assert!(text.contains("`foo` is ambiguous (2 candidates)"), "{text}");
-    assert!(text.contains("[Variable] foo — lib/nested.js:2:10"), "{text}");
+    assert!(
+        text.contains("[Variable] foo — lib/nested.js:2:10"),
+        "{text}"
+    );
     assert!(text.contains("[Method] foo — lib/nested.js:4:3"), "{text}");
 }
 
