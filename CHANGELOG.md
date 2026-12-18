@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- An `export { name }` list in a JavaScript or TypeScript module no longer counts as a second definition of the function it names. `code_definition` resolves the function, and `code_outline` lists it once (#2265).
+
 ## v0.4.2 — 2026-12-15
 
 ### Fixed

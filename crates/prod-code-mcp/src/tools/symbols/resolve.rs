@@ -330,6 +330,7 @@ pub(crate) async fn resolve_symbol_ties(
         let mut is_use = is_use.into_iter();
         scored.retain(|_| !is_use.next().unwrap_or(false));
     }
+    super::export_list::drop_export_specifiers(&mut scored, &remote_texts);
     scored.sort_by(|a, b| {
         b.0.cmp(&a.0)
             .then_with(|| a.1.path.cmp(&b.1.path))

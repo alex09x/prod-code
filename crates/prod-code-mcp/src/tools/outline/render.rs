@@ -11,6 +11,7 @@
 use std::path::Path;
 
 use super::options::OutlineOptions;
+use crate::tools::symbols::export_list::{ExportLists, declared_names, is_script, specifier_of};
 
 /// The start and end line (0-based) of a symbol from `textDocument/documentSymbol`.
 pub(crate) fn symbol_lines(sym: &serde_json::Value) -> (u64, u64) {
@@ -108,6 +109,13 @@ pub fn render_outline_with(
             .collect();
         // Whether each enclosing symbol is exported, and its kind, by depth (#1418).
         let mut owners: Vec<(bool, u64)> = Vec::new();
+        // The script's export lists, found by one scan, and the names it declares, so that a
+        // specifier repeating one of them is hidden (#2265).
+        let lists = match source {
+            Some(text) if is_script(Path::new(path)) => ExportLists::scan(text, Path::new(path)),
+            _ => ExportLists::default(),
+        };
+        let declared = declared_names(&entries, &lists, &source_lines);
         for (depth, sym, in_body) in entries {
             let name = sym.get("name").and_then(|n| n.as_str()).unwrap_or("");
             let kind = sym.get("kind").and_then(|k| k.as_u64()).unwrap_or(0);
@@ -117,6 +125,17 @@ pub fn render_outline_with(
             owners.truncate(depth.saturating_sub(1));
             let exported =
                 exported_with_owners(language, name, declaration, depth, &owners, &types);
+            // A specifier is an export site; a top-level declaration that a local list exports
+            // is exported too, though its own line says nothing (#2265).
+            let specifier = if kind == 13 {
+                specifier_of(&lists, sym)
+            } else {
+                None
+            };
+            let exported = match specifier {
+                Some(_) => true,
+                None => exported || (depth == 1 && lists.exports_local(name)),
+            };
             owners.push((exported, kind));
             // Locals (LSP kind 13, Variable, inside a body) are noise for a structural
             // outline: a 2000-line file lists hundreds of them.
@@ -126,6 +145,11 @@ pub fn render_outline_with(
             let local = kind == 13 && (in_body || bodies.iter().any(|(s, e)| *s < at && at <= *e));
             if local && !options.include_locals {
                 skipped_locals += 1;
+                continue;
+            }
+            // A plain local specifier repeating a declaration of this file is that declaration's
+            // export site, not a second one (#2265). Aliases and re-exports stay listed.
+            if specifier.is_some_and(|s| s.is_local_plain() && declared.contains(&s.exported)) {
                 continue;
             }
             if depth > options.max_depth {
