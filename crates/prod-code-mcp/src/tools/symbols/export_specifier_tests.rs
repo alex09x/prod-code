@@ -94,6 +94,30 @@ async fn issue_2265_code_outline_lists_the_function_once() {
 }
 
 #[tokio::test]
+async fn issue_2265_a_same_named_nested_member_does_not_replace_the_export_specifier() {
+    let source = "import { foo } from 'other';\nexport { foo };\nclass C {\n  foo() {}\n}\n";
+    let ws = Workspace::new(&[("package.json", "{}"), ("lib/nested.js", source)]);
+    let path = ws.path("lib/nested.js");
+    let gateway = ScriptedGateway::start(move |method, _| match method {
+        "workspace/symbol" => json!([
+            answers::symbol("foo", 13, &path, 2, 10),
+            answers::symbol("foo", 6, &path, 4, 3),
+        ]),
+        _ => serde_json::Value::Null,
+    })
+    .await;
+    let args = json!({ "symbol": "foo", "path": "lib/nested.js" });
+    let result = execute_tool(gateway.addr(), &ws.root(), "code_definition", args)
+        .await
+        .unwrap();
+    let text = text_of(&result);
+    // The export is kept as a candidate beside the method, so the method is not silently chosen.
+    assert!(text.contains("`foo` is ambiguous (2 candidates)"), "{text}");
+    assert!(text.contains("[Variable] foo — lib/nested.js:2:10"), "{text}");
+    assert!(text.contains("[Method] foo — lib/nested.js:4:3"), "{text}");
+}
+
+#[tokio::test]
 async fn issue_2265_two_genuine_declarations_stay_ambiguous() {
     let source =
         "function handleThing(a) {\n  return a;\n}\n\nfunction handleThing(b) {\n  return b;\n}\n";

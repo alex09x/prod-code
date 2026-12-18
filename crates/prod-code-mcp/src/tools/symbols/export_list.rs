@@ -116,6 +116,23 @@ impl ExportLists {
         self.specifiers.iter().any(|s| !s.from && s.local == name)
     }
 
+    /// Whether the position `line`, `character` (0-based) lies outside every `{ }` block, so a
+    /// declaration there is top-level; a method, object member or inner function is not.
+    pub(crate) fn is_top_level(&self, line: u64, character: u64) -> bool {
+        let Some(at) = self.offset(line, character) else {
+            return false;
+        };
+        let mut depth = 0i64;
+        for byte in self.code.as_bytes()[..at].iter() {
+            match byte {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+        }
+        depth <= 0
+    }
+
     /// The byte offset of the position `line`, `character` in the masked code.
     fn offset(&self, line: u64, character: u64) -> Option<usize> {
         let line = line as usize;
@@ -277,7 +294,13 @@ pub(crate) fn drop_export_specifiers(scored: &mut Vec<(i32, SymbolHit)>, remote:
             || files
                 .get(&hit.path)
                 .is_some_and(|file| file.bindings.contains(&hit.line));
-        !is_specifier && *score > -500 && binding
+        let top_level = files.get(&hit.path).is_some_and(|file| {
+            file.lists.is_top_level(
+                u64::from(hit.line.saturating_sub(1)),
+                u64::from(hit.col.saturating_sub(1)),
+            )
+        });
+        !is_specifier && *score > -500 && binding && top_level
     };
     let drop: Vec<bool> = (0..scored.len())
         .map(|i| {
