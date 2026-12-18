@@ -66,9 +66,10 @@ pub(super) async fn prepare_reporting_after(
 ) -> Result<Prepared> {
     let started = Instant::now();
     // No command, and no sync that prepares one, reaches a node outside the checkout's pin
-    // (#1793).
+    // (#1793). A configured gateway outside the pin is not dialled: the pinned node is used,
+    // as the CLI uses it (#2266).
     let policy = crate::cluster::policy_for_root(root)?;
-    policy.check(remote, "this command")?;
+    let remote = crate::cluster::place_within(&policy, remote)?;
     let stream = tokio::time::timeout(IDLE_LIMIT, prod_code_protocol::transport::connect(remote))
         .await
         .context("timed out connecting to gateway; check `prod-code status`")?

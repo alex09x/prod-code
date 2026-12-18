@@ -33,6 +33,10 @@ pub mod selection;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+#[path = "pin_loopback_tests.rs"]
+mod pin_loopback_tests;
+
 pub use discover::{
     ask_placement, ask_placement_opt, ask_placement_preview, cluster_view, discover_nodes,
     discover_nodes_with_paths, forget_local, forget_peer, node_metrics, node_status,
