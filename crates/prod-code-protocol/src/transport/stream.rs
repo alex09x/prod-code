@@ -85,6 +85,21 @@ impl std::fmt::Debug for AnyStream {
 }
 
 impl AnyStream {
+    /// A name for the node on the other end that differs from every other node's: its
+    /// `host:port`, or for a Unix socket the path it was dialed at. `None` when the peer has
+    /// no such name.
+    pub fn peer_label(&self) -> Option<String> {
+        match self {
+            #[cfg(unix)]
+            AnyStream::Unix(s) => {
+                let addr = s.peer_addr().ok()?;
+                let path = addr.as_pathname()?;
+                Some(format!("unix:{}", path.display()))
+            }
+            _ => self.peer_addr().ok().map(|addr| addr.to_string()),
+        }
+    }
+
     pub fn peer_addr(&self) -> std::io::Result<SocketAddr> {
         match self {
             AnyStream::Tcp(s) => s.peer_addr(),

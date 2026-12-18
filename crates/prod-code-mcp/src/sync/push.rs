@@ -179,11 +179,7 @@ async fn push_workspace_sync_inner(
 
 /// The `host:port` of the gateway on the other end of `framed`, which keys its watermark.
 pub fn gateway_node(framed: &Framed<AnyStream, ProdCodeCodec>) -> String {
-    framed
-        .get_ref()
-        .peer_addr()
-        .map(|addr| addr.to_string())
-        .unwrap_or_default()
+    framed.get_ref().peer_label().unwrap_or_default()
 }
 
 async fn push_sync_round(
@@ -196,6 +192,14 @@ async fn push_sync_round(
 ) -> Result<RoundResult> {
     on_phase("preparing workspace sync", None);
     let node = gateway_node(framed);
+    // Without a node name every node would share one watermark, and a sync to one would make
+    // another skip files: refuse instead of building from a stale copy.
+    if node.is_empty() {
+        anyhow::bail!(
+            "cannot tell which node this connection reaches; refusing to sync {} without a per-node record",
+            identity.name
+        );
+    }
     let mut plan = prepare_workspace_sync_for(root, &node, subpath)?;
     let root_str = root.to_string_lossy().to_string();
     let mut symlinks = subpath
@@ -397,3 +401,7 @@ async fn push_sync_round(
 #[cfg(test)]
 #[path = "push_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "push_nodes_tests.rs"]
+mod nodes_tests;
