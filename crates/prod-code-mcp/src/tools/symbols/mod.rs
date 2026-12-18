@@ -18,6 +18,7 @@ pub(crate) mod bindings;
 mod cold;
 pub mod declared_at;
 mod dependencies;
+pub(crate) mod export_list;
 mod files_naming;
 mod imported;
 pub mod matching;
@@ -37,6 +38,8 @@ pub mod types;
 pub(crate) mod unanswered;
 pub mod unindexed;
 
+#[cfg(test)]
+mod export_specifier_tests;
 #[cfg(test)]
 mod typescript_exports_tests;
 
