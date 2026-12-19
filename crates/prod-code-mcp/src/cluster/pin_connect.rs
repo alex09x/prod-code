@@ -24,6 +24,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::codec::Framed;
 
 use super::pin::NodePolicy;
+use prod_code_protocol::transport::PLAINTEXT_REFUSAL_PREFIX;
 
 /// A connection that passed the gate.
 pub struct GatedConnection {
@@ -78,6 +79,11 @@ pub async fn dial_within(
     for addr in candidates {
         match prod_code_protocol::transport::connect(addr).await {
             Ok(stream) => return Ok((addr, stream)),
+            // A plaintext refusal is final: no other allowed address is dialled in its place.
+            Err(err) if err.to_string().contains(PLAINTEXT_REFUSAL_PREFIX) => {
+                return Err(anyhow::Error::new(err)
+                    .context(format!("failed to connect to remote gateway at {addr}")));
+            }
             Err(err) => last = Some((addr, err)),
         }
     }

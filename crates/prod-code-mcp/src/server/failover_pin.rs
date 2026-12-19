@@ -16,11 +16,21 @@ use std::net::SocketAddr;
 use std::path::Path;
 
 use crate::cluster::NodePolicy;
+use prod_code_protocol::transport::PLAINTEXT_REFUSAL_PREFIX;
+
+/// Whether `e` is the refusal of a plaintext connection to a non-loopback address. The refusal is
+/// final: the address is not retried and no other node is tried in its place.
+pub fn is_plaintext_refusal(e: &anyhow::Error) -> bool {
+    format!("{e:#}").contains(PLAINTEXT_REFUSAL_PREFIX)
+}
 
 /// Whether `e` shows the call never reached a gateway that could have started it: the
 /// connection or its pre-flight sync failed, or the node turned the session away for capacity.
 /// A reset, a closed connection or a timeout after the request was sent may have run it.
 pub fn is_unstarted_connection_error(e: &anyhow::Error) -> bool {
+    if is_plaintext_refusal(e) {
+        return false;
+    }
     let msg = format!("{e:#}").to_lowercase();
     if msg.contains("result is unknown")
         || msg.contains("during exec")
