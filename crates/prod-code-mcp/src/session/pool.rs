@@ -247,7 +247,8 @@ pub(crate) async fn pooled_query_with_budget_in(
     let mut session = stored.take();
     let result = tokio::time::timeout_at(deadline, async {
         for attempt in 0..2 {
-            let mut target_remote = remote;
+            // The node a valid remembered placement names, when there is one.
+            let mut placed: Option<SocketAddr> = None;
             let ws_identity = workspace_identity(&root);
             let (_, mut file_engine) = engine_project(&root, file);
             if let Some(own) = crate::sync::engine_for_file(file)
@@ -271,7 +272,7 @@ pub(crate) async fn pooled_query_with_budget_in(
                     None => crate::cluster::is_alive(remembered).await,
                 };
                 if valid {
-                    target_remote = remembered;
+                    placed = Some(remembered);
                 } else {
                     placement.forget(key);
                 }
@@ -284,14 +285,22 @@ pub(crate) async fn pooled_query_with_budget_in(
                     None => crate::cluster::is_alive(remembered).await,
                 };
                 if valid {
-                    target_remote = remembered;
+                    placed = Some(remembered);
                 }
             }
+            // Without a remembered placement, a session already on an address the policy allows
+            // stays put, even when that address is not the first one the pin names (#2266); the
+            // pinned node is chosen from the request's remote only when there is no session.
+            let wanted = match (placed, session.as_ref()) {
+                (Some(placed), _) => placed,
+                (None, Some(current)) if policy.allows(current.remote) => current.remote,
+                (None, _) => crate::cluster::place_within(&policy, remote)?,
+            };
             if let Some(ref current) = session {
-                if current.remote != target_remote {
+                if current.remote != wanted {
                     tracing::info!(
                         from = %current.remote,
-                        to = %target_remote,
+                        to = %wanted,
                         "retiring established session because placement was rebalanced"
                     );
                     let old_session = session.take().expect("session present");
@@ -302,7 +311,7 @@ pub(crate) async fn pooled_query_with_budget_in(
             }
             if session.is_none() {
                 let generation = crate::watch::current_generation(&root);
-                session = Some(LspSession::open(target_remote, &root, Some(file)).await?);
+                session = Some(LspSession::open(wanted, &root, Some(file)).await?);
                 crate::watch::mark_synced(&root, generation);
                 slot.generation.store(generation, Ordering::Relaxed);
             }

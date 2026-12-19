@@ -37,6 +37,9 @@ fn report(output: &mut impl FnMut(bool, &[u8]), phase: &str, started: Instant) {
 /// A connection synced and ready for a command.
 pub(super) struct Prepared {
     pub framed: Framed<AnyStream, ProdCodeCodec>,
+    /// The gateway address the connection was dialled on: the pinned node when the configured
+    /// one lies outside the pin (#2266). Writeback and placement record this address.
+    pub remote: SocketAddr,
     /// The root of the workspace's copy on the node, which the pre-flight sync learns before
     /// the command starts (#1479).
     pub server_root: String,
@@ -69,11 +72,12 @@ pub(super) async fn prepare_reporting_after(
     // (#1793). A configured gateway outside the pin is not dialled: the pinned node is used,
     // as the CLI uses it (#2266).
     let policy = crate::cluster::policy_for_root(root)?;
-    let remote = crate::cluster::place_within(&policy, remote)?;
-    let stream = tokio::time::timeout(IDLE_LIMIT, prod_code_protocol::transport::connect(remote))
-        .await
-        .context("timed out connecting to gateway; check `prod-code status`")?
-        .with_context(|| format!("failed to connect to remote gateway at {remote}"))?;
+    // The address that answered is the one the command runs on, and the one every later step
+    // (writeback, placement, retries) is recorded against (#2266).
+    let (remote, stream) =
+        tokio::time::timeout(IDLE_LIMIT, crate::cluster::dial_within(remote, &policy))
+            .await
+            .context("timed out connecting to gateway; check `prod-code status`")??;
     let mut framed = Framed::new(stream, ProdCodeCodec::new());
     // A strict pin is confirmed by the gateway first: one too old to hold it is refused here.
     let confirmed = crate::cluster::confirm_gate(&mut framed, remote, root, &policy).await?;
@@ -118,6 +122,7 @@ pub(super) async fn prepare_reporting_after(
     }
     Ok(Prepared {
         framed,
+        remote,
         server_root,
         executor,
         sync_omitted,

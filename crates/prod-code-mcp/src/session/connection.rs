@@ -98,10 +98,12 @@ impl LspSession {
         // A pinned workspace offers no redirects and follows none outside its pin, and every
         // connection, a redirected one included, is confirmed before the sync (#1793).
         let (framed, handshake) = loop {
-            let mut framed =
-                crate::cluster::connect_gated_with(remote, &root, &policy, "this session")
-                    .await?
-                    .framed;
+            // The address that answered is the one the session is bound to, so a refused
+            // placement moves on to another allowed address before anything is sent (#2266).
+            let (dialled, gated) =
+                crate::cluster::connect_gated_within(remote, &root, &policy).await?;
+            let mut framed = gated.framed;
+            remote = dialled;
             push_workspace_sync(&mut framed, &root, &identity, None)
                 .await
                 .context("pre-flight workspace sync failed")?;

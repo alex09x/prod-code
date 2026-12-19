@@ -47,7 +47,10 @@ pub use pin::{
     Endpoint, NodePolicy, PIN_ENV, PIN_RESUMED_ENV, PinMode, PinRequest, WORKSPACE_PIN_SOURCE,
     resolve_policy, resolve_policy_with, workspace_pin,
 };
-pub use pin_connect::{GatedConnection, confirm_gate, connect_gated, connect_gated_with};
+pub use pin_connect::{
+    GatedConnection, confirm_gate, connect_gated, connect_gated_with, connect_gated_within,
+    dial_within,
+};
 pub use pin_scope::{
     PinInputs, node_policy, place_call, place_within, policy_for_root, policy_for_root_with,
     process_policy, set_pin_inputs, with_root_policy,
