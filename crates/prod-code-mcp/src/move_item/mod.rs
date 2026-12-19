@@ -22,6 +22,7 @@ mod child;
 mod child_fields;
 mod execute;
 mod glob_help;
+mod import_bound;
 mod imports;
 mod item;
 mod module;
@@ -35,6 +36,8 @@ mod test_crate;
 mod tests;
 #[cfg(test)]
 mod tests_report;
+#[cfg(test)]
+mod tests_sequence;
 mod types;
 mod visibility;
 
