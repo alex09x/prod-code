@@ -239,6 +239,29 @@ pub async fn connect_stream(addr: SocketAddr) -> std::io::Result<AnyStream> {
     connect_stream_with(addr, token.as_deref()).await
 }
 
+/// Rejects a non-loopback `addr` unless the TLS mode is [`crate::tls::TlsMode::Mutual`].
+///
+/// Runs before any connection attempt. The message names the local settings that are missing,
+/// so the failure points at configuration rather than at an unreachable gateway. Loopback
+/// addresses (plain or SSH-tunnelled) are never rejected here.
+pub(crate) fn require_remote_tls_mode(
+    addr: SocketAddr,
+    mode: crate::tls::TlsMode,
+) -> std::io::Result<()> {
+    if addr.ip().is_loopback() || mode == crate::tls::TlsMode::Mutual {
+        return Ok(());
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!(
+            "remote gateway {addr} is not on loopback and no mutual TLS is configured (PROD_CODE_TLS_MODE is {mode:?}): \
+             set PROD_CODE_TLS_MODE=mutual with a client certificate (PROD_CODE_TLS_CERT and PROD_CODE_TLS_KEY), \
+             or reach the gateway through a loopback SSH tunnel (for example ssh -L {port}:127.0.0.1:{port})",
+            port = addr.port(),
+        ),
+    ))
+}
+
 /// Connects to `addr`, negotiating TLS 1.3 / mTLS using the provided client TLS configuration.
 pub async fn connect_stream_with_client_config(
     addr: SocketAddr,
@@ -256,12 +279,7 @@ pub async fn connect_stream_with_client_config(
         return connect_unix_with(path, token).await.map(AnyStream::Unix);
     }
     let mode = crate::tls::TlsMode::from_env()?;
-    if !addr.ip().is_loopback() && mode != crate::tls::TlsMode::Mutual {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "remote connections require mutual TLS or a loopback SSH tunnel",
-        ));
-    }
+    require_remote_tls_mode(addr, mode)?;
     let configured_tls = match client_config {
         Some(c) => Some(c),
         None => {
