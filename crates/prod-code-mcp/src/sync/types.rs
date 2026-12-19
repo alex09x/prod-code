@@ -32,9 +32,28 @@ pub struct SyncFileEntry {
     /// again, and kept out of the probe manifest, so the gateway does not judge an unknown mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub executable: Option<bool>,
+    /// Inode change time of the checkout file when it was recorded (0: unknown, a watermark
+    /// written before it was tracked). A write cannot keep it, even when it restores the size
+    /// and mtime, so a differing value makes the file a candidate for a content-hash check.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ctime_sec: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ctime_nsec: i64,
+}
+
+fn is_zero(value: &i64) -> bool {
+    *value == 0
 }
 
 impl SyncFileEntry {
+    /// Whether the checkout file was written or its inode changed since this entry was
+    /// recorded. False when no change time was recorded or the platform has none.
+    pub(crate) fn touched_since(&self, metadata: &std::fs::Metadata) -> bool {
+        let (sec, nsec) = ctime_of(metadata);
+        (self.ctime_sec != 0 || self.ctime_nsec != 0)
+            && (sec != self.ctime_sec || nsec != self.ctime_nsec)
+    }
+
     /// Whether the node already holds the file this entry describes: same stamp, same mode.
     pub(crate) fn matches(&self, current: &SyncFileEntry) -> bool {
         self.mtime_sec == current.mtime_sec
@@ -42,6 +61,20 @@ impl SyncFileEntry {
             && self.size == current.size
             && self.hash == current.hash
             && self.executable.unwrap_or(false) == current.executable.unwrap_or(false)
+    }
+}
+
+/// The inode change time of `metadata`, or zeros where the platform has none.
+pub(crate) fn ctime_of(metadata: &std::fs::Metadata) -> (i64, i64) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        (metadata.ctime(), metadata.ctime_nsec())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        (0, 0)
     }
 }
 
