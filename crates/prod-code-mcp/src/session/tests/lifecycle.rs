@@ -262,11 +262,12 @@ async fn retired_roots_release_real_client_owners() {
             use std::os::fd::AsRawFd;
             let session = slot.lock().await;
             let stream = session.as_ref().unwrap().framed.get_ref();
-            let fd = match stream {
+            let fd = match stream.unlabeled() {
                 AnyStream::Tcp(s) => s.as_raw_fd(),
                 AnyStream::TlsClient(s) => s.get_ref().0.as_raw_fd(),
                 AnyStream::TlsServer(s) => s.get_ref().0.as_raw_fd(),
                 AnyStream::Unix(s) => s.as_raw_fd(),
+                AnyStream::Labeled(..) => unreachable!(),
             };
             sockets.push(std::fs::read_link(format!("/proc/self/fd/{fd}")).unwrap());
         }
