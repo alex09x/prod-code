@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.4.5
+
+### Fixed
+- `code_move` no longer fails on later symbols in the same file after a first move in that file (#2310).
+
+### Changed
+- `CITATION.cff` and the README cite the v0.4.4 Zenodo archive, with its DOI (#2308).
+
 ## v0.4.4
 
 ### Fixed
