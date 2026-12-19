@@ -119,6 +119,32 @@ pub(crate) fn item_at(text: &str, line: u32, edition: Edition) -> Option<SyntaxN
         .min_by_key(|n| range(n).len())
 }
 
+/// The name and 1-based line span of the declaration at `line:col` of `text` as it is now, read
+/// from the syntax alone. The analyzer's outline can describe the file as it was before an
+/// earlier move; this is what the planner falls back on when the outline disagrees with the text.
+pub(crate) fn declaration_span_at(
+    text: &str,
+    line: u32,
+    col: u32,
+    edition: Edition,
+) -> Option<(String, u32, u32)> {
+    let at = crate::signature::offset_of(text, line, col)?;
+    let line_of = |offset: usize| text[..offset].bytes().filter(|b| *b == b'\n').count() as u32 + 1;
+    let node = parse(text, edition)
+        .syntax()
+        .descendants()
+        .filter(|n| ast::Item::can_cast(n.kind()) && range(n).start <= at && at <= range(n).end)
+        .filter(|n| n.children().find_map(ast::Name::cast).is_some())
+        .min_by_key(|n| range(n).len())?;
+    let name = node.children().find_map(ast::Name::cast)?;
+    let end = range(&node).end.saturating_sub(1).max(range(&node).start);
+    Some((
+        name.text().to_string(),
+        line_of(range(name.syntax()).start),
+        line_of(end),
+    ))
+}
+
 pub(crate) fn item_start(text: &str, line: u32, edition: Edition) -> u32 {
     item_at(text, line, edition).map_or(line, |node| {
         text[..range(&node).start]

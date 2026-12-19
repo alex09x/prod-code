@@ -83,15 +83,25 @@ pub(super) async fn prepare_target_impl(
 
     let owner_pos = owner_token_pos(source_text, impl_span.0, impl_span.1, owner)
         .context("cannot locate the inherent type; nothing was written")?;
-    let (owner_uri, _, _) = budget
+    let resolved = budget
         .run("resolving the inherent owner type", async {
             Ok(resolve_type_def(remote, root, source_file, owner_pos).await)
         })
-        .await?
-        .context("cannot resolve the inherent type; nothing was written")?;
-    let owner_def_path = url::Url::parse(&owner_uri)?
-        .to_file_path()
-        .map_err(|_| anyhow::anyhow!("resolved inherent type `{owner}` is not a local file"))?;
+        .await?;
+    let owner_def_path = match resolved {
+        Some((owner_uri, _, _)) => url::Url::parse(&owner_uri)?
+            .to_file_path()
+            .map_err(|_| anyhow::anyhow!("resolved inherent type `{owner}` is not a local file"))?,
+        // The analyzer may still describe the source as it was before the type moved. The text
+        // on disk is current: a type the target declares and the source no longer does lives
+        // in the target.
+        None if declares_type(target_text, owner, edition)
+            && !declares_type(source_text, owner, edition) =>
+        {
+            target.to_path_buf()
+        }
+        None => anyhow::bail!("cannot resolve the inherent type; nothing was written"),
+    };
     let owner_owners = graph.owners(&owner_def_path, None)?;
     anyhow::ensure!(
         owner_owners.iter().any(|owner| {
@@ -327,4 +337,18 @@ fn resolve_use_path(path: &[String], target_module: &[String]) -> Option<Vec<Str
     };
     resolved.extend_from_slice(rest);
     Some(resolved)
+}
+
+/// Whether `text` declares a struct, enum or union called `name` at its top level or in a module.
+fn declares_type(text: &str, name: &str, edition: Edition) -> bool {
+    super::rust_syntax::parse(text, edition)
+        .syntax()
+        .descendants()
+        .filter(|n| {
+            ast::Struct::can_cast(n.kind())
+                || ast::Enum::can_cast(n.kind())
+                || ast::Union::can_cast(n.kind())
+        })
+        .filter_map(|n| ast::Name::cast(n.children().find(|c| ast::Name::can_cast(c.kind()))?))
+        .any(|n| n.text() == name)
 }

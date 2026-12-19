@@ -9,13 +9,17 @@
  */
 
 use anyhow::{Context, Result};
+use ra_ap_syntax::AstNode;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use super::budget::{MoveBudget, document_symbols};
 use super::child::{move_to_child, requires_parent_scope};
-use super::imports::{add_import, carry_imports, drop_import, has_use_super_glob, requalify};
+use super::import_bound::{imports_name, super_import_reaches};
+use super::imports::{
+    add_import, carry_imports, defines, drop_import, has_use_super_glob, requalify, use_statements,
+};
 use super::item::{append_item, cut, display, move_inherent_method, offset_of, span_at};
 use super::module::extract_inline_module;
 use super::types::Move;
@@ -54,7 +58,6 @@ pub async fn move_item(
     let mut to_module = to_owners[0].module.clone();
     let mut new_module_parent = plan.new_module_parent.clone();
     let mut target_text = plan.target_text.clone();
-    let edition = rust_syntax::edition(&from_owners[0].root);
     anyhow::ensure!(
         from_module != to_module,
         "{} and {} are the same module",
@@ -71,8 +74,23 @@ pub async fn move_item(
     let child = from_module.krate == to_module.krate
         && to_module.segments.len() == from_module.segments.len() + 1
         && to_module.segments.starts_with(&from_module.segments);
-    let (name, decl_start, decl_end) =
-        span_at(&symbols, line).with_context(|| format!("no declaration at line {line}"))?;
+    let edition = rust_syntax::edition(&from_owners[0].root);
+    let analyzer_span = span_at(&symbols, line);
+    // The outline is the analyzer's view of the file; the text is read from disk just now. When
+    // the two disagree (an earlier move left the analyzer's positions behind) the syntax wins.
+    let (name, decl_start, decl_end) = match analyzer_span {
+        Some((name, start, end))
+            if rust_syntax::item_at(&source_text, start, edition).is_some_and(|node| {
+                node.children()
+                    .find_map(ra_ap_syntax::ast::Name::cast)
+                    .is_some_and(|n| n.text() == name)
+            }) =>
+        {
+            (name, start, end)
+        }
+        _ => rust_syntax::declaration_span_at(&source_text, line, col, edition)
+            .with_context(|| format!("no declaration at line {line}"))?,
+    };
     // A method needs a verified inherent impl of the same owner (#196, #1084).
     let decl_offset = crate::signature::offset_of(&source_text, decl_start, 1).unwrap_or(0);
     let enclosing_impl = crate::extract_field::impl_blocks(&source_text)
@@ -343,14 +361,33 @@ pub async fn move_item(
                     Some(_) => {}
                 }
             }
-            let (requalified, bare) = requalify(&current, positions, &name, &prefix);
-            let (mut text, dropped) = drop_import(&requalified, &name);
+            // A `use super::…::name` that already reaches the new module stays as it is.
+            let reaches = super_import_reaches(&current, &name, &callers[0].module, &to_module);
+            let kept: Vec<(u32, u32)> = if reaches {
+                let imports = use_statements(&current);
+                positions
+                    .iter()
+                    .copied()
+                    .filter(|(l, c)| {
+                        offset_of(&current, *l, *c)
+                            .is_none_or(|at| !imports.iter().any(|(s, e)| *s <= at && at < *e))
+                    })
+                    .collect()
+            } else {
+                positions.clone()
+            };
+            let (requalified, bare) = requalify(&current, &kept, &name, &prefix);
+            let (mut text, dropped) = if reaches {
+                (requalified, Vec::new())
+            } else {
+                drop_import(&requalified, &name)
+            };
             for note in dropped {
                 imports.push(format!("{}: {note}", display(root, path)));
             }
             // Only a file that still spells the name on its own needs to import it; one where
             // every use was path-qualified now names the new module inline and needs nothing.
-            if bare > 0 {
+            if bare > 0 && !imports_name(&text, &name) && !defines(&text, &name) {
                 let use_line = format!("use {prefix}::{name};");
                 text = add_import(&text, &use_line);
                 imports.push(format!("{}: added `{use_line}`", display(root, path)));
