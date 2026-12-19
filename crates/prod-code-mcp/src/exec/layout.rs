@@ -8,6 +8,8 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+use std::path::Path;
+
 use crate::signature::call_sites::opaque_at;
 
 /// Conservative Rust whitespace equivalence. Token order, punctuation, comments and literal
@@ -102,7 +104,51 @@ fn tokens(text: &str) -> Option<Vec<&str>> {
     Some(out)
 }
 
+/// Whether `command` runs `cargo fmt` or `rustfmt`, either directly as argv or as a command
+/// inside a `sh -c` style script (for example `sh -ec 'export X=1; cargo fmt --all'`).
 pub(super) fn rust_formatter(command: &[String]) -> bool {
+    match shell_script(command) {
+        Some(script) => script
+            .split(|c| matches!(c, ';' | '&' | '|' | '\n' | '(' | ')' | '{' | '}'))
+            .any(|segment| direct_formatter(&segment_words(segment))),
+        None => direct_formatter(command),
+    }
+}
+
+fn direct_formatter(command: &[String]) -> bool {
     matches!(command, [cargo, fmt, ..] if cargo == "cargo" && fmt == "fmt")
         || matches!(command, [formatter, ..] if formatter == "rustfmt")
+}
+
+/// The script of `SHELL [-options] -c SCRIPT`, where an option cluster carries `c`.
+fn shell_script(command: &[String]) -> Option<&str> {
+    let [shell, rest @ ..] = command else {
+        return None;
+    };
+    let name = Path::new(shell).file_name()?.to_str()?;
+    if !matches!(name, "sh" | "bash" | "dash" | "zsh") {
+        return None;
+    }
+    let at = rest.iter().position(|arg| {
+        arg.len() > 1 && arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('c')
+    })?;
+    rest.get(at + 1).map(String::as_str)
+}
+
+/// The words of one simple command: leading assignments and keywords are skipped, quotes are
+/// dropped, and the command word is reduced to its file name (`/usr/bin/rustfmt`).
+fn segment_words(segment: &str) -> Vec<String> {
+    let mut words: Vec<String> = segment
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c| c == '"' || c == '\'').to_string())
+        .skip_while(|word| {
+            word.contains('=') || matches!(word.as_str(), "export" | "if" | "then" | "do" | "!")
+        })
+        .collect();
+    if let Some(first) = words.first_mut()
+        && let Some(name) = Path::new(first.as_str()).file_name()
+    {
+        *first = name.to_string_lossy().into_owned();
+    }
+    words
 }

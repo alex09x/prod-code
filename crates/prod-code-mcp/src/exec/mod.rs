@@ -27,6 +27,8 @@ mod progress_tests;
 #[cfg(test)]
 mod runner_tests;
 #[cfg(test)]
+mod stale_mirror_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod upload_tests;

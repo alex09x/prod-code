@@ -46,6 +46,9 @@ pub enum UploadExclusionReason {
     HiddenOrExtension,
     /// Larger than the per-file upload size cap.
     OverSizeLimit,
+    /// A changed file the node already holds an older copy of that could not be read and
+    /// confirmed synced: the node copy may be stale.
+    Unconfirmed,
 }
 
 impl UploadExclusionReason {
@@ -56,6 +59,7 @@ impl UploadExclusionReason {
             Self::OutputOrDataDirectory => "output/data directory",
             Self::HiddenOrExtension => "hidden or unlisted extension",
             Self::OverSizeLimit => "over size limit",
+            Self::Unconfirmed => "could not be confirmed synced",
         }
     }
 }
@@ -331,6 +335,12 @@ pub fn upload_exclusion_warning(excluded: &[UploadExclusion]) -> Option<String> 
 
 /// Compact one-line warning naming unignored local files omitted from the remote mirror (#1836).
 pub fn sync_omission_warning(omitted: &[UploadExclusion]) -> Option<String> {
+    let omitted: Vec<UploadExclusion> = omitted
+        .iter()
+        .filter(|e| e.reason != UploadExclusionReason::Unconfirmed)
+        .cloned()
+        .collect();
+    let omitted = &omitted[..];
     if omitted.is_empty() {
         return None;
     }
@@ -339,5 +349,23 @@ pub fn sync_omission_warning(omitted: &[UploadExclusion]) -> Option<String> {
         "sync warning: {} unignored local file(s) omitted from the remote mirror: {listed}. \
          Add `[sync] include = [\"...\"]` in prod-code.toml to upload required inputs within the size limit, or add an ignore rule",
         omitted.len()
+    ))
+}
+
+/// Warning naming changed files that could not be confirmed synced before a build, test, exec
+/// or check call: the node's copy of them may be stale.
+pub fn stale_mirror_warning(omitted: &[UploadExclusion]) -> Option<String> {
+    let unconfirmed: Vec<UploadExclusion> = omitted
+        .iter()
+        .filter(|e| e.reason == UploadExclusionReason::Unconfirmed)
+        .cloned()
+        .collect();
+    if unconfirmed.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "sync warning: the node copy may be stale: {} changed file(s) could not be confirmed synced: {}",
+        unconfirmed.len(),
+        format_exclusion_list(&unconfirmed)
     ))
 }

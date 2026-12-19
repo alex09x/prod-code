@@ -213,9 +213,10 @@ jobs:
             ${{ runner.temp }}/mitts-cache/toolchain
           key: mitts-test-cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', '.cargo/config.toml', 'scripts/ci/configure-test-profile.sh') }}
 
+  # Wait for lint so a lint failure stops the test shards before they start.
   test:
-    needs: [plan, warm]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.run_tests == 'true' && (needs.warm.result == 'success' || needs.warm.result == 'skipped')
+    needs: [plan, lint, warm]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.run_tests == 'true' && (needs.warm.result == 'success' || needs.warm.result == 'skipped') && (needs.lint.result == 'success' || needs.lint.result == 'skipped')
     name: Tests / ${{ matrix.package }} / ${{ matrix.kind }} / ${{ strategy.job-index }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -281,9 +282,9 @@ jobs:
         run: python3 scripts/ci/plan.py run-tests
 
   macos-signatures:
-    needs: plan
+    needs: [plan, lint]
     if: >-
-      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_macos == 'true'
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_macos == 'true' && (needs.lint.result == 'success' || needs.lint.result == 'skipped')
     name: Native macOS installer signature acceptance
     runs-on: macos-15
     timeout-minutes: 60
@@ -340,7 +341,7 @@ jobs:
           PY
       - id: tested
         if: github.event_name == 'pull_request'
-        run: echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+        run: echo "tree=$(git rev-parse "HEAD^{tree}")" >> "$GITHUB_OUTPUT"
       - name: Verified PR ${{ github.event.pull_request.number }} tree ${{ steps.tested.outputs.tree }}
         if: github.event_name == 'pull_request'
         run: echo "Recorded the tested merge tree."
