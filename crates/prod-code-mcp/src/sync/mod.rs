@@ -44,8 +44,8 @@ pub use filter_path::{
 };
 pub use include::SyncInclude;
 pub use participation::{
-    UploadExclusion, UploadExclusionReason, classify_upload_exclusions, sync_omission_warning,
-    upload_exclusion_warning,
+    UploadExclusion, UploadExclusionReason, classify_upload_exclusions, stale_mirror_warning,
+    sync_omission_warning, upload_exclusion_warning,
 };
 pub use plan::{commit_workspace_sync, prepare_workspace_sync, prepare_workspace_sync_for};
 pub mod artifact;

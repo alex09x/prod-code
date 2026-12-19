@@ -131,6 +131,10 @@ pub async fn run_verify_with(
     if failed && let Some(warning) = outcome.sync_warning() {
         diagnostics.insert(0, sync_diagnostic(warning));
     }
+    // Whatever the result, a build on a copy that may be stale says so.
+    if let Some(warning) = outcome.stale_mirror_warning() {
+        diagnostics.insert(0, sync_diagnostic(warning));
+    }
     for failure in &mut failures {
         let prefix = format!(
             "{}/",

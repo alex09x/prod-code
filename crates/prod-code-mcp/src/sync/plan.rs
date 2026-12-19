@@ -18,7 +18,9 @@ use crate::sync::git::{
     tracked_contained_dir_symlink_files,
 };
 use crate::sync::include::SyncInclude;
-use crate::sync::participation::collect_git_sync_omissions;
+use crate::sync::participation::{
+    UploadExclusion, UploadExclusionReason, collect_git_sync_omissions,
+};
 use crate::sync::read::read_file_or_contained_symlink;
 use crate::sync::scan::scan_workspace_files_with_omitted;
 use crate::sync::types::{RELEVANCE_VERSION, SyncCache, SyncPlan};
@@ -81,6 +83,18 @@ pub fn prepare_workspace_sync_for(
             changes.insert(reverted.clone(), !exists);
         }
     }
+    // Git's stat cache can miss an in-place rewrite that restores size and mtime, and a path
+    // git reports clean may still differ from what the node holds. Every file the watermark
+    // knows whose inode changed since it was recorded gets its content hashed below.
+    for (rel, entry) in &state.files {
+        if !changes.contains_key(rel)
+            && let Ok(meta) = std::fs::symlink_metadata(canonical_root.join(rel))
+            && entry.touched_since(&meta)
+        {
+            changes.insert(rel.clone(), false);
+        }
+    }
+    let mut unconfirmed: Vec<UploadExclusion> = Vec::new();
     // On a full sync, ensure any clean tracked files not yet populated in the cache
     // (e.g. from an earlier subpath sync or cache reset) are included in changes so
     // state.files and the gateway mirror manifest are complete.
@@ -171,6 +185,16 @@ pub fn prepare_workspace_sync_for(
         let Some((content, is_exec, meta)) =
             read_file_or_contained_symlink(&full_path, &canonical_root, &relative_path)?
         else {
+            // The node holds an older copy of a file that exists here but cannot be read as a
+            // regular file: it cannot be confirmed synced.
+            if state.files.contains_key(&relative_path)
+                && std::fs::symlink_metadata(&full_path).is_ok()
+            {
+                unconfirmed.push(UploadExclusion {
+                    path: relative_path,
+                    reason: UploadExclusionReason::Unconfirmed,
+                });
+            }
             continue;
         };
         if !fits_sync(&relative_path, &meta) {
@@ -260,13 +284,15 @@ pub fn prepare_workspace_sync_for(
         .include_paths
         .retain(|p| state.files.contains_key(p) && !is_synced_git_path(p));
 
-    let omitted = collect_git_sync_omissions(
+    let mut omitted = collect_git_sync_omissions(
         &canonical_root,
         tracked_set.iter().chain(current_dirty.iter()),
         &state.files,
         &filter,
         &sync_include,
     );
+
+    omitted.extend(unconfirmed);
 
     // A partial sync cannot advance the workspace-wide base: changes outside the selected path
     // still need to be included by the next full sync.

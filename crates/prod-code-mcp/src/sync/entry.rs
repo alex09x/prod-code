@@ -22,7 +22,10 @@ pub(crate) fn stable_hash(bytes: &[u8]) -> u64 {
 pub(crate) fn sync_file_entry(metadata: &std::fs::Metadata, content: &[u8]) -> SyncFileEntry {
     let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
     let duration = modified.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let (ctime_sec, ctime_nsec) = crate::sync::types::ctime_of(metadata);
     SyncFileEntry {
+        ctime_sec,
+        ctime_nsec,
         mtime_sec: duration.as_secs(),
         mtime_nsec: duration.subsec_nanos(),
         size: metadata.len(),
