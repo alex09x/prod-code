@@ -163,3 +163,57 @@ fn a_data_directory_is_a_package_only_by_source_and_is_read_once() {
         &SyncInclude::load(&root)
     ));
 }
+
+/// A source file under a directory named `cas` at any depth is a tracked, non-ignored source
+/// file: it is in the pre-flight plan and the mirror, and no omission names it.
+#[test]
+fn tracked_source_under_a_nested_cas_directory_is_synced() {
+    use crate::sync::{UploadExclusionReason, sync_omission_warning};
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(temp.path()).unwrap();
+    if !git(&root, &["init", "-q"]) {
+        return; // no git here
+    }
+    write(&root, "Cargo.toml", "[workspace]\n");
+    write(&root, "src/foo/cas/x.rs", "pub fn x() {}\n");
+    write(&root, "src/cas.rs", "pub fn c() {}\n");
+    // Data under a `cas` directory stays out, and the warning names it with its reason.
+    write(&root, "data/cas/dump.csv", "a,b\n1,2\n");
+    assert!(git(&root, &["add", "."]));
+
+    assert!(is_synced_git_path("src/foo/cas/x.rs"));
+    let (deltas, omitted) = scan_workspace_files_with_omitted(&root, None).unwrap();
+    let synced: Vec<&str> = deltas.iter().map(|d| d.relative_path.as_str()).collect();
+    assert!(synced.contains(&"src/foo/cas/x.rs"), "{synced:?}");
+    assert!(
+        omitted.iter().all(|o| o.path != "src/foo/cas/x.rs"),
+        "{omitted:?}"
+    );
+
+    let plan =
+        crate::sync::prepare_workspace_sync_for(&root, "cas-nested.test:9400", None).unwrap();
+    assert!(
+        plan.files
+            .iter()
+            .any(|f| f.relative_path == "src/foo/cas/x.rs" && f.content.is_some()),
+        "{:?}",
+        plan.files
+    );
+    assert!(
+        plan.omitted.iter().all(|o| o.path != "src/foo/cas/x.rs"),
+        "{:?}",
+        plan.omitted
+    );
+    assert!(
+        plan.omitted.iter().any(|o| o.path == "data/cas/dump.csv"
+            && o.reason == UploadExclusionReason::OutputOrDataDirectory),
+        "{:?}",
+        plan.omitted
+    );
+    let warning = sync_omission_warning(&plan.omitted).unwrap();
+    assert!(
+        warning.contains("data/cas/dump.csv (output/data directory)"),
+        "{warning}"
+    );
+    assert!(!warning.contains("src/foo/cas/x.rs"), "{warning}");
+}
