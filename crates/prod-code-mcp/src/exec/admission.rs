@@ -42,12 +42,31 @@ fn refused(message: &WireMessage) -> bool {
         }
         _ => None,
     };
-    error.is_some_and(|s| {
-        s.starts_with("refused: node ")
-            && s.contains("has only ")
-            && (s.contains(" GB free on ") || s.contains(" GB free ("))
-            && s.ends_with("% full)")
-    })
+    error.is_some_and(is_disk_refusal)
+}
+
+/// A gateway's disk refusal: `refused: node H has only 4% free on P`, or the older
+/// `refused: node H has only 42.2 GB free on P (95% full)` from gateways before #2290.
+pub(super) fn is_disk_refusal(s: &str) -> bool {
+    s.starts_with("refused: node ")
+        && s.contains(" has only ")
+        && (s.contains("% free on ")
+            || ((s.contains(" GB free on ") || s.contains(" GB free (")) && s.ends_with("% full)")))
+}
+
+/// What is added to a refusal when no other node takes the run. A strict pin forbids moving, and
+/// the message says so, naming the pinned node (#2290).
+pub(super) fn no_alternative_note(remote: SocketAddr, strict: bool) -> String {
+    if strict {
+        format!(
+            ". The command did not start: the pin to {remote} forbids moving to another node. \
+             Free space on {remote} or unpin the workspace."
+        )
+    } else {
+        ". The command did not start. No other eligible node was available. \
+         Check `prod-code cluster`, free space or select a compatible node with --remote."
+            .to_string()
+    }
 }
 
 async fn alternative(
@@ -125,11 +144,9 @@ pub(super) async fn start(
                 WireMessage::RemoteExecResult(result) => result.error.as_mut(),
                 _ => None,
             };
+            let strict = cluster::policy_for_root(root).is_ok_and(|p| p.mode == PinMode::Strict);
             if let Some(error) = error {
-                error.push_str(
-                    ". The command did not start. No other eligible node was available. \
-                     Check `prod-code cluster`, free space or select a compatible node with --remote.",
-                );
+                error.push_str(&no_alternative_note(remote, strict));
             }
         }
         return Ok(Started {

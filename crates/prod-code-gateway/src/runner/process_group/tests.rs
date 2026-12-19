@@ -160,6 +160,74 @@ fn disk_headroom_on_a_missing_path_falls_back_to_the_storage_root() {
     }
 }
 
+/// The refusal and the cluster status read one disk share: 4% free is refused, and the refusal
+/// names the percent the status shows for the same reading (#2290).
+#[test]
+fn a_node_with_four_percent_free_is_refused_with_the_percent_status_shows() {
+    let DiskCheckOutcome::Refuse(text) = disk_outcome(Some(40), Path::new("/work/shop"), "node-a")
+    else {
+        panic!("4% free is refused");
+    };
+    let status = prod_code_protocol::HostResources {
+        storage_free_millis: Some(40),
+        ..Default::default()
+    };
+    let percent = status.disk_free_percent().expect("a reading");
+    assert_eq!(percent, 4);
+    assert_eq!(status.pressure().as_deref(), Some("disk 4% free"));
+    assert_eq!(text, "refused: node node-a has only 4% free on /work/shop");
+}
+
+/// 42.2 GB free on a 95%-used disk is 5% free: the former 5 GB floor and 95%-used clause do not
+/// apply, so the run is not refused (#2290).
+#[test]
+fn five_percent_free_is_warned_not_refused() {
+    match disk_outcome(Some(50), Path::new("/work/shop"), "node-a") {
+        DiskCheckOutcome::Warn(w) => assert!(w.contains("5% free on node node-a"), "{w}"),
+        DiskCheckOutcome::Refuse(r) => panic!("refused at 5% free: {r}"),
+        DiskCheckOutcome::Ok => panic!("a soft warning is due from 5% to 10% free"),
+    }
+    assert!(matches!(
+        disk_outcome(None, Path::new("/work/shop"), "node-a"),
+        DiskCheckOutcome::Ok
+    ));
+}
+
+/// The run is judged on the storage filesystem's reading, whatever the workspace path is: the
+/// verdict for a workspace elsewhere is the one for the storage root (#2290).
+#[test]
+fn the_refusal_reads_the_storage_filesystem_not_the_workspace_path() {
+    let root = tempfile::tempdir().unwrap();
+    let expected = crate::memory::host_resources(root.path()).disk_free_percent();
+    let percent_of = |outcome: DiskCheckOutcome| -> Option<u32> {
+        match outcome {
+            DiskCheckOutcome::Ok => None,
+            DiskCheckOutcome::Warn(w) => Some(
+                w.split("WARNING: ")
+                    .nth(1)
+                    .and_then(|t| t.split('%').next())
+                    .and_then(|n| n.parse().ok())
+                    .expect("a percent"),
+            ),
+            DiskCheckOutcome::Refuse(r) => Some(
+                r.split("has only ")
+                    .nth(1)
+                    .and_then(|t| t.split('%').next())
+                    .and_then(|n| n.parse().ok())
+                    .expect("a percent"),
+            ),
+        }
+    };
+    // `/` may be another filesystem than the storage root: the reading still comes from the root.
+    let elsewhere = percent_of(check_node_disk_headroom(Path::new("/"), root.path()));
+    let beside = percent_of(check_node_disk_headroom(root.path(), root.path()));
+    assert_eq!(elsewhere, beside);
+    match expected {
+        Some(p) if p < 10 => assert_eq!(beside, Some(p)),
+        _ => assert_eq!(beside, None),
+    }
+}
+
 #[test]
 fn external_volume_access_denial_formats_actionable_tcc_diagnostic() {
     let external_ws = std::path::Path::new("/Volumes/data/workspace");

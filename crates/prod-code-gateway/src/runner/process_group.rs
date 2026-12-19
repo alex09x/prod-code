@@ -153,28 +153,39 @@ pub enum DiskCheckOutcome {
     Refuse(String),
 }
 
+/// Whether a run may start on this node, read from its storage filesystem: the reading the node
+/// reports as its disk share, so the refusal and `prod-code cluster` cannot disagree (#2290).
 pub fn check_node_disk_headroom(workspace: &Path, storage_root: &Path) -> DiskCheckOutcome {
-    if let Some((free, total)) = workspace::free_and_total_bytes(workspace)
-        .or_else(|| workspace::free_and_total_bytes(storage_root))
-    {
-        let free_gb = free as f64 / (1024.0 * 1024.0 * 1024.0);
-        let used_pct = if total > 0 {
-            (1.0 - (free as f64 / total as f64)) * 100.0
-        } else {
-            0.0
-        };
-        let hostname = get_hostname();
-        if free_gb < 5.0 || used_pct > 95.0 {
-            return DiskCheckOutcome::Refuse(format!(
-                "refused: node {hostname} has only {free_gb:.1} GB free on {} ({used_pct:.0}% full)",
-                workspace.display()
-            ));
-        }
-        if free_gb < 10.0 {
-            return DiskCheckOutcome::Warn(format!(
-                "[prod-code exec] WARNING: {free_gb:.1} GB free on node {hostname} ({used_pct:.0}% used)\n"
-            ));
-        }
+    disk_outcome(
+        crate::memory::storage_free_millis(storage_root),
+        workspace,
+        &get_hostname(),
+    )
+}
+
+/// The verdict on a disk reading (thousandths free, `None` when unknown) for a run in `workspace`.
+pub fn disk_outcome(
+    free_millis: Option<u32>,
+    workspace: &Path,
+    hostname: &str,
+) -> DiskCheckOutcome {
+    let host = prod_code_protocol::HostResources {
+        storage_free_millis: free_millis,
+        ..Default::default()
+    };
+    let Some(percent) = host.disk_free_percent() else {
+        return DiskCheckOutcome::Ok;
+    };
+    if host.storage_refused() {
+        return DiskCheckOutcome::Refuse(format!(
+            "refused: node {hostname} has only {percent}% free on {}",
+            workspace.display()
+        ));
+    }
+    if host.soft_disk_warning().is_some() {
+        return DiskCheckOutcome::Warn(format!(
+            "[prod-code exec] WARNING: {percent}% free on node {hostname}\n"
+        ));
     }
     DiskCheckOutcome::Ok
 }

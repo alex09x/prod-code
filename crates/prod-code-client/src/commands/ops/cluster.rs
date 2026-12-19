@@ -17,6 +17,18 @@ use prod_code_protocol::{ProdCodeCodec, WireMessage};
 use std::net::SocketAddr;
 use tokio_util::codec::Framed;
 
+/// What `cluster` says after a node's host figures: short and taking no new workspace below 5%
+/// free (or memory past its limit), a soft disk warning from 5% up to 10% free, or nothing (#2290).
+fn host_note(host: &prod_code_protocol::HostResources) -> &'static str {
+    if host.takes_no_workspaces() {
+        " — short, takes no new workspaces"
+    } else if host.soft_disk_warning().is_some() {
+        " — soft disk warning, under 10% free"
+    } else {
+        ""
+    }
+}
+
 /// A gateway's status as one JSON object for scripts (#398): the fields as the gateway sent
 /// them, plus the address asked, the round trip, and whether the node is healthy and if not why.
 pub fn status_snapshot(
@@ -113,11 +125,15 @@ pub async fn run_status_probe(
                 if !host.is_empty() {
                     println!("Host Resources:    {host}");
                 }
-                match resp.host.pressure() {
-                    Some(why) => println!(
-                        "Status:            SHORT ({why}): new workspaces go to other nodes"
-                    ),
-                    None => println!("Status:            HEALTHY"),
+                if resp.host.takes_no_workspaces() {
+                    let why = resp.host.pressure().unwrap_or_default();
+                    println!("Status:            SHORT ({why}): new workspaces go to other nodes");
+                } else if let Some(warning) = resp.host.soft_disk_warning() {
+                    println!(
+                        "Status:            WARNING ({warning}): new workspaces prefer other nodes"
+                    );
+                } else {
+                    println!("Status:            HEALTHY");
                 }
             }
             WireMessage::Disconnect { reason } => {
@@ -255,12 +271,7 @@ pub async fn run_cluster(
                 output_line!("{:<22} engines: {}{}", "", engines.join(", "), ver_suffix);
                 let host = status.host.describe();
                 if !host.is_empty() {
-                    match status.host.pressure() {
-                        Some(_) => {
-                            output_line!("{:<22} host: {host} — short, takes no new workspaces", "")
-                        }
-                        None => output_line!("{:<22} host: {host}", ""),
-                    }
+                    output_line!("{:<22} host: {host}{}", "", host_note(&status.host));
                 }
             }
             Err(e) => output_line!("{node:<22} DOWN  {e}"),

@@ -151,9 +151,14 @@ pub fn host_resources(storage: &std::path::Path) -> prod_code_protocol::HostReso
     prod_code_protocol::HostResources {
         memory_available_bytes: memory.map(|(available, _)| available),
         memory_total_bytes: memory.map(|(_, total)| total),
-        storage_free_millis: crate::workspace::free_share(storage)
-            .map(|share| (share * 1000.0).round() as u32),
+        storage_free_millis: storage_free_millis(storage),
     }
+}
+
+/// The free share of the filesystem holding `storage`, in thousandths: the reading a node reports
+/// as its disk share and that a run is refused on, so both agree (#2290).
+pub fn storage_free_millis(storage: &std::path::Path) -> Option<u32> {
+    crate::workspace::free_share(storage).map(|share| (share * 1000.0).round() as u32)
 }
 
 #[cfg(test)]
