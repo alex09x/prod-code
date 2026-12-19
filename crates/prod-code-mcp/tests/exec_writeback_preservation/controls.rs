@@ -27,6 +27,28 @@ async fn formatter_and_same_os_no_change_controls() {
             true,
         ),
         (
+            "shell-rustfmt-whitespace",
+            false,
+            vec![
+                "sh",
+                "-ec",
+                "export RUSTUP_TOOLCHAIN=1.99.1; cargo fmt --all",
+            ],
+            formatted,
+            other_os(),
+            false,
+            true,
+        ),
+        (
+            "shell-non-formatter",
+            false,
+            vec!["sh", "-ec", "cargo check --workspace"],
+            formatted,
+            other_os(),
+            true,
+            false,
+        ),
+        (
             "arbitrary-command",
             false,
             vec!["fixture"],
