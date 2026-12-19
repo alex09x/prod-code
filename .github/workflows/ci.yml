@@ -341,7 +341,7 @@ jobs:
           PY
       - id: tested
         if: github.event_name == 'pull_request'
-        run: echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+        run: echo "tree=$(git rev-parse "HEAD^{tree}")" >> "$GITHUB_OUTPUT"
       - name: Verified PR ${{ github.event.pull_request.number }} tree ${{ steps.tested.outputs.tree }}
         if: github.event_name == 'pull_request'
         run: echo "Recorded the tested merge tree."
