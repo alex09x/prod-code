@@ -78,6 +78,12 @@ impl RemoteOutcome {
         crate::sync::sync_omission_warning(&self.sync_omitted)
     }
 
+    /// Warning that the node copy may be stale for changed files the pre-flight sync could not
+    /// confirm as synced.
+    pub fn stale_mirror_warning(&self) -> Option<String> {
+        crate::sync::stale_mirror_warning(&self.sync_omitted)
+    }
+
     /// The compact warning naming [`Self::upload_excluded`] and the portable alternatives.
     pub fn upload_warning(&self) -> Option<String> {
         crate::sync::upload_exclusion_warning(&self.upload_excluded)

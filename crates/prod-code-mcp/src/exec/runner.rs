@@ -149,6 +149,9 @@ async fn run_remote_rooted_inner(
     if !lock_writeback && let Some(warning) = crate::sync::sync_omission_warning(&sync_omitted) {
         on_output(true, format!("[prod-code exec] {warning}\n").as_bytes());
     }
+    if let Some(warning) = crate::sync::stale_mirror_warning(&sync_omitted) {
+        on_output(true, format!("[prod-code exec] {warning}\n").as_bytes());
+    }
     let mut pending = Some(first);
 
     // Once writeback begins, keep readers out until the final result so multiple
@@ -261,6 +264,9 @@ pub async fn run_polyglot_remote(
         ..
     } = prepared;
     if let Some(warning) = crate::sync::sync_omission_warning(&sync_omitted) {
+        progress(true, format!("[prod-code exec] {warning}\n").as_bytes());
+    }
+    if let Some(warning) = crate::sync::stale_mirror_warning(&sync_omitted) {
         progress(true, format!("[prod-code exec] {warning}\n").as_bytes());
     }
     let mut pending = Some(first);

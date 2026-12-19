@@ -139,3 +139,33 @@ fn subdir_of_is_none_outside_the_root() {
     let outside = std::fs::canonicalize(b.path()).unwrap();
     assert_eq!(subdir_of(&root, &outside), None);
 }
+
+#[test]
+fn formatter_detection_covers_direct_and_shell_wrapped_commands() {
+    use super::layout::rust_formatter;
+    let argv = |parts: &[&str]| parts.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // Direct argv, as before.
+    assert!(rust_formatter(&argv(&["cargo", "fmt", "--all"])));
+    assert!(rust_formatter(&argv(&["rustfmt", "src/lib.rs"])));
+    assert!(!rust_formatter(&argv(&["cargo", "check"])));
+    // Shell-wrapped: the formatter is a simple command of the script.
+    assert!(rust_formatter(&argv(&[
+        "sh",
+        "-ec",
+        "export RUSTUP_TOOLCHAIN=1.99.1; cargo fmt --all"
+    ])));
+    assert!(rust_formatter(&argv(&[
+        "bash",
+        "-lc",
+        "cd crate && /usr/bin/rustfmt src/lib.rs"
+    ])));
+    assert!(rust_formatter(&argv(&["sh", "-c", "X=1 cargo fmt"])));
+    // Shell-wrapped but not formatters: a script that only mentions fmt in an argument.
+    assert!(!rust_formatter(&argv(&[
+        "sh",
+        "-ec",
+        "mitts clippy --workspace && cargo check"
+    ])));
+    assert!(!rust_formatter(&argv(&["sh", "-ec", "echo cargo fmt"])));
+    assert!(!rust_formatter(&argv(&["sh", "script.sh", "cargo fmt"])));
+}
