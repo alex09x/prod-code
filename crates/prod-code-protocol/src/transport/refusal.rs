@@ -16,6 +16,10 @@ use crate::tls::{
 };
 use std::net::SocketAddr;
 
+/// The text that opens every plaintext refusal. Callers that retry a failed connection elsewhere
+/// must recognise it and never retry it: a refused address is not re-routed to another node.
+pub const PLAINTEXT_REFUSAL_PREFIX: &str = "refusing plaintext connection to";
+
 /// The error for a connection to `addr` that has neither mutual TLS nor a loopback SSH tunnel.
 /// It is returned before any connection attempt is made, and it is the only outcome for such an
 /// address: there is no plaintext retry and no other node is tried in its place.
@@ -23,7 +27,7 @@ pub(super) fn remote_plaintext_refusal(addr: SocketAddr) -> std::io::Error {
     std::io::Error::new(
         std::io::ErrorKind::PermissionDenied,
         format!(
-            "refusing plaintext connection to {addr}: remote connections require mutual TLS or an \
+            "{PLAINTEXT_REFUSAL_PREFIX} {addr}: remote connections require mutual TLS or an \
              SSH tunnel to a loopback address. For mutual TLS set {TLS_MODE_ENV}=mutual, \
              {TLS_CERT_ENV} and {TLS_KEY_ENV} (this client's certificate and key), {TLS_CA_ENV} \
              (the CA that signed the gateway's certificate), and {TLS_SERVER_NAME_ENV} (the name \

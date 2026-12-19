@@ -34,6 +34,7 @@ pub use client::{connect_named_pipe, connect_named_pipe_with};
 #[cfg(unix)]
 pub use client::{connect_unix, connect_unix_with};
 pub use lsp::read_lsp_frame;
+pub use refusal::PLAINTEXT_REFUSAL_PREFIX;
 pub use stream::{
     AUTH_TOKEN_ENV, AUTH_TOKEN_FILE_ENV, AUTH_TOKEN_VARS, AnyStream, SOCKET_PATH_ENV, ScrubSecrets,
 };
