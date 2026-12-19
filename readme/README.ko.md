@@ -8,6 +8,8 @@
   </picture>
 </p>
 <h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-alex09x-prod-code-4848bdd7/badge.svg)](https://www.tensorblock.co/mcp/servers/github-alex09x-prod-code-4848bdd7)
+
 <p align="center">편집기와 Git 작업 트리는 노트북에 두세요. 다른 컴퓨터가 코드 색인과 빌드, 테스트를 처리합니다.</p>
 <p align="center"><a href="#install"><strong>빠른 시작</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ 데모 보기</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">참조 문서</a></p>
 

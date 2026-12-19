@@ -8,6 +8,8 @@
   </picture>
 </p>
 <h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-alex09x-prod-code-4848bdd7/badge.svg)](https://www.tensorblock.co/mcp/servers/github-alex09x-prod-code-4848bdd7)
+
 <p align="center">احتفظ بالمحرر ونسخة Git على حاسوبك المحمول. يتولى جهاز آخر فهرسة الشيفرة وبناء المشروع وتشغيل الاختبارات.</p>
 <p align="center"><a href="#install"><strong>البدء السريع</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ شاهد العرض</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">المرجع</a></p>
 

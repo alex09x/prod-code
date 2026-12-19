@@ -8,6 +8,8 @@
   </picture>
 </p>
 <h1 align="center">Code&nbsp;here. Build&nbsp;there.</h1>
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-alex09x-prod-code-4848bdd7/badge.svg)](https://www.tensorblock.co/mcp/servers/github-alex09x-prod-code-4848bdd7)
+
 <p align="center">Editor und Git bleiben auf dem Laptop. Ein zweiter Rechner indexiert den Code, baut das Projekt und führt die Tests aus.</p>
 <p align="center"><a href="#install"><strong>Schnellstart</strong></a> · <a href="https://prod.codes/prod-code/demo.mp4?v=ignite-mix2">▶ Demo ansehen</a> · <a href="https://prod.codes/prod-code/">prod.codes</a> · <a href="../REFERENCE.md">Referenz</a></p>
 
