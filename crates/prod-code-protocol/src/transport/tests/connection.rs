@@ -211,9 +211,9 @@ async fn a_refused_non_loopback_connection_names_the_address_and_the_tls_mode() 
     assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
     let said = err.to_string();
     assert!(said.contains("192.0.2.10:9400"), "{said}");
-    assert!(said.contains("TLS mode Auto"), "{said}");
+    assert!(said.contains("PROD_CODE_TLS_MODE is Auto"), "{said}");
     assert!(
-        said.contains("remote connections require mutual TLS or a loopback SSH tunnel"),
+        said.contains(crate::transport::client::LOCAL_TLS_CONFIG_MESSAGE),
         "{said}"
     );
 }
