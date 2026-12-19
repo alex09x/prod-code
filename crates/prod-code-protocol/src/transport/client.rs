@@ -9,6 +9,7 @@
  */
 
 use super::buffer::tune;
+use super::refusal::remote_plaintext_refusal;
 use super::stream::{AUTH_TOKEN_ENV, AUTH_TOKEN_FILE_ENV, AnyStream};
 use crate::messages::{AuthToken, WireMessage};
 use std::net::SocketAddr;
@@ -256,15 +257,7 @@ pub(crate) fn require_remote_tls_mode(
     if addr.ip().is_loopback() || mode == crate::tls::TlsMode::Mutual {
         return Ok(());
     }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::PermissionDenied,
-        format!(
-            "remote gateway {addr} {LOCAL_TLS_CONFIG_MESSAGE} (PROD_CODE_TLS_MODE is {mode:?}): \
-             set PROD_CODE_TLS_MODE=mutual with a client certificate (PROD_CODE_TLS_CERT and PROD_CODE_TLS_KEY), \
-             or reach the gateway through a loopback SSH tunnel (for example ssh -L {port}:127.0.0.1:{port})",
-            port = addr.port(),
-        ),
-    ))
+    Err(remote_plaintext_refusal(addr, mode))
 }
 
 /// Connects to `addr`, negotiating TLS 1.3 / mTLS using the provided client TLS configuration.

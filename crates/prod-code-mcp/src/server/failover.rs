@@ -23,7 +23,8 @@ mod tests;
 /// nothing, so that command moves to another node like any other call (#2110). Any error where
 /// the command result is unknown is non-retryable.
 pub fn is_retryable_connection_error(tool_name: &str, e: &anyhow::Error) -> bool {
-    if is_local_tls_config_error(e) {
+    // A plaintext refusal is final for every tool: the call is never re-routed to another node.
+    if is_local_tls_config_error(e) || super::failover_pin::is_plaintext_refusal(e) {
         return false;
     }
     if tool_name == "code_exec" {
