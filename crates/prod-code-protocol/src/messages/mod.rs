@@ -51,7 +51,8 @@ pub use remote_exec::{
 pub use search::{DenseStatus, SearchHit, SearchRequest, SearchResponse};
 pub use shadow::{ShadowHypothesis, ShadowHypothesisResult, ShadowRunRequest, ShadowRunResponse};
 pub use status::{
-    HostResources, MEMORY_PRESSURE_USED, RunningCommand, STORAGE_PRESSURE_FREE, StatusResponse,
+    HostResources, MEMORY_PRESSURE_USED, RunningCommand, STORAGE_PRESSURE_FREE,
+    STORAGE_REFUSE_FREE, StatusResponse,
 };
 pub use sync::{
     FileDelta, FileStamp, SyncProbeRequest, SyncProbeResponse, SyncRequest, SyncResponse,

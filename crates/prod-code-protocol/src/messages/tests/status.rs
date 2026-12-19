@@ -225,6 +225,94 @@ fn congestion_score_reflects_load_memory_disk_and_density() {
     assert!(unmeasured.congestion_score() > idle.congestion_score());
 }
 
+/// Disk between 5% and 10% free is a soft warning: placement still prefers another node, but the
+/// node is not refused and not labelled "takes no new workspaces" (#2290).
+#[test]
+fn a_disk_from_five_to_ten_percent_free_is_a_soft_warning_not_a_refusal() {
+    let gib = 1 << 30;
+    let soft = HostResources {
+        memory_available_bytes: Some(20 * gib),
+        memory_total_bytes: Some(100 * gib),
+        storage_free_millis: Some(70),
+    };
+    assert_eq!(soft.soft_disk_warning().as_deref(), Some("disk 7% free"));
+    assert!(!soft.storage_refused());
+    assert!(!soft.takes_no_workspaces());
+    assert_eq!(soft.pressure().as_deref(), Some("disk 7% free"));
+}
+
+/// Exactly 5% free is not refused and not short; under it is both (#2290).
+#[test]
+fn exactly_five_percent_free_is_neither_refused_nor_short() {
+    let at_five = HostResources {
+        storage_free_millis: Some(50),
+        ..HostResources::default()
+    };
+    assert!(!at_five.storage_refused());
+    assert!(!at_five.takes_no_workspaces());
+    assert_eq!(at_five.disk_free_percent(), Some(5));
+    assert_eq!(at_five.soft_disk_warning().as_deref(), Some("disk 5% free"));
+
+    let under_five = HostResources {
+        storage_free_millis: Some(49),
+        ..HostResources::default()
+    };
+    assert!(under_five.storage_refused());
+    assert!(under_five.takes_no_workspaces());
+    assert_eq!(under_five.soft_disk_warning(), None);
+}
+
+/// A node at 7% free ranks behind an otherwise eligible node with more than 10% free (#2290).
+#[test]
+fn a_node_at_seven_percent_free_is_deprioritised_against_a_roomier_one() {
+    let gib = 1 << 30;
+    let host = |free| HostResources {
+        memory_available_bytes: Some(50 * gib),
+        memory_total_bytes: Some(100 * gib),
+        storage_free_millis: Some(free),
+    };
+    let base = StatusResponse {
+        load_average_millis: Some(100),
+        cpu_count: Some(4),
+        host: host(70),
+        ..StatusResponse::default()
+    };
+    let roomy = StatusResponse {
+        host: host(150),
+        ..base.clone()
+    };
+    assert!(base.congestion_score() >= 1000.0);
+    assert!(roomy.congestion_score() < 1.0);
+    assert!(roomy.congestion_score() < base.congestion_score());
+}
+
+/// Two pressured nodes with level load: the one with more free disk ranks first (#2290).
+#[test]
+fn among_two_soft_disk_nodes_the_one_with_more_free_space_is_picked() {
+    let node = |free| StatusResponse {
+        load_average_millis: Some(100),
+        cpu_count: Some(4),
+        host: HostResources {
+            storage_free_millis: Some(free),
+            ..HostResources::default()
+        },
+        ..StatusResponse::default()
+    };
+    let seven = node(70);
+    let nine = node(90);
+    assert!(seven.host.pressure().is_some() && nine.host.pressure().is_some());
+    assert!(nine.congestion_score() < seven.congestion_score());
+    let candidates = [
+        (1u8, seven.congestion_score()),
+        (2u8, nine.congestion_score()),
+    ];
+    let best = candidates
+        .iter()
+        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+        .unwrap();
+    assert_eq!(best.0, 2);
+}
+
 /// A path with spaces in a failure text must not leak any of its directories.
 #[test]
 fn an_error_path_with_spaces_is_reduced_to_its_file_name() {

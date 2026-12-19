@@ -56,6 +56,8 @@ pub struct MockGateway {
     pub placement_target: Arc<std::sync::Mutex<Option<String>>>,
     pub notified_sessions: Arc<AtomicUsize>,
     pub reported_workspaces: Arc<std::sync::Mutex<Vec<LoadedWorkspaceInfo>>>,
+    /// The host figures the status reports (#2290).
+    pub host: Arc<std::sync::Mutex<prod_code_protocol::HostResources>>,
 }
 
 struct MockState {
@@ -73,6 +75,7 @@ struct MockState {
     placement_target: Arc<std::sync::Mutex<Option<String>>>,
     notified_sessions: Arc<AtomicUsize>,
     reported_workspaces: Arc<std::sync::Mutex<Vec<LoadedWorkspaceInfo>>>,
+    host: Arc<std::sync::Mutex<prod_code_protocol::HostResources>>,
 }
 
 impl MockGateway {
@@ -102,6 +105,11 @@ impl MockGateway {
         let placement_target = Arc::new(std::sync::Mutex::new(None));
         let notified_sessions = Arc::new(AtomicUsize::new(0));
         let reported_workspaces = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let host = Arc::new(std::sync::Mutex::new(prod_code_protocol::HostResources {
+            memory_available_bytes: Some(3 << 30),
+            memory_total_bytes: Some(64 << 30),
+            storage_free_millis: Some(412),
+        }));
 
         let state = Arc::new(MockState {
             protocol_version,
@@ -118,6 +126,7 @@ impl MockGateway {
             placement_target: Arc::clone(&placement_target),
             notified_sessions: Arc::clone(&notified_sessions),
             reported_workspaces: Arc::clone(&reported_workspaces),
+            host: Arc::clone(&host),
         });
 
         tokio::spawn(async move {
@@ -147,6 +156,7 @@ impl MockGateway {
             placement_target,
             notified_sessions,
             reported_workspaces,
+            host,
         }
     }
 }
@@ -286,6 +296,7 @@ async fn handle_client(
             }
             WireMessage::StatusRequest => {
                 let platform = state.reported_platform.lock().unwrap().clone();
+                let host = state.host.lock().unwrap().clone();
                 let detected_engines = state
                     .detected_engines
                     .lock()
@@ -317,11 +328,7 @@ async fn handle_client(
                             command: "cargo test --workspace".to_string(),
                             running_seconds: 125,
                         }],
-                        host: prod_code_protocol::HostResources {
-                            memory_available_bytes: Some(3 << 30),
-                            memory_total_bytes: Some(64 << 30),
-                            storage_free_millis: Some(412),
-                        },
+                        host,
                         version: None,
                         git_commit: None,
                         workspace_indexes: Vec::new(),
@@ -674,6 +681,44 @@ async fn cli_reports_cluster_membership_and_placement() {
     assert!(
         stdout.contains("host: memory 95% used, disk 41% free — short, takes no new workspaces"),
         "{stdout}"
+    );
+}
+
+/// Disk short of 5% free takes no new workspace; 5% to 10% is a soft warning that does not say
+/// so; the same cluster output shows both (#2290).
+#[tokio::test]
+async fn cli_cluster_labels_short_disk_and_soft_disk_warning_apart() {
+    let ws = make_workspace();
+    let short = MockGateway::start(|_, _| serde_json::Value::Null).await;
+    let soft = MockGateway::start(|_, _| serde_json::Value::Null).await;
+    let roomy_memory = prod_code_protocol::HostResources {
+        memory_available_bytes: Some(40 << 30),
+        memory_total_bytes: Some(64 << 30),
+        storage_free_millis: None,
+    };
+    *short.host.lock().unwrap() = prod_code_protocol::HostResources {
+        storage_free_millis: Some(40),
+        ..roomy_memory.clone()
+    };
+    *soft.host.lock().unwrap() = prod_code_protocol::HostResources {
+        storage_free_millis: Some(70),
+        ..roomy_memory
+    };
+    let out = run_cli_with_remotes(&ws, &[short.addr, soft.addr], &["cluster"]).await;
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let stdout = stdout_of(&out);
+    assert!(
+        stdout.contains("host: memory 37% used, disk 4% free — short, takes no new workspaces"),
+        "{stdout}"
+    );
+    let soft_line = stdout
+        .lines()
+        .find(|l| l.contains("disk 7% free"))
+        .unwrap_or_else(|| panic!("no 7% line: {stdout}"));
+    assert!(soft_line.contains("soft disk warning"), "{soft_line}");
+    assert!(
+        !soft_line.contains("takes no new workspaces"),
+        "{soft_line}"
     );
 }
 

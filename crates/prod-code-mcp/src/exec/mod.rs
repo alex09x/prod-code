@@ -23,6 +23,8 @@ pub mod types;
 mod writeback;
 
 #[cfg(test)]
+mod admission_tests;
+#[cfg(test)]
 mod progress_tests;
 #[cfg(test)]
 mod runner_tests;

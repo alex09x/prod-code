@@ -18,6 +18,11 @@ pub const MEMORY_PRESSURE_USED: f64 = 0.85;
 /// another can: a full disk truncates synced files (#385).
 pub const STORAGE_PRESSURE_FREE: f64 = 0.10;
 
+/// Under this share of its workspaces filesystem free, a node is refused a run for disk space
+/// and takes no new workspace at all (#2290). Between it and [`STORAGE_PRESSURE_FREE`] it is a
+/// soft warning: placement still prefers another node.
+pub const STORAGE_REFUSE_FREE: f64 = 0.05;
+
 /// Memory and disk space a gateway's host has left, those it could read.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HostResources {
@@ -64,6 +69,31 @@ impl HostResources {
             why.push(disk_text(free));
         }
         (!why.is_empty()).then(|| why.join(", "))
+    }
+
+    /// Whether the host is refused a run for disk space: under 5% of its filesystem free.
+    pub fn storage_refused(&self) -> bool {
+        self.storage_free_share()
+            .is_some_and(|free| free < STORAGE_REFUSE_FREE)
+    }
+
+    /// Whether the host takes no new workspace: memory past its limit, or disk refused.
+    pub fn takes_no_workspaces(&self) -> bool {
+        self.memory_used_share()
+            .is_some_and(|used| used > MEMORY_PRESSURE_USED)
+            || self.storage_refused()
+    }
+
+    /// The disk share as a whole percent (`4`), when known.
+    pub fn disk_free_percent(&self) -> Option<u32> {
+        self.storage_free_share().map(whole_percent)
+    }
+
+    /// A disk from 5% up to 10% free: short of the placement preference, not refused.
+    pub fn soft_disk_warning(&self) -> Option<String> {
+        self.storage_free_share()
+            .filter(|free| *free >= STORAGE_REFUSE_FREE && *free < STORAGE_PRESSURE_FREE)
+            .map(disk_text)
     }
 
     /// `memory 41% used, disk 62% free`, the parts that are known; empty when none is.
@@ -201,7 +231,13 @@ impl StatusResponse {
     /// - Running command penalty: high load penalty for currently executing commands (builds/tests).
     pub fn congestion_score(&self) -> f64 {
         if self.host.pressure().is_some() {
-            return 1000.0 + self.load_per_cpu().unwrap_or(1.0);
+            // Among pressured nodes the one with more free disk ranks first when the load is
+            // level. The term is at most 0.01, so a real load difference still decides.
+            let roomier = self
+                .host
+                .storage_free_share()
+                .map_or(0.0, |free| (STORAGE_PRESSURE_FREE - free).max(0.0) * 0.1);
+            return 1000.0 + self.load_per_cpu().unwrap_or(1.0) + roomier;
         }
 
         // Unknown load is penalized conservatively (0.50) so an unmonitored node is not mistaken for completely idle.
