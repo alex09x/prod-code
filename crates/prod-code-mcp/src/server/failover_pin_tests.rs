@@ -99,6 +99,27 @@ fn issue_1793_only_calls_that_never_started_are_retried_under_a_pin() {
     assert!(!is_unstarted_connection_error(&unknown));
 }
 
+#[test]
+fn local_tls_configuration_error_moves_to_no_other_route() {
+    let pinned = strict(&[dead()]);
+    let unpinned = NodePolicy::default();
+    let config = anyhow::anyhow!(
+        "failed to connect to remote gateway at 203.0.113.7:9400: remote gateway 203.0.113.7:9400 {} \
+         (PROD_CODE_TLS_MODE is Disabled)",
+        prod_code_protocol::transport::client::LOCAL_TLS_CONFIG_MESSAGE
+    );
+    for policy in [&pinned, &unpinned] {
+        assert!(!retry_permitted(policy, "code_symbols", &config));
+        assert!(!retry_permitted(policy, "code_exec", &config));
+    }
+    assert!(!is_unstarted_connection_error(&config));
+    // The genuine refusal of an unreachable gateway still moves under the same policies.
+    let refused = anyhow::anyhow!("failed to connect to remote gateway at 127.0.0.1:1")
+        .context("code_symbols");
+    assert!(retry_permitted(&pinned, "code_symbols", &refused));
+    assert!(retry_permitted(&unpinned, "code_symbols", &refused));
+}
+
 #[tokio::test]
 async fn issue_1793_rediscovery_stays_within_the_pinned_endpoint() {
     let (alternative, _) = live_node().await;

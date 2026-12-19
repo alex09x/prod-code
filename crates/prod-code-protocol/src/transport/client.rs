@@ -239,6 +239,11 @@ pub async fn connect_stream(addr: SocketAddr) -> std::io::Result<AnyStream> {
     connect_stream_with(addr, token.as_deref()).await
 }
 
+/// The wording of the local configuration error for a non-loopback gateway without mutual TLS.
+/// Clients match it to tell a configuration failure from an unreachable gateway: it is never
+/// retried on another node or route.
+pub const LOCAL_TLS_CONFIG_MESSAGE: &str = "is not on loopback and no mutual TLS is configured";
+
 /// Rejects a non-loopback `addr` unless the TLS mode is [`crate::tls::TlsMode::Mutual`].
 ///
 /// Runs before any connection attempt. The message names the local settings that are missing,
@@ -254,7 +259,7 @@ pub(crate) fn require_remote_tls_mode(
     Err(std::io::Error::new(
         std::io::ErrorKind::PermissionDenied,
         format!(
-            "remote gateway {addr} is not on loopback and no mutual TLS is configured (PROD_CODE_TLS_MODE is {mode:?}): \
+            "remote gateway {addr} {LOCAL_TLS_CONFIG_MESSAGE} (PROD_CODE_TLS_MODE is {mode:?}): \
              set PROD_CODE_TLS_MODE=mutual with a client certificate (PROD_CODE_TLS_CERT and PROD_CODE_TLS_KEY), \
              or reach the gateway through a loopback SSH tunnel (for example ssh -L {port}:127.0.0.1:{port})",
             port = addr.port(),

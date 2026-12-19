@@ -97,6 +97,26 @@ fn retryable_errors_are_the_ones_where_nothing_ran() {
     assert!(is_retryable_connection_error("code_symbols", &chained));
 }
 
+#[test]
+fn local_tls_configuration_error_is_never_retried() {
+    // The error a remote client raises when no mutual TLS or tunnel is configured, wrapped by
+    // the remote_fs / cluster connect path as "failed to connect to remote gateway".
+    let config = anyhow!(
+        "failed to connect to remote gateway at 203.0.113.7:9400: remote gateway 203.0.113.7:9400 {} \
+         (PROD_CODE_TLS_MODE is Disabled): set PROD_CODE_TLS_MODE=mutual with a client certificate",
+        prod_code_protocol::transport::client::LOCAL_TLS_CONFIG_MESSAGE
+    );
+    for tool in ["code_symbols", "code_definition", "code_exec", "code_check"] {
+        assert!(!is_retryable_connection_error(tool, &config), "{tool}");
+    }
+    // A genuine refusal of the same gateway still fails over.
+    let refused = anyhow!(
+        "failed to connect to remote gateway at 203.0.113.7:9400: Connection refused (os error 111)"
+    );
+    assert!(is_retryable_connection_error("code_symbols", &refused));
+    assert!(is_retryable_connection_error("code_exec", &refused));
+}
+
 /// A checkout named `app` holding `files`, so the workspace identity and engine are known.
 fn checkout(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();

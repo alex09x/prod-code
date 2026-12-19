@@ -22,7 +22,10 @@ use crate::cluster::NodePolicy;
 /// A reset, a closed connection or a timeout after the request was sent may have run it.
 pub fn is_unstarted_connection_error(e: &anyhow::Error) -> bool {
     let msg = format!("{e:#}").to_lowercase();
-    if msg.contains("result is unknown") || msg.contains("during exec") {
+    if msg.contains("result is unknown")
+        || msg.contains("during exec")
+        || super::failover::is_local_tls_config_error(e)
+    {
         return false;
     }
     msg.contains("failed to connect to remote gateway")
