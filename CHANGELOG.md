@@ -2,7 +2,17 @@
 
 ## Unreleased
 
+## v0.4.3 — 2026-12-19
+
 ### Fixed
+- Node mirrors stay in sync with local edits for `exec`, `test` and `check` calls, and warn when a mirror may be stale (#2280).
+- Formatter output is written back for shell-wrapped formatter commands (#2282).
+- Source files under nested `cas` directories sync to the node, and any omission is reported (#2284).
+- Run refusal and cluster status use one disk free-share reading and threshold (#2302).
+- The MCP remote build tool routes through the CLI node pin and names the address in refusals (#2281).
+- MCP workspace sync uploads every changed file to its own node after pinned CLI syncs (#2278).
+- The missing local TLS or tunnel setting is named for non-loopback gateways (#2300).
+- The remote-connection refusal names the TLS mode, client certificate, server-name/pin and SSH tunnel settings (#2279).
 - An `export { name }` list in a JavaScript or TypeScript module no longer counts as a second definition of the function it names. `code_definition` resolves the function, and `code_outline` lists it once (#2265).
 
 ## v0.4.2 — 2026-12-15
