@@ -218,6 +218,9 @@ pub(crate) async fn handle_sync(
     if let Some(warning) = crate::sync::sync_omission_warning(&outcome.omitted) {
         info.push_str(&format!("\n• {warning}"));
     }
+    if let Some(warning) = crate::sync::stale_mirror_warning(&outcome.omitted) {
+        info.push_str(&format!("\n• {warning}"));
+    }
     let mut result = McpToolCallResult::text(info);
     if !outcome.omitted.is_empty() {
         let cap = outcome.omitted.len().min(64);
