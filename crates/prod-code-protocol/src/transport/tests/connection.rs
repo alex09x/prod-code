@@ -212,8 +212,11 @@ async fn a_refused_non_loopback_connection_names_the_address_and_the_tls_mode() 
     let said = err.to_string();
     assert!(said.contains("192.0.2.10:9400"), "{said}");
     assert!(said.contains("TLS mode Auto"), "{said}");
+    assert!(said.contains("PROD_CODE_TLS_MODE=mutual"), "{said}");
     assert!(
-        said.contains("remote connections require mutual TLS or a loopback SSH tunnel"),
+        said.contains(
+            "remote connections require mutual TLS or an SSH tunnel to a loopback address"
+        ),
         "{said}"
     );
 }

@@ -9,8 +9,10 @@
  */
 
 use super::{is_retryable_connection_error, rediscover_node_with};
+use crate::server::failover_pin::{is_plaintext_refusal, is_unstarted_connection_error};
 use anyhow::anyhow;
 use prod_code_protocol::StatusResponse;
+use prod_code_protocol::transport::PLAINTEXT_REFUSAL_PREFIX;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -179,4 +181,28 @@ async fn only_configured_workers_are_candidates_for_failover() {
         (9413, mac(&["swift (sourcekit-lsp)"], 500)),
     ];
     assert_eq!(fallback(&swift, known, by_os).await, Some(addr(9413)));
+}
+
+/// The refusal of a plaintext connection is wrapped the way the MCP call sites wrap a failed
+/// connect. It is never retried, for any tool, so no other configured node is tried.
+#[test]
+fn plaintext_refusal_is_never_retried_or_rerouted() {
+    let refusal = std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!(
+            "{} 192.0.2.1:9400: remote connections require mutual TLS",
+            PLAINTEXT_REFUSAL_PREFIX
+        ),
+    );
+    let e = anyhow::Error::new(refusal)
+        .context("failed to connect to remote gateway at 192.0.2.1:9400");
+    assert!(is_plaintext_refusal(&e));
+    for tool in ["code_definition", "code_exec", "code_test"] {
+        assert!(!is_retryable_connection_error(tool, &e), "{tool}");
+        assert!(!is_unstarted_connection_error(&e), "{tool}");
+    }
+    // A genuine unreachable gateway still moves.
+    let down = anyhow!("failed to connect to remote gateway at 127.0.0.1:9400: Host is down");
+    assert!(!is_plaintext_refusal(&down));
+    assert!(is_retryable_connection_error("code_definition", &down));
 }
