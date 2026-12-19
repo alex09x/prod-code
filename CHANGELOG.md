@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.4.4
+
+### Fixed
+- The `code_exec` fallback node no longer runs on a stale mirror after the pinned node refuses for disk space (#2305).
+
 ## v0.4.3 — 2026-12-19
 
 ### Fixed
