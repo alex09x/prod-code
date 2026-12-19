@@ -239,6 +239,34 @@ pub async fn connect_stream(addr: SocketAddr) -> std::io::Result<AnyStream> {
     connect_stream_with(addr, token.as_deref()).await
 }
 
+/// The wording of the local configuration error for a non-loopback gateway without mutual TLS.
+/// Clients match it to tell a configuration failure from an unreachable gateway: it is never
+/// retried on another node or route.
+pub const LOCAL_TLS_CONFIG_MESSAGE: &str = "is not on loopback and no mutual TLS is configured";
+
+/// Rejects a non-loopback `addr` unless the TLS mode is [`crate::tls::TlsMode::Mutual`].
+///
+/// Runs before any connection attempt. The message names the local settings that are missing,
+/// so the failure points at configuration rather than at an unreachable gateway. Loopback
+/// addresses (plain or SSH-tunnelled) are never rejected here.
+pub(crate) fn require_remote_tls_mode(
+    addr: SocketAddr,
+    mode: crate::tls::TlsMode,
+) -> std::io::Result<()> {
+    if addr.ip().is_loopback() || mode == crate::tls::TlsMode::Mutual {
+        return Ok(());
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!(
+            "remote gateway {addr} {LOCAL_TLS_CONFIG_MESSAGE} (PROD_CODE_TLS_MODE is {mode:?}): \
+             set PROD_CODE_TLS_MODE=mutual with a client certificate (PROD_CODE_TLS_CERT and PROD_CODE_TLS_KEY), \
+             or reach the gateway through a loopback SSH tunnel (for example ssh -L {port}:127.0.0.1:{port})",
+            port = addr.port(),
+        ),
+    ))
+}
+
 /// Connects to `addr`, negotiating TLS 1.3 / mTLS using the provided client TLS configuration.
 pub async fn connect_stream_with_client_config(
     addr: SocketAddr,
@@ -258,16 +286,7 @@ pub async fn connect_stream_with_client_config(
         return Ok(AnyStream::Unix(stream).with_label(addr.to_string()));
     }
     let mode = crate::tls::TlsMode::from_env()?;
-    if !addr.ip().is_loopback() && mode != crate::tls::TlsMode::Mutual {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            format!(
-                "remote connections require mutual TLS or a loopback SSH tunnel: refused \
-                 connection to {addr}, which is not loopback, under TLS mode {mode:?} \
-                 (PROD_CODE_TLS_MODE); a loopback pin (--pin-node) reaches the pinned node instead"
-            ),
-        ));
-    }
+    require_remote_tls_mode(addr, mode)?;
     let configured_tls = match client_config {
         Some(c) => Some(c),
         None => {

@@ -23,6 +23,9 @@ mod tests;
 /// nothing, so that command moves to another node like any other call (#2110). Any error where
 /// the command result is unknown is non-retryable.
 pub fn is_retryable_connection_error(tool_name: &str, e: &anyhow::Error) -> bool {
+    if is_local_tls_config_error(e) {
+        return false;
+    }
     if tool_name == "code_exec" {
         return super::failover_pin::is_unstarted_connection_error(e);
     }
@@ -55,6 +58,15 @@ pub fn is_retryable_connection_error(tool_name: &str, e: &anyhow::Error) -> bool
         || msg.contains("short of disk")
         || msg.contains("pre-flight workspace sync failed")
         || msg.contains("sync probe response")
+}
+
+/// Whether `e` is the local configuration error of a non-loopback gateway without mutual TLS
+/// (or an SSH loopback tunnel). The wrapped "failed to connect" text does not make it a
+/// connection failure: moving the call elsewhere cannot fix a missing local setting, so the
+/// error is returned as it is.
+pub(crate) fn is_local_tls_config_error(e: &anyhow::Error) -> bool {
+    let marker = prod_code_protocol::transport::client::LOCAL_TLS_CONFIG_MESSAGE.to_lowercase();
+    format!("{e:#}").to_lowercase().contains(&marker)
 }
 
 /// Whether the lowercased `msg` is a node that answered and was slow: an analyzer request that

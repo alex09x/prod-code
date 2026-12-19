@@ -11,4 +11,5 @@
 mod auth_token_configuration;
 mod connection;
 mod lsp;
+mod remote_tls_gate;
 mod unanswered_node;
