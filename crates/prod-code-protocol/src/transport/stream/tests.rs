@@ -80,6 +80,21 @@ async fn unix_stream_io_and_address_error() {
     exchange(left, right.into()).await;
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn labeled_stream_names_its_node_not_its_bound_path() {
+    let (left, right) = tokio::net::UnixStream::pair().unwrap();
+    let left: AnyStream = left.into();
+    assert_eq!(left.peer_label(), None);
+    let left = left.with_label("unix:/srv/a/gateway.sock");
+    assert_eq!(
+        left.peer_label().as_deref(),
+        Some("unix:/srv/a/gateway.sock")
+    );
+    assert!(matches!(left.unlabeled(), AnyStream::Unix(_)));
+    exchange(left, right.into()).await;
+}
+
 #[test]
 fn command_scrubbers_explicitly_remove_all_secrets() {
     let mut command = std::process::Command::new("unused");

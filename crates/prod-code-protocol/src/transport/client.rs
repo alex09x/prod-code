@@ -253,7 +253,9 @@ pub async fn connect_stream_with_client_config(
                 "worker is not registered",
             )
         })?;
-        return connect_unix_with(path, token).await.map(AnyStream::Unix);
+        let stream = connect_unix_with(path, token).await?;
+        // The routing address names the node: that is what exec and pull record changes under.
+        return Ok(AnyStream::Unix(stream).with_label(addr.to_string()));
     }
     let mode = crate::tls::TlsMode::from_env()?;
     if !addr.ip().is_loopback() && mode != crate::tls::TlsMode::Mutual {

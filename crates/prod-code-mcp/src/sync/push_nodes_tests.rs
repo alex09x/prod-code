@@ -76,7 +76,11 @@ async fn node(store: Store, socket: &Path) -> Framed<AnyStream, ProdCodeCodec> {
         }
     });
     let stream = tokio::net::UnixStream::connect(socket).await.unwrap();
-    Framed::new(AnyStream::Unix(stream), ProdCodeCodec::new())
+    let label = format!("unix:{}", socket.display());
+    Framed::new(
+        AnyStream::Unix(stream).with_label(label),
+        ProdCodeCodec::new(),
+    )
 }
 
 fn git(root: &Path, args: &[&str]) {

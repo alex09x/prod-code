@@ -62,6 +62,9 @@ pub enum AnyStream {
     Unix(tokio::net::UnixStream),
     #[cfg(windows)]
     NamedPipe(tokio::net::windows::named_pipe::NamedPipeClient),
+    /// A stream with the name of the node it was dialed for, kept apart from what the socket
+    /// reports about its peer.
+    Labeled(Box<AnyStream>, String),
 }
 
 impl std::fmt::Debug for AnyStream {
@@ -80,23 +83,33 @@ impl std::fmt::Debug for AnyStream {
             AnyStream::Unix(s) => f.debug_tuple("Unix").field(s).finish(),
             #[cfg(windows)]
             AnyStream::NamedPipe(_) => f.debug_tuple("NamedPipe").finish(),
+            AnyStream::Labeled(s, _) => s.fmt(f),
         }
     }
 }
 
 impl AnyStream {
-    /// A name for the node on the other end that differs from every other node's: its
-    /// `host:port`, or for a Unix socket the path it was dialed at. `None` when the peer has
-    /// no such name.
+    /// A name for the node on the other end that differs from every other node's: the label it
+    /// was dialed under (the routing address of a registered worker, the absolute path of a
+    /// Unix socket or `pipe:` path of a named pipe), else its `host:port`. `None` when the peer
+    /// has no such name.
     pub fn peer_label(&self) -> Option<String> {
         match self {
-            #[cfg(unix)]
-            AnyStream::Unix(s) => {
-                let addr = s.peer_addr().ok()?;
-                let path = addr.as_pathname()?;
-                Some(format!("unix:{}", path.display()))
-            }
+            AnyStream::Labeled(_, label) => Some(label.clone()),
             _ => self.peer_addr().ok().map(|addr| addr.to_string()),
+        }
+    }
+
+    /// This stream named `label` (see [`AnyStream::peer_label`]).
+    pub fn with_label(self, label: impl Into<String>) -> Self {
+        AnyStream::Labeled(Box::new(self), label.into())
+    }
+
+    /// The stream under any label.
+    pub fn unlabeled(&self) -> &AnyStream {
+        match self {
+            AnyStream::Labeled(s, _) => s.unlabeled(),
+            other => other,
         }
     }
 
@@ -105,6 +118,7 @@ impl AnyStream {
             AnyStream::Tcp(s) => s.peer_addr(),
             AnyStream::TlsClient(s) => s.get_ref().0.peer_addr(),
             AnyStream::TlsServer(s) => s.get_ref().0.peer_addr(),
+            AnyStream::Labeled(s, _) => s.peer_addr(),
             #[cfg(unix)]
             AnyStream::Unix(_) => Err(std::io::Error::new(
                 std::io::ErrorKind::AddrNotAvailable,
@@ -132,14 +146,22 @@ impl AnyStream {
 
     #[cfg(unix)]
     pub async fn connect_unix(path: impl AsRef<Path>) -> std::io::Result<Self> {
-        super::client::connect_unix(path).await.map(AnyStream::Unix)
+        let path = path.as_ref();
+        let label = format!(
+            "unix:{}",
+            std::path::absolute(path)
+                .unwrap_or_else(|_| path.to_path_buf())
+                .display()
+        );
+        let stream = super::client::connect_unix(path).await?;
+        Ok(AnyStream::Unix(stream).with_label(label))
     }
 
     #[cfg(windows)]
     pub async fn connect_named_pipe(path: impl AsRef<Path>) -> std::io::Result<Self> {
-        super::client::connect_named_pipe(path)
-            .await
-            .map(AnyStream::NamedPipe)
+        let label = format!("pipe:{}", path.as_ref().display());
+        let stream = super::client::connect_named_pipe(path).await?;
+        Ok(AnyStream::NamedPipe(stream).with_label(label))
     }
 }
 
@@ -185,6 +207,7 @@ impl tokio::io::AsyncRead for AnyStream {
             AnyStream::Tcp(s) => std::pin::Pin::new(s).poll_read(cx, buf),
             AnyStream::TlsClient(s) => std::pin::Pin::new(s).poll_read(cx, buf),
             AnyStream::TlsServer(s) => std::pin::Pin::new(s).poll_read(cx, buf),
+            AnyStream::Labeled(s, _) => std::pin::Pin::new(&mut **s).poll_read(cx, buf),
             #[cfg(unix)]
             AnyStream::Unix(s) => std::pin::Pin::new(s).poll_read(cx, buf),
             #[cfg(windows)]
@@ -203,6 +226,7 @@ impl tokio::io::AsyncWrite for AnyStream {
             AnyStream::Tcp(s) => std::pin::Pin::new(s).poll_write(cx, buf),
             AnyStream::TlsClient(s) => std::pin::Pin::new(s).poll_write(cx, buf),
             AnyStream::TlsServer(s) => std::pin::Pin::new(s).poll_write(cx, buf),
+            AnyStream::Labeled(s, _) => std::pin::Pin::new(&mut **s).poll_write(cx, buf),
             #[cfg(unix)]
             AnyStream::Unix(s) => std::pin::Pin::new(s).poll_write(cx, buf),
             #[cfg(windows)]
@@ -218,6 +242,7 @@ impl tokio::io::AsyncWrite for AnyStream {
             AnyStream::Tcp(s) => std::pin::Pin::new(s).poll_flush(cx),
             AnyStream::TlsClient(s) => std::pin::Pin::new(s).poll_flush(cx),
             AnyStream::TlsServer(s) => std::pin::Pin::new(s).poll_flush(cx),
+            AnyStream::Labeled(s, _) => std::pin::Pin::new(&mut **s).poll_flush(cx),
             #[cfg(unix)]
             AnyStream::Unix(s) => std::pin::Pin::new(s).poll_flush(cx),
             #[cfg(windows)]
@@ -233,6 +258,7 @@ impl tokio::io::AsyncWrite for AnyStream {
             AnyStream::Tcp(s) => std::pin::Pin::new(s).poll_shutdown(cx),
             AnyStream::TlsClient(s) => std::pin::Pin::new(s).poll_shutdown(cx),
             AnyStream::TlsServer(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+            AnyStream::Labeled(s, _) => std::pin::Pin::new(&mut **s).poll_shutdown(cx),
             #[cfg(unix)]
             AnyStream::Unix(s) => std::pin::Pin::new(s).poll_shutdown(cx),
             #[cfg(windows)]
