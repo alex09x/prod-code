@@ -122,25 +122,28 @@ pub struct SyncPlan {
 
 impl SyncPlan {
     pub fn manifest(&self) -> Vec<FileStamp> {
-        let mut stamps: Vec<FileStamp> = self
-            .state
-            .files
-            .iter()
-            .map(|(path, entry)| FileStamp {
-                relative_path: path.clone(),
-                size: entry.size,
-                hash: entry.hash,
-                is_executable: entry.executable,
-            })
-            .collect();
-        stamps.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
-        stamps
+        manifest_of(&self.state.files)
     }
 
     pub fn retain_uploads(&mut self, keep: &HashSet<String>) {
         self.files
             .retain(|f| f.content.is_none() || keep.contains(&f.relative_path));
     }
+}
+
+/// The probe manifest of a watermark: the stamps of the files the node is known to hold.
+pub(crate) fn manifest_of(files: &HashMap<String, SyncFileEntry>) -> Vec<FileStamp> {
+    let mut stamps: Vec<FileStamp> = files
+        .iter()
+        .map(|(path, entry)| FileStamp {
+            relative_path: path.clone(),
+            size: entry.size,
+            hash: entry.hash,
+            is_executable: entry.executable,
+        })
+        .collect();
+    stamps.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+    stamps
 }
 
 #[derive(Debug, Clone, Default)]

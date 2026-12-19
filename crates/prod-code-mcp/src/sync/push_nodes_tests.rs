@@ -104,6 +104,43 @@ fn snapshot(store: &Store) -> HashMap<String, Vec<u8>> {
     store.lock().unwrap().clone()
 }
 
+/// A node whose copy is older than its watermark (it lost an upload) is brought back to the
+/// checkout's state by the confirmation; a node holding the checkout's copy is left unchanged.
+#[tokio::test]
+async fn a_confirmation_repairs_a_node_whose_copy_is_older_than_its_watermark() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let sockets = tempfile::tempdir().unwrap();
+    crate::sync::cache::clear_sync_cache(root);
+    std::fs::write(root.join("a.rs"), "// a v1\n").unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "initial"]);
+    std::fs::write(root.join("a.rs"), "// a v2\n").unwrap();
+
+    let store: Store = Store::default();
+    let mut gateway = node(store.clone(), &sockets.path().join("n.sock")).await;
+    push_workspace_sync(&mut gateway, root, &identity(), None)
+        .await
+        .unwrap();
+    assert_eq!(snapshot(&store)["a.rs"], b"// a v2\n");
+
+    // The node holds the old copy while its watermark records v2.
+    store
+        .lock()
+        .unwrap()
+        .insert("a.rs".to_string(), b"// a v1\n".to_vec());
+    crate::sync::confirm_node_mirror(&mut gateway, root, &identity())
+        .await
+        .unwrap();
+    assert_eq!(snapshot(&store)["a.rs"], b"// a v2\n");
+    // Now confirmed: a second confirmation sends nothing and passes.
+    crate::sync::confirm_node_mirror(&mut gateway, root, &identity())
+        .await
+        .unwrap();
+    crate::sync::cache::clear_sync_cache(root);
+}
+
 /// A CLI sync pinned to node B, then local edits, then a sync to node A: A gets every file
 /// that differs from its own copy, whatever B was sent.
 #[tokio::test]
