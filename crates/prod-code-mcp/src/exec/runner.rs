@@ -144,6 +144,7 @@ async fn run_remote_rooted_inner(
         server_root,
         executor,
         sync_omitted,
+        remote: _,
     } = prepared;
     on_root(&server_root);
     if !lock_writeback && let Some(warning) = crate::sync::sync_omission_warning(&sync_omitted) {

@@ -259,7 +259,11 @@ pub async fn connect_stream_with_client_config(
     if !addr.ip().is_loopback() && mode != crate::tls::TlsMode::Mutual {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            "remote connections require mutual TLS or a loopback SSH tunnel",
+            format!(
+                "remote connections require mutual TLS or a loopback SSH tunnel: refused \
+                 connection to {addr}, which is not loopback, under TLS mode {mode:?} \
+                 (PROD_CODE_TLS_MODE); a loopback pin (--pin-node) reaches the pinned node instead"
+            ),
         ));
     }
     let configured_tls = match client_config {

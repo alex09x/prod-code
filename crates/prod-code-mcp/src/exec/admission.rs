@@ -116,6 +116,8 @@ pub(super) async fn start(
     let mut tried = Vec::new();
     loop {
         let mut prepared = prepare_rooted(remote, root, identity, output).await?;
+        // The node the connection reached, which a pin may have moved off `remote` (#2266).
+        let connected = prepared.remote;
         let mut monitor = ExecMonitor::new(timeout);
         monitor.send(&mut prepared.framed, request.clone()).await?;
         let mut first = loop {
@@ -127,12 +129,12 @@ pub(super) async fn start(
         if let Some(Ok(message)) = &mut first
             && refused(message)
         {
-            tried.push(remote);
+            tried.push(connected);
             if let Some(peer) = alternative(root, subdir, &tried).await {
                 output(
                     true,
                     format!(
-                        "[prod-code] {remote} refused before start (disk space), moving to {peer}\n"
+                        "[prod-code] {connected} refused before start (disk space), moving to {peer}\n"
                     )
                     .as_bytes(),
                 );
@@ -150,7 +152,7 @@ pub(super) async fn start(
             }
         }
         return Ok(Started {
-            remote,
+            remote: connected,
             prepared,
             monitor,
             first,

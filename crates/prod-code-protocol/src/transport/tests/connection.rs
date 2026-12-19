@@ -197,6 +197,27 @@ async fn raw_tcp_with_fails_closed_when_tls_required_even_without_token() {
     }
 }
 
+/// #2266: without mutual TLS a non-loopback connection is refused before anything is dialled, and
+/// the refusal names the address tried and the TLS mode in effect.
+#[tokio::test]
+async fn a_refused_non_loopback_connection_names_the_address_and_the_tls_mode() {
+    let _lock = crate::tls::tests::TEST_ENV_LOCK.lock().await;
+    unsafe {
+        std::env::remove_var(crate::tls::TLS_MODE_ENV);
+    }
+    // TEST-NET-1: never dialled, the refusal comes first.
+    let remote: std::net::SocketAddr = "192.0.2.10:9400".parse().unwrap();
+    let err = connect_stream_with(remote, None).await.unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+    let said = err.to_string();
+    assert!(said.contains("192.0.2.10:9400"), "{said}");
+    assert!(said.contains("TLS mode Auto"), "{said}");
+    assert!(
+        said.contains("remote connections require mutual TLS or a loopback SSH tunnel"),
+        "{said}"
+    );
+}
+
 #[tokio::test]
 async fn raw_tcp_with_fails_on_invalid_mode() {
     let _lock = crate::tls::tests::TEST_ENV_LOCK.lock().await;

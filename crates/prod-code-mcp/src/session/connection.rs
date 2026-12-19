@@ -75,7 +75,7 @@ impl LspSession {
     }
 
     async fn open_inner(
-        mut remote: SocketAddr,
+        remote: SocketAddr,
         root: &Path,
         hint: Option<&Path>,
         purpose: Option<&str>,
@@ -83,6 +83,10 @@ impl LspSession {
         let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let root_str = root.to_string_lossy().to_string();
         let identity: WorkspaceIdentity = workspace_identity(&root);
+        // The checkout's pin decides the node, as it does for the CLI (#2266): a configured
+        // gateway outside it is replaced by the pinned node before anything is dialled.
+        let policy = crate::cluster::policy_for_root(&root)?;
+        let mut remote = crate::cluster::place_within(&policy, remote)?;
         if let Some(h) = hint
             && crate::cluster::nested_engine(&root, &h.to_string_lossy()).is_some()
             && let Ok(routed) = crate::cluster::route_for_path(remote, &root, h.to_str()).await
@@ -93,12 +97,13 @@ impl LspSession {
         let mut refused_by = Vec::new();
         // A pinned workspace offers no redirects and follows none outside its pin, and every
         // connection, a redirected one included, is confirmed before the sync (#1793).
-        let policy = crate::cluster::policy_for_root(&root)?;
         let (framed, handshake) = loop {
-            let mut framed =
-                crate::cluster::connect_gated_with(remote, &root, &policy, "this session")
-                    .await?
-                    .framed;
+            // The address that answered is the one the session is bound to, so a refused
+            // placement moves on to another allowed address before anything is sent (#2266).
+            let (dialled, gated) =
+                crate::cluster::connect_gated_within(remote, &root, &policy).await?;
+            let mut framed = gated.framed;
+            remote = dialled;
             push_workspace_sync(&mut framed, &root, &identity, None)
                 .await
                 .context("pre-flight workspace sync failed")?;

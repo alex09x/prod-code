@@ -62,6 +62,48 @@ pub async fn connect_gated_with(
     })
 }
 
+/// Dials the node `policy` places `remote` on (#2266), before anything is sent on it. When the
+/// dial is refused, the policy's other allowed addresses are tried in turn; nothing else is
+/// retried, so the caller's sync never begins twice. Returns the address that answered.
+pub async fn dial_within(
+    remote: SocketAddr,
+    policy: &NodePolicy,
+) -> Result<(SocketAddr, AnyStream)> {
+    let placed = super::pin_scope::place_within(policy, remote)?;
+    let mut candidates = vec![placed];
+    if policy.is_pinned() {
+        candidates.extend(policy.alternatives(placed));
+    }
+    let mut last: Option<(SocketAddr, std::io::Error)> = None;
+    for addr in candidates {
+        match prod_code_protocol::transport::connect(addr).await {
+            Ok(stream) => return Ok((addr, stream)),
+            Err(err) => last = Some((addr, err)),
+        }
+    }
+    let (addr, err) = last.expect("the placed address is always a candidate");
+    Err(anyhow::Error::new(err).context(format!("failed to connect to remote gateway at {addr}")))
+}
+
+/// [`connect_gated_with`] for a remote the policy may place elsewhere: [`dial_within`] picks
+/// the node, then the gate runs on that same connection. Returns the address dialled.
+pub async fn connect_gated_within(
+    remote: SocketAddr,
+    root: &Path,
+    policy: &NodePolicy,
+) -> Result<(SocketAddr, GatedConnection)> {
+    let (addr, stream) = dial_within(remote, policy).await?;
+    let mut framed = Framed::new(stream, ProdCodeCodec::new());
+    let confirmed_node = confirm_gate(&mut framed, addr, root, policy).await?;
+    Ok((
+        addr,
+        GatedConnection {
+            framed,
+            confirmed_node,
+        },
+    ))
+}
+
 /// On a connection opened to `remote` and not yet used: under a strict pin, the gateway's
 /// confirmation and the node it names; nothing otherwise.
 pub async fn confirm_gate<S>(
