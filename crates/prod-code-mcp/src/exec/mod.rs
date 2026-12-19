@@ -25,6 +25,8 @@ mod writeback;
 #[cfg(test)]
 mod admission_tests;
 #[cfg(test)]
+mod moved_run_tests;
+#[cfg(test)]
 mod progress_tests;
 #[cfg(test)]
 mod runner_tests;

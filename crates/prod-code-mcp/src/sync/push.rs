@@ -25,7 +25,9 @@ use std::collections::HashSet;
 use std::path::Path;
 use tokio_util::codec::Framed;
 
+mod confirm;
 mod wait;
+pub use confirm::confirm_node_mirror;
 use wait::wait_for_message;
 
 /// Brings the gateway's copy of `root` up to date on an open, not yet handshaken connection.

@@ -13,7 +13,7 @@
 
 use super::progress::{ExecMonitor, Prepared, prepare_rooted};
 use crate::cluster::{self, PinMode, selection::status_fits};
-use crate::sync::WorkspaceIdentity;
+use crate::sync::{WorkspaceIdentity, confirm_node_mirror};
 use anyhow::Result;
 use prod_code_protocol::WireMessage;
 use std::net::SocketAddr;
@@ -118,6 +118,11 @@ pub(super) async fn start(
         let mut prepared = prepare_rooted(remote, root, identity, output).await?;
         // The node the connection reached, which a pin may have moved off `remote` (#2266).
         let connected = prepared.remote;
+        // A run moved off a node that refused it starts only once the node it moved to holds the
+        // checkout's state: its own copy may be older than the watermark says.
+        if !tried.is_empty() {
+            confirm_node_mirror(&mut prepared.framed, root, identity).await?;
+        }
         let mut monitor = ExecMonitor::new(timeout);
         monitor.send(&mut prepared.framed, request.clone()).await?;
         let mut first = loop {
