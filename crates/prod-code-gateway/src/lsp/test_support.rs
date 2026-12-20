@@ -89,6 +89,7 @@ while True:
         answer = answers.get('initialize', {'result':{'capabilities':{'diagnosticProvider':{'interFileDependencies':False,'workspaceDiagnostics':False}}}})
     elif method == 'test/events': answer = {'result':events}
     else:
+        if isinstance(answers.get(method), dict) and answers[method].get('hang'): continue
         answer = answers.get(method + '@started' if started and method + '@started' in answers else method, {'result':None})
         # A list is a sequence of answers, one per request; the last one repeats.
         if isinstance(answer, list): answer = answer.pop(0) if len(answer) > 1 else answer[0]
