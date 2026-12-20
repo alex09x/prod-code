@@ -28,7 +28,7 @@ source_dir=$(mktemp -d "$RUNNER_TEMP/ridx-src.XXXXXXXX")
 trap 'rm -rf "$source_dir"' EXIT
 tar -xzf "$archive" --strip-components=1 -C "$source_dir"
 cd "$source_dir"
-export RUSTUP_TOOLCHAIN=1.98.1 RIDX_BUILD_COMMIT="$revision" RIDX_BUILD_DIRTY=false
+export RUSTUP_TOOLCHAIN=1.100.0 RIDX_BUILD_COMMIT="$revision" RIDX_BUILD_DIRTY=false
 export RUSTC_BOOTSTRAP=1
 mitts build --release --locked -p ridx -p ridx-driver --target-dir "$source_dir/target"
 target/release/ridx --version | grep -F "$revision"

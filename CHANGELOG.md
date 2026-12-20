@@ -5,7 +5,7 @@
 ## v0.4.6
 
 ### Changed
-- CI now tests with Rust Intelligence 0.3.30 (server and driver), replacing the pinned 0.3.28.
+- CI now tests with Rust Intelligence 0.3.30 (server and driver), replacing the pinned 0.3.28, and builds it with Rust 1.100.0.
 
 ## v0.4.5
 

@@ -186,7 +186,7 @@ jobs:
       - name: Build the pinned Rust Intelligence pair once
         if: steps.ridx.outputs.cache-hit != 'true'
         run: |
-          rustup toolchain install 1.98.1 --profile minimal --component rustc-dev --component rust-src
+          rustup toolchain install 1.100.0 --profile minimal --component rustc-dev --component rust-src
           bash scripts/ci/install-ridx.sh
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         if: steps.probe.outputs.cache-hit != 'true'
