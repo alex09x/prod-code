@@ -9,6 +9,7 @@
  */
 
 mod remote_exec;
+mod search;
 mod status;
 mod sync;
 mod wire;

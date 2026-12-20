@@ -20,6 +20,7 @@ pub(crate) fn language_of(name: &str) -> Option<&'static str> {
         "ts" | "tsx" | "js" | "jsx" | "mjs" => "typescript",
         "py" => "python",
         "swift" => "swift",
+        "java" => "java",
         "c" | "h" | "cc" | "cpp" | "hpp" | "cxx" => "cpp",
         _ => return None,
     })
@@ -39,6 +40,8 @@ pub(crate) fn doc_line(line: &str, language: &str) -> Option<String> {
     match language {
         "python" => strip_any(t, &["#"]),
         "rust" => strip_any(t, &["///", "//!", "//"]),
+        "java" => strip_any(t, &["/**", "*/", "*", "//"])
+            .map(|d| d.trim_end_matches("*/").trim().to_string()),
         _ => strip_any(t, &["///", "/**", "*/", "*", "//"]),
     }
 }
@@ -75,6 +78,9 @@ pub fn declarations_in(rel_path: &str, text: &str) -> Vec<Declaration> {
         while j > 0 && doc.len() < MAX_DOC_LINES {
             j -= 1;
             let prev = lines[j].trim();
+            if language == "java" && (prev.starts_with('@') || prev == "*/") {
+                continue;
+            }
             if prev.is_empty() || prev.starts_with('#') && language != "python" {
                 if prev.starts_with("#[") || prev.starts_with("#!") {
                     continue;
@@ -90,7 +96,8 @@ pub fn declarations_in(rel_path: &str, text: &str) -> Vec<Declaration> {
         if matches!(
             kind.as_str(),
             "impl" | "class" | "struct" | "extension" | "module"
-        ) {
+        ) || language == "java" && matches!(kind.as_str(), "interface" | "enum" | "record")
+        {
             container = Some(name.clone());
             container_indent = indent;
         }
@@ -104,7 +111,9 @@ pub fn declarations_in(rel_path: &str, text: &str) -> Vec<Declaration> {
             || rel_path.ends_with("_test.go")
             || rel_path.contains("/test_")
             || rel_path.ends_with(".test.ts")
-            || rel_path.ends_with(".spec.ts");
+            || rel_path.ends_with(".spec.ts")
+            || language == "java"
+                && (rel_path.contains("src/test/java/") || rel_path.ends_with("Test.java"));
         out.push(Declaration {
             file: rel_path.to_string(),
             line: i as u32 + 1,

@@ -8,14 +8,17 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::collect::{canonical_root, collect_source_files, normalize_relative_path, source_path};
+use super::collect::{
+    canonical_root, collect_source_files, normalize_relative_path, source_path,
+    unindexed_language_of,
+};
 use super::graph::WorkspaceIndex;
 use super::parser::{declarations_in, language_of};
 use super::scoring::rank_with;
 use super::types::{EMBED_BATCH, FileEntry, Found, Indexed, MAX_FILE_BYTES};
 use crate::embed::Embed;
-use prod_code_protocol::DenseStatus;
-use std::collections::{HashMap, HashSet};
+use prod_code_protocol::{DenseStatus, SkippedLanguage};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -116,7 +119,11 @@ impl SearchIndexes {
             } else if !index.pending.is_empty() {
                 let pending = std::mem::take(&mut index.pending);
                 for rel in pending {
-                    reindex_one(&root, index, &rel, &self.inner.next_generation);
+                    if language_of(file_name(&rel)).is_some() {
+                        reindex_one(&root, index, &rel, &self.inner.next_generation);
+                    } else {
+                        note_skipped(&root, index, &rel);
+                    }
                 }
                 index.rebuild_graph();
             }
@@ -128,6 +135,7 @@ impl SearchIndexes {
             Found {
                 hits: rank_with(index, query, with_vectors, limit, subpath),
                 files: index.files.len(),
+                skipped_languages: skipped_summary(&index.skipped),
                 declarations: index.len(),
                 dense: query_vector.as_ref().map(|_| DenseStatus {
                     used: embedded > 0,
@@ -207,7 +215,8 @@ impl SearchIndexes {
             let Some(rel) = normalize_relative_path(path.as_ref()) else {
                 continue;
             };
-            if language_of(rel.rsplit('/').next().unwrap_or(&rel)).is_some() {
+            let name = file_name(&rel);
+            if language_of(name).is_some() || unindexed_language_of(name).is_some() {
                 index.pending.push(rel);
             }
         }
@@ -324,7 +333,9 @@ fn loaded<'a>(slot: &'a Mutex<Model>, purpose: &str) -> std::sync::MutexGuard<'a
 /// Walks the workspace copy and reindexes files whose stamp changed.
 pub(crate) fn refresh(root: &Path, index: &mut WorkspaceIndex, generations: &AtomicU64) {
     let mut present = Vec::new();
-    collect_source_files(root, root, &mut present);
+    let mut skipped = Vec::new();
+    collect_source_files(root, root, &mut present, &mut skipped);
+    index.skipped = skipped.into_iter().collect();
     let mut seen: HashMap<String, ()> = HashMap::with_capacity(present.len());
     for (rel, path) in present {
         seen.insert(rel.clone(), ());
@@ -363,6 +374,40 @@ pub(crate) fn refresh(root: &Path, index: &mut WorkspaceIndex, generations: &Ato
     }
     index.files.retain(|rel, _| seen.contains_key(rel));
     index.rebuild_graph();
+}
+
+fn file_name(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+
+/// Records or forgets an unindexed-language file after the sync layer touched it.
+fn note_skipped(root: &Path, index: &mut WorkspaceIndex, rel: &str) {
+    let Some(language) = unindexed_language_of(file_name(rel)) else {
+        return;
+    };
+    match source_path(root, rel) {
+        Some(path) if path.is_file() => {
+            index.skipped.insert(rel.to_string(), language);
+        }
+        _ => {
+            index.skipped.remove(rel);
+        }
+    }
+}
+
+/// Files per skipped language, by language name.
+fn skipped_summary(skipped: &BTreeMap<String, &'static str>) -> Vec<SkippedLanguage> {
+    let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for language in skipped.values() {
+        *counts.entry(language).or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .map(|(language, files)| SkippedLanguage {
+            language: language.to_string(),
+            files,
+        })
+        .collect()
 }
 
 /// Reindexes one file after the sync layer wrote or removed it.
