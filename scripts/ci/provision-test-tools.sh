@@ -61,12 +61,12 @@ if ! test -x "$tools/python/bin/ruff" || ! "$tools/python/bin/ruff" --version | 
 fi
 
 # The driver links this toolchain's rustc_driver at run time.
-rustup toolchain install 1.98.1 --profile minimal --component rustc-dev --component rust-src
+rustup toolchain install 1.100.0 --profile minimal --component rustc-dev --component rust-src
 bash "$(dirname "$0")/install-ridx.sh"
 
 printf '%s\n' "$go_bin" "$tools/bin" "$tools/node_modules/.bin" "$tools/python/bin" >> "$GITHUB_PATH"
 "$tools/bin/ridx" --version
-LD_LIBRARY_PATH="$(rustc +1.98.1 --print sysroot)/lib" "$tools/bin/ridx-driver" --version
+LD_LIBRARY_PATH="$(rustc +1.100.0 --print sysroot)/lib" "$tools/bin/ridx-driver" --version
 "$tools/bin/sccache" --version
 "$go_bin/gopls" version
 "$tools/node_modules/.bin/basedpyright" --version
