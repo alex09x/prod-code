@@ -14,5 +14,6 @@ pub(crate) mod fixtures;
 
 mod dense_eval;
 mod graph_eval;
+mod java;
 mod ranking;
 mod scope;

@@ -300,6 +300,135 @@ pub(crate) fn declaration_on(line: &str, language: &str) -> Option<(String, Stri
             }
             ident(name.rsplit([' ', ':', '*', '&']).next()?).map(|n| ("function".to_string(), n))
         }),
+        "java" => java_declaration(t),
         _ => None,
     }
+}
+
+/// A Java type, constructor or method declared on this line: modifiers, annotations and
+/// generic type parameters come before the name.
+fn java_declaration(t: &str) -> Option<(String, String)> {
+    const MODIFIERS: &[&str] = &[
+        "public",
+        "private",
+        "protected",
+        "static",
+        "final",
+        "abstract",
+        "default",
+        "synchronized",
+        "native",
+        "strictfp",
+        "transient",
+        "volatile",
+        "sealed",
+        "non-sealed",
+    ];
+    const STATEMENTS: &[&str] = &[
+        "if",
+        "for",
+        "while",
+        "switch",
+        "catch",
+        "return",
+        "else",
+        "do",
+        "try",
+        "throw",
+        "new",
+        "case",
+        "assert",
+        "synchronized",
+        "yield",
+    ];
+    let ident = |s: &str| -> Option<String> {
+        let name: String = s
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+            .collect();
+        (!name.is_empty() && !name.starts_with(|c: char| c.is_numeric())).then_some(name)
+    };
+    let mut t = t;
+    loop {
+        t = t.trim_start();
+        if t.starts_with('@') && !t.starts_with("@interface") {
+            let mut rest =
+                t[1..].trim_start_matches(|c: char| c.is_alphanumeric() || "_.$".contains(c));
+            if rest.starts_with('(') {
+                let mut depth = 0usize;
+                let mut end = rest.len();
+                for (i, c) in rest.char_indices() {
+                    match c {
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                end = i + 1;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                rest = &rest[end..];
+            }
+            t = rest;
+            continue;
+        }
+        let word_end = t.find(|c: char| c.is_whitespace()).unwrap_or(t.len());
+        let word = &t[..word_end];
+        let is_statement_form =
+            word == "synchronized" && t[word_end..].trim_start().starts_with('(');
+        if MODIFIERS.contains(&word) && !is_statement_form {
+            t = &t[word_end..];
+            continue;
+        }
+        break;
+    }
+    for (word, kind) in [
+        ("class", "class"),
+        ("interface", "interface"),
+        ("enum", "enum"),
+        ("record", "record"),
+        ("@interface", "interface"),
+    ] {
+        if let Some(rest) = t.strip_prefix(word)
+            && rest.starts_with(|c: char| c.is_whitespace())
+            && let Some(name) = ident(rest.trim_start())
+        {
+            // `record` is also a plain identifier: `record(x);` or `record = 1;`.
+            if word != "record"
+                || rest.trim_start()[name.len()..]
+                    .trim_start()
+                    .starts_with(['(', '<'])
+            {
+                return Some((kind.to_string(), name));
+            }
+        }
+    }
+    if t.starts_with(['}', '/', '*', '{', '@']) {
+        return None;
+    }
+    let (before, after) = t.split_once('(')?;
+    let before = before.trim_end();
+    if before.contains(['=', '.', ';']) || after.trim_end().ends_with(';') && !after.contains(')') {
+        return None;
+    }
+    // Generic parameters and return types: the name is the last word before `(`.
+    let words: Vec<&str> = before.split_whitespace().collect();
+    let first = *words.first()?;
+    if STATEMENTS.contains(&first) {
+        return None;
+    }
+    let name = ident(words.last()?)?;
+    if name.len() != words.last()?.len() {
+        return None;
+    }
+    if words.len() == 1 {
+        // A constructor: capitalised, and a declaration rather than a call statement.
+        let declared = !t.trim_end().ends_with(';');
+        return (name.starts_with(|c: char| c.is_uppercase()) && declared)
+            .then(|| ("constructor".to_string(), name));
+    }
+    Some(("method".to_string(), name))
 }
