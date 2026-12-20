@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.4.7
+
+### Fixed
+- Bounded `code_rename` of a Rust struct field now applies or refuses within the call budget (#2315).
+
 ## v0.4.6
 
 ### Changed
