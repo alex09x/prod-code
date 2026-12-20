@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.5.0
+
+### Added
+- `code_search` indexes Java declarations (#2316).
+- `code_search` reports the languages it does not index (#2316).
+
 ## v0.4.7
 
 ### Fixed
