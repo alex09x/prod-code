@@ -193,3 +193,131 @@ async fn malformed_reference_results_still_forward_rename() {
         assert_eq!(response.unwrap()["result"], edit);
     }
 }
+
+#[test]
+fn the_rename_budget_is_below_the_mcp_call_limit() {
+    assert!(RENAME_BUDGET < prod_code_mcp::MCP_TOOL_CALL_TIMEOUT);
+}
+
+#[tokio::test]
+async fn a_rename_the_server_does_not_answer_is_refused_naming_the_step_and_closes_documents() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut refs = vec![];
+    for n in 0..3 {
+        let p = temp.path().join(format!("r{n}.rs"));
+        fs::write(&p, "fn f() {}\n").unwrap();
+        refs.push(json!({"uri": file_uri(&p)}));
+    }
+    let own = file_uri(&temp.path().join("own.rs"));
+    let engine = crate::lsp::test_support::server(
+        temp.path(),
+        json!({"textDocument/references":{"result":refs},"textDocument/rename":{"hang":true}}),
+    )
+    .await;
+    let (response, count) = rename_within(
+        &engine,
+        json!({"textDocument":{"uri":own},"position":{"line":0,"character":0},"newName":"x"}),
+        std::time::Duration::from_millis(700),
+    )
+    .await;
+    assert_eq!(count, 3);
+    let err = format!("{:#}", response.unwrap_err());
+    assert!(err.contains("the server's rename request"), "{err}");
+    assert!(err.contains("no file was changed"), "{err}");
+    let events = engine.send_request("test/events", json!({})).await.unwrap();
+    let methods: Vec<&str> = events["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v["method"].as_str())
+        .collect();
+    let opens = methods
+        .iter()
+        .filter(|m| **m == "textDocument/didOpen")
+        .count();
+    let closes = methods
+        .iter()
+        .filter(|m| **m == "textDocument/didClose")
+        .count();
+    assert_eq!((opens, closes), (3, 3));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_rename_whose_index_gate_does_not_finish_is_refused_with_no_edit() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().to_string_lossy().into_owned();
+    let answers = json!({
+        "initialize": {"result": {"capabilities": {"experimental": {"ridx": {
+            "requestOptions": {"minVersion": 1},
+            "methods": {"ridx/status": 2}}}}}},
+        "ridx/status": {"result": {"roots": [{"root": root, "indexed": true, "building": true}]}},
+        "textDocument/rename": {"result": {"changes": {"file:///a.rs": []}}},
+    });
+    let settings = prod_code_engine_generic::GenericLspConfig {
+        index_wait: std::time::Duration::from_secs(20),
+        ..Default::default()
+    };
+    let engine =
+        crate::lsp::test_support::ridx_server_answering(temp.path(), answers, settings).await;
+    engine.initialize().await.unwrap();
+    let started = std::time::Instant::now();
+    let (response, count) = rename_within(
+        &engine,
+        json!({"textDocument":{"uri":"file:///a.rs"},"position":{"line":0,"character":0},"newName":"x"}),
+        std::time::Duration::from_millis(600),
+    )
+    .await;
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(count, 0);
+    let err = format!("{:#}", response.unwrap_err());
+    assert!(err.contains("the index wait"), "{err}");
+    let events = engine.send_request("test/events", json!({})).await.unwrap();
+    assert!(
+        events["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v["method"] != "textDocument/didOpen")
+    );
+}
+
+/// A pub field renamed with references in test modules and a second crate is answered with
+/// one edit covering every file, or refused; here the server answers with the edit.
+#[tokio::test]
+async fn a_field_rename_with_references_in_test_modules_and_a_second_crate_is_applied() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut refs = vec![];
+    let mut changes = serde_json::Map::new();
+    for (krate, n) in [("a", 6), ("b", 6)] {
+        for i in 0..n {
+            let p = temp.path().join(format!("{krate}/src/m{i}/tests.rs"));
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, "let S { field, .. } = s; assert_eq!(s.field, 1);\n").unwrap();
+            let uri = file_uri(&p);
+            refs.push(json!({"uri": uri}));
+            refs.push(json!({"uri": uri}));
+            changes.insert(uri, json!([{"newText":"renamed"}]));
+        }
+    }
+    let own = file_uri(&temp.path().join("a/src/lib.rs"));
+    let engine = crate::lsp::test_support::server(
+        temp.path(),
+        json!({"textDocument/references":{"result":refs},"textDocument/rename":{"result":{"changes":changes}}}),
+    )
+    .await;
+    let (response, count) = rename_within(
+        &engine,
+        json!({"textDocument":{"uri":own},"position":{"line":0,"character":0},"newName":"renamed"}),
+        std::time::Duration::from_secs(20),
+    )
+    .await;
+    assert_eq!(count, 12);
+    assert_eq!(
+        response.unwrap()["result"]["changes"]
+            .as_object()
+            .unwrap()
+            .len(),
+        12
+    );
+}

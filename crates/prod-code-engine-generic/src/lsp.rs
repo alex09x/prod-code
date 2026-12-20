@@ -189,6 +189,15 @@ impl GenericLspEngine {
         Ok(edit)
     }
 
+    /// For Rust Intelligence: waits until its index covers the latest changes, as a request
+    /// of `method` would, without asking anything else. Other servers have no such gate.
+    pub async fn wait_for_index(&self, method: &str) -> Result<()> {
+        if self.config.is_ridx() {
+            self.ridx_index_gate(method).await?;
+        }
+        Ok(())
+    }
+
     pub async fn send_request(
         &self,
         method: &str,

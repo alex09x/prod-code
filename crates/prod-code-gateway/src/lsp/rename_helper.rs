@@ -121,16 +121,42 @@ pub(crate) fn language_id_for_server_path(path: &std::path::Path) -> &'static st
     }
 }
 
+/// The whole rename (index wait, reference lookup, document opens, server request) ends within
+/// this, below the 150 s limit the MCP dispatcher puts on a tool call.
+pub(crate) const RENAME_BUDGET: std::time::Duration = std::time::Duration::from_secs(110);
+
 /// Runs `textDocument/rename` on a managed language server after opening every file that
 /// references the symbol (pyright, for one, only rewrites open documents). Files the gateway
 /// opened are closed again afterwards. Returns the server's response and how many files were
-/// opened.
+/// opened. The whole call ends within [`RENAME_BUDGET`]; a step that does not finish is named
+/// in the error, and no edit is returned.
 pub(crate) async fn rename_with_references_open(
     engine: &prod_code_engine_generic::GenericLspEngine,
     params: serde_json::Value,
 ) -> (anyhow::Result<serde_json::Value>, usize) {
-    pub(crate) const MAX_OPENED: usize = 200;
-    pub(crate) const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
+    rename_within(engine, params, RENAME_BUDGET).await
+}
+
+pub(crate) async fn rename_within(
+    engine: &prod_code_engine_generic::GenericLspEngine,
+    params: serde_json::Value,
+    budget: std::time::Duration,
+) -> (anyhow::Result<serde_json::Value>, usize) {
+    const MAX_OPENED: usize = 200;
+    const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
+    let deadline = tokio::time::Instant::now() + budget;
+    let secs = budget.as_secs_f64();
+    let refused = |step: &str| {
+        anyhow::anyhow!(
+            "rename refused: {step} did not finish within {secs:.1}s; no file was changed. \
+             Ask again in a minute"
+        )
+    };
+    match tokio::time::timeout_at(deadline, engine.wait_for_index("textDocument/rename")).await {
+        Err(_) => return (Err(refused("the index wait")), 0),
+        Ok(Err(err)) => return (Err(err.context("rename refused at the index wait")), 0),
+        Ok(Ok(())) => {}
+    }
     let own_uri = params
         .get("textDocument")
         .and_then(|t| t.get("uri"))
@@ -143,12 +169,18 @@ pub(crate) async fn rename_with_references_open(
         "context": { "includeDeclaration": true },
     });
     let mut opened: Vec<String> = Vec::new();
-    if let Ok(Ok(refs)) = tokio::time::timeout(
-        std::time::Duration::from_secs(3),
+    let lookup_deadline =
+        deadline.min(tokio::time::Instant::now() + std::time::Duration::from_secs(3));
+    let refs = tokio::time::timeout_at(
+        lookup_deadline,
         engine.send_request("textDocument/references", refs_params),
     )
-    .await
-    {
+    .await;
+    if tokio::time::Instant::now() >= deadline {
+        return (Err(refused("the reference lookup")), 0);
+    }
+    let mut out_of_time = false;
+    if let Ok(Ok(refs)) = refs {
         let uris: std::collections::BTreeSet<String> = refs
             .get("result")
             .and_then(|r| r.as_array())
@@ -160,6 +192,10 @@ pub(crate) async fn rename_with_references_open(
             })
             .unwrap_or_default();
         for uri in uris.into_iter().filter(|u| *u != own_uri).take(MAX_OPENED) {
+            if tokio::time::Instant::now() >= deadline {
+                out_of_time = true;
+                break;
+            }
             let path = uri_or_path(&uri);
             let Ok(text) = tokio::fs::read_to_string(&path).await else {
                 continue;
@@ -184,7 +220,23 @@ pub(crate) async fn rename_with_references_open(
             }
         }
     }
-    let resp = engine.send_request("textDocument/rename", params).await;
+    let resp = if out_of_time {
+        Err(refused("opening the referencing documents"))
+    } else {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout_at(
+            deadline,
+            engine.send_request_with_timeout("textDocument/rename", params, left),
+        )
+        .await
+        {
+            Ok(Err(_)) if tokio::time::Instant::now() >= deadline => {
+                Err(refused("the server's rename request"))
+            }
+            Ok(resp) => resp,
+            Err(_) => Err(refused("the server's rename request")),
+        }
+    };
     for uri in &opened {
         let _ = engine
             .send_notification(
