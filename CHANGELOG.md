@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.4.6
+
+### Changed
+- CI now tests with Rust Intelligence 0.3.30 (server and driver), replacing the pinned 0.3.28.
+
 ## v0.4.5
 
 ### Fixed

@@ -5,11 +5,11 @@
 # Author: https://prod.codes/about/
 # Project: https://github.com/alex09x/prod-code
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Pin the server and driver together at the Rust Intelligence 0.3.28 release.
+# Pin the server and driver together at the Rust Intelligence 0.3.30 release.
 set -euo pipefail
 : "${RUNNER_TEMP:?}"
-revision=dad5f11f57ea0b647113cc73243a4c8aec4f1732
-checksum=5a263f86e97cdc302095de63b72f90fc88164f16ecaf6368b7bc4d5009a736fa
+revision=2ae7fcb8ed5ec590192a94cd0ae820606df23604
+checksum=4d10894e7f48f262648d565468c920632bac8462714d94468e591f783fb7f49b
 bin="$RUNNER_TEMP/test-language-tools/bin"
 mkdir -p "$bin"
 if test -x "$bin/ridx-driver" && test -x "$bin/ridx" &&
