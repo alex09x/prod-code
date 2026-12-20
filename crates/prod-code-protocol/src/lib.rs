@@ -36,10 +36,10 @@ pub use messages::{
     RemoteExecFormat, RemoteExecLanguage, RemoteExecRequest, RemoteExecResult, RemoteExecSpan,
     RemoteExecStream, RemoteExecTestEvent, RunningCommand, STORAGE_PRESSURE_FREE, SearchHit,
     SearchRequest, SearchResponse, ServerCapabilities, ShadowHypothesis, ShadowHypothesisResult,
-    ShadowRunRequest, ShadowRunResponse, StatusResponse, SyncProbeRequest, SyncProbeResponse,
-    SyncRequest, SyncResponse, TelemetryRecord, ToolchainInventory, ToolchainVersion, WireMessage,
-    WorkspaceIndex, client_host, content_hash, detect_client_agent, parse_cargo_json_event,
-    parse_go_test_json_event, platform,
+    ShadowRunRequest, ShadowRunResponse, SkippedLanguage, StatusResponse, SyncProbeRequest,
+    SyncProbeResponse, SyncRequest, SyncResponse, TelemetryRecord, ToolchainInventory,
+    ToolchainVersion, WireMessage, WorkspaceIndex, client_host, content_hash, detect_client_agent,
+    parse_cargo_json_event, parse_go_test_json_event, platform,
 };
 pub use negotiation::{
     ProtocolNegotiationError, SUPPORTED_PROTOCOL_VERSIONS, default_server_capabilities,

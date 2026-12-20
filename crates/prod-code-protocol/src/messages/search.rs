@@ -68,6 +68,19 @@ pub struct SearchResponse {
     /// Whether typed graph fusion was applied during search ranking.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_fused: Option<bool>,
+    /// Source files the search skipped because their language is not indexed, by language.
+    /// Empty (and absent from the JSON) when every source file was indexed or none existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped_languages: Vec<SkippedLanguage>,
+}
+
+/// Source files in one language that the search did not index.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkippedLanguage {
+    /// The language's name, e.g. `kotlin`.
+    pub language: String,
+    /// How many source files of that language the workspace holds.
+    pub files: usize,
 }
 
 /// How far the dense half of a search had got.

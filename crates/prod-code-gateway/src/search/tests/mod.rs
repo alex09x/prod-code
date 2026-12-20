@@ -12,6 +12,7 @@
 
 pub(crate) mod fixtures;
 
+mod coverage;
 mod dense_eval;
 mod graph_eval;
 mod java;

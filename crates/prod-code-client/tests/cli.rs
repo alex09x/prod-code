@@ -490,6 +490,7 @@ async fn handle_client(
                         error: None,
                         dense: None,
                         graph_fused: None,
+                        skipped_languages: Vec::new(),
                     }))
                     .await?;
             }

@@ -9,7 +9,7 @@
  */
 
 use super::types::{FileEntry, Indexed};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Typed AST dependency graph across workspace declarations.
 #[derive(Default, Clone, Debug)]
@@ -50,6 +50,9 @@ pub struct WorkspaceIndex {
     pub(crate) built: bool,
     /// Files the sync layer touched since the last query, to be reindexed on the next one.
     pub(crate) pending: Vec<String>,
+    /// Source files in a language the index does not read, relative path to language, kept
+    /// current like `files` so a search can report what it skipped.
+    pub(crate) skipped: BTreeMap<String, &'static str>,
     /// Pre-indexed typed AST graph across workspace declarations.
     pub graph: TypedGraph,
 }

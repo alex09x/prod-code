@@ -48,7 +48,7 @@ pub use remote_exec::{
     RemoteExecRequest, RemoteExecResult, RemoteExecSpan, RemoteExecStream, RemoteExecTestEvent,
     parse_cargo_json_event, parse_go_test_json_event,
 };
-pub use search::{DenseStatus, SearchHit, SearchRequest, SearchResponse};
+pub use search::{DenseStatus, SearchHit, SearchRequest, SearchResponse, SkippedLanguage};
 pub use shadow::{ShadowHypothesis, ShadowHypothesisResult, ShadowRunRequest, ShadowRunResponse};
 pub use status::{
     HostResources, MEMORY_PRESSURE_USED, RunningCommand, STORAGE_PRESSURE_FREE,

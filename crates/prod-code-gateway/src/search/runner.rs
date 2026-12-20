@@ -62,6 +62,7 @@ pub fn run_search(
             )),
             dense: None,
             graph_fused: None,
+            skipped_languages: Vec::new(),
         };
     }
     if req.query.trim().is_empty() {
@@ -74,6 +75,7 @@ pub fn run_search(
             error: Some("empty query".to_string()),
             dense: None,
             graph_fused: None,
+            skipped_languages: Vec::new(),
         };
     }
     let started = Instant::now();
@@ -97,6 +99,7 @@ pub fn run_search(
                 )),
                 dense: None,
                 graph_fused: None,
+                skipped_languages: Vec::new(),
             };
         }
     };
@@ -112,6 +115,7 @@ pub fn run_search(
             )),
             dense: None,
             graph_fused: None,
+            skipped_languages: Vec::new(),
         };
     }
     let found = indexes.search(&workspace, &req.query, limit, subpath.as_deref());
@@ -124,5 +128,6 @@ pub fn run_search(
         error: None,
         dense: found.dense,
         graph_fused: Some(found.graph_fused),
+        skipped_languages: found.skipped_languages,
     }
 }

@@ -54,8 +54,34 @@ pub(crate) fn source_path(root: &Path, rel: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Source files worth indexing, relative path first. Mirrors the sync layer's exclusions.
-pub(crate) fn collect_source_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+/// The language of a source file the search does not index, by its extension. These files are
+/// counted so a search can say which languages it skipped (the coverage note), not indexed.
+pub(crate) fn unindexed_language_of(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.')?.1;
+    Some(match ext {
+        "kt" | "kts" => "kotlin",
+        "cs" => "csharp",
+        "rb" => "ruby",
+        "php" => "php",
+        "scala" | "sc" => "scala",
+        "dart" => "dart",
+        "ex" | "exs" => "elixir",
+        "hs" => "haskell",
+        "lua" => "lua",
+        "clj" | "cljs" => "clojure",
+        "mm" => "objective-c++",
+        _ => return None,
+    })
+}
+
+/// Source files worth indexing, relative path first, and files in an unindexed language with
+/// their language. Mirrors the sync layer's exclusions.
+pub(crate) fn collect_source_files(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<(String, PathBuf)>,
+    skipped: &mut Vec<(String, &'static str)>,
+) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -87,12 +113,16 @@ pub(crate) fn collect_source_files(root: &Path, dir: &Path, out: &mut Vec<(Strin
             continue;
         }
         if file_type.is_dir() {
-            collect_source_files(root, &path, out);
+            collect_source_files(root, &path, out, skipped);
         } else if file_type.is_file()
-            && language_of(&name).is_some()
             && let Ok(rel) = path.strip_prefix(root)
         {
-            out.push((rel.to_string_lossy().replace('\\', "/"), path));
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            if language_of(&name).is_some() {
+                out.push((rel, path));
+            } else if let Some(language) = unindexed_language_of(&name) {
+                skipped.push((rel, language));
+            }
         }
     }
 }

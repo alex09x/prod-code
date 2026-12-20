@@ -101,14 +101,36 @@ fn ranking(resp: &SearchResponse) -> String {
     }
 }
 
+/// What a zero-hit answer did not search: the source languages it skipped and their file counts.
+/// Empty when every source file was indexed, so a miss over indexed files gets no note.
+fn coverage_note(resp: &SearchResponse) -> String {
+    if resp.skipped_languages.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<String> = resp
+        .skipped_languages
+        .iter()
+        .map(|s| format!("{} {} {}", s.files, s.language, plural_files(s.files)))
+        .collect();
+    format!(
+        " Not indexed, so not searched: {}. A miss here may be missing coverage, not an absence.",
+        parts.join(", ")
+    )
+}
+
+fn plural_files(n: usize) -> &'static str {
+    if n == 1 { "file" } else { "files" }
+}
+
 /// One line per hit, best first, with the doc sentence that earned it and attributable rank reasons.
 pub fn render(resp: &SearchResponse, query: &str) -> String {
     if resp.hits.is_empty() {
         return format!(
-            "no declaration matches `{query}` ({} declarations in {} files searched; {})",
+            "no declaration matches `{query}` ({} declarations in {} files searched; {}).{}",
             resp.indexed_declarations,
             resp.indexed_files,
-            ranking(resp)
+            ranking(resp),
+            coverage_note(resp)
         );
     }
     let mut out = format!(
@@ -171,6 +193,7 @@ mod tests {
             error: None,
             dense: None,
             graph_fused: None,
+            skipped_languages: Vec::new(),
         }
     }
 
@@ -264,6 +287,35 @@ mod tests {
         assert!(text.contains("1200 of 2400"), "{text}");
         assert!(text.contains("no more are being embedded"), "{text}");
         assert!(!text.contains("in the background"), "{text}");
+    }
+
+    #[test]
+    fn notes_the_skipped_languages_of_a_zero_hit_answer() {
+        let mut r = resp(Vec::new());
+        r.skipped_languages = vec![
+            prod_code_protocol::SkippedLanguage {
+                language: "kotlin".into(),
+                files: 3,
+            },
+            prod_code_protocol::SkippedLanguage {
+                language: "csharp".into(),
+                files: 1,
+            },
+        ];
+        let text = render(&r, "http retry");
+        assert!(
+            text.contains("no declaration matches `http retry`"),
+            "{text}"
+        );
+        assert!(text.contains("3 kotlin files, 1 csharp file"), "{text}");
+        assert!(text.contains("may be missing coverage"), "{text}");
+    }
+
+    #[test]
+    fn adds_no_coverage_note_over_indexed_files() {
+        let text = render(&resp(Vec::new()), "http retry");
+        assert!(!text.contains("Not indexed"), "{text}");
+        assert!(text.ends_with("lexical only: the gateway has no embedding model, so a question sharing no words with the code or its comments finds nothing)."), "{text}");
     }
 
     #[test]

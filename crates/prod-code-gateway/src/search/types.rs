@@ -9,7 +9,7 @@
  */
 
 use super::tokenizer::tokenize;
-use prod_code_protocol::{DenseStatus, SearchHit};
+use prod_code_protocol::{DenseStatus, SearchHit, SkippedLanguage};
 
 /// Declarations kept per file; a file with more is truncated (generated code, big tables).
 pub const MAX_DECLS_PER_FILE: usize = 400;
@@ -107,6 +107,8 @@ pub struct FileEntry {
 pub struct Found {
     pub hits: Vec<SearchHit>,
     pub files: usize,
+    /// Source files skipped because their language is not indexed, by language.
+    pub skipped_languages: Vec<SkippedLanguage>,
     pub declarations: usize,
     /// `None` when there is no model: the ranking was lexical only.
     pub dense: Option<DenseStatus>,
