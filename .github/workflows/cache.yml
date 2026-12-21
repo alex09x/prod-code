@@ -13,8 +13,9 @@ name: Mitts cache
 on:
   push:
     branches: [main]
+    # Mitts keeps workspace crates out of the shared store, so source edits do not change it.
     paths:
-      - 'crates/**'
+      - 'crates/*/Cargo.toml'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.cargo/**'
@@ -58,17 +59,17 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
       - uses: alex09x/mitts@v0
-      - name: Units of the lint job
+      - name: Dependencies of the lint job
         run: mitts clippy --workspace --all-targets --locked
       - name: Configure shared Mitts test profile
         run: bash scripts/ci/configure-test-profile.sh
-      - name: Units of the test shards
+      - name: Dependencies of the test shards
         run: |
           mitts build --locked -p prod-code-gateway -p prod-code-client --bins
           mitts test --locked --workspace --lib --bins --no-run
       - uses: alex09x/mitts/save@v0
         with:
-          max-bytes: '6000000000'
+          max-bytes: '3000000000'
           delete-superseded: 'true'
 
   macos:
@@ -86,11 +87,10 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: alex09x/mitts@v0
-      - name: Units of the installer signature job
+      - name: Dependencies of the installer signature job
         run: |
           mitts test --locked -p prod-code-client --bin prod-code --no-run
           mitts test --locked -p prod-code-protocol --test build_fingerprint --no-run
       - uses: alex09x/mitts/save@v0
         with:
-          max-bytes: '3000000000'
           delete-superseded: 'true'

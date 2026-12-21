@@ -70,10 +70,11 @@ signing/notarization secrets and does not sign a release.
 The [Mitts action](https://github.com/alex09x/mitts/blob/main/docs/github-action.md)
 installs Mitts and restores its store. There is one cache entry per OS and
 architecture, `mitts-Linux-X64-*` and `mitts-macOS-ARM64-*`. The `Mitts cache`
-workflow (`cache.yml`) is its only writer. It runs on main when a crate, manifest or
-Cargo setting changes, builds the units of the lint job, the test shards and the macOS
-job, saves the store and deletes the entry it replaces. CI jobs only restore, so a
-pull request compiles what it changed and adds no entry. The writer is a separate
+workflow (`cache.yml`) is its only writer. It runs on main when a manifest, the lockfile
+or a Cargo setting changes, builds what the lint job, the test shards and the macOS
+job need, saves the store and deletes the entry it replaces. The store holds
+dependencies only, so every job still compiles the workspace crates it uses. CI jobs
+only restore, and a pull request adds no entry. The writer is a separate
 workflow because CI skips its jobs on main after a reused pull request. Its toolchain,
 `CARGO_*` settings and runner images must equal those of `ci.yml`.
 `scripts/ci/test_mitts_cache.py` checks that. Release builds restore nothing: they run
