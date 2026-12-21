@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.6.0
+
+### Added
+- Find files by describing behavior with `prod-code search --files` or `code_search` with `files: true`. The selected worker returns ranked paths with excerpts and reasons for each match. Omit the flag to search declarations (#2320).
+- Pi now offers `code_search`. MCP instructions and shell hook messages explain when to search files, look up a symbol or match exact text (#2322).
+
+Upgrade both the client and the worker to use file search.
+
 ## v0.5.0
 
 ### Added
