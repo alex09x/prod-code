@@ -49,6 +49,14 @@ class MittsCacheTest(unittest.TestCase):
 
         self.assertEqual(images(workflow("cache.yml")), images(workflow("ci.yml")))
 
+    def test_shard_dependencies_are_built_per_package(self):
+        # Cargo unifies features over the selected packages, so --workspace makes other units.
+        runs = re.findall(r"mitts test .*", workflow("cache.yml"))
+        self.assertTrue(runs)
+        for run in runs:
+            self.assertIn(" -p ", run)
+            self.assertNotIn("--workspace", run)
+
     def test_release_builds_restore_nothing(self):
         steps = re.findall(r"uses: alex09x/mitts@v0\n(.*\n.*\n)", workflow("release.yml"))
         self.assertTrue(steps)

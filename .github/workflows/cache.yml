@@ -47,7 +47,7 @@ jobs:
     name: Linux X64
     # The image of the CI jobs that restore this entry. Release builds run on 22.04 without a cache.
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       actions: write
       contents: read
@@ -63,10 +63,14 @@ jobs:
         run: mitts clippy --workspace --all-targets --locked
       - name: Configure shared Mitts test profile
         run: bash scripts/ci/configure-test-profile.sh
+      # One package at a time, as the shards do: a --workspace build turns on other dependency
+      # features, and the shards of the smaller crates would not find their units.
       - name: Dependencies of the test shards
         run: |
           mitts build --locked -p prod-code-gateway -p prod-code-client --bins
-          mitts test --locked --workspace --lib --bins --no-run
+          for manifest in crates/*/Cargo.toml; do
+            mitts test --locked -p "$(basename "$(dirname "$manifest")")" --lib --no-run
+          done
       - uses: alex09x/mitts/save@v0
         with:
           max-bytes: '3000000000'
