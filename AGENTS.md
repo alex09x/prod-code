@@ -32,6 +32,15 @@ full version; this is the part that is not optional.
 This repository is worked on with the tool it builds, and only with it. That is how the tool
 gets tested on real work, and how its bugs are found before a user finds them.
 
+- **Start with ranked files when you don't know where behavior lives.** Ask
+  `code_search` with `{"query":"where do we retry a dropped connection","files":true,"limit":5}`
+  or run `prod-code search --files --limit 5 "where do we retry a dropped connection"`.
+  Replace the example with an English description of the task. Follow a hit with
+  `code_outline` and `code_definition`. For a known symbol go directly to the AST
+  tools. For an exact string or regex use `code_grep`. Do not explore source with
+  shell `grep`, `rg`, `git grep` or `sed`. If the client or worker lacks file
+  search, use declaration search without `files` and narrow with the AST tools.
+
 - **Navigate** with `code_definition`, `code_references`, `code_callers`, `code_callees`,
   `code_outline`, `code_symbols`, `code_hover`, and `code_grep` (or `prod-code def|refs|callers|
   outline|symbols|hover|grep`). Use AST tools for code structure and identifiers; use `code_grep` (`prod-code grep`) for literal strings, error messages, regexes, or symbol prefixes.

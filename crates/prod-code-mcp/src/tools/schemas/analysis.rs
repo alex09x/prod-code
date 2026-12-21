@@ -189,13 +189,13 @@ pub fn analysis_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_search".to_string(),
-            description: "Find code by what it does when you do not know what it is called. The gateway indexes every declaration in the workspace together with the doc comment above it, and ranks them against your question's words (BM25 over name, container, signature and doc, name weighted highest). Ask it the way you would ask a colleague: \"where do we decide which node runs a workspace\". Returns declarations with file:line, signature and the doc sentence that matched, best first. When the gateway has its embedding model, every declaration is also ranked by meaning (a small sentence-embedding model, computed in the background after the index is built) and the two rankings are fused, so a question sharing no words with the code still finds it; the result says how far the embedding has got, or that the search is lexical only. Use `code_symbols` to look up a symbol name you already know, and `code_grep` for exact literal strings, error messages, regexes, comments, or config keys."
+            description: "Start here when you know the behavior but not the file. Ask in English with files: true and limit: 5, for example \"where do we retry a dropped connection\". Each ranked file includes a location, excerpt and reasons. Follow up with code_outline or code_definition. Omit files for ranked declarations and documentation, with semantic matching when a model is available. Use code_symbols for a known name and code_grep for exact text or regex. If the worker lacks file search, omit files."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "description": "What the code does, in words (`how do we retry a dropped websocket`)" },
-                    "files": { "type": "boolean", "description": "Rank unique workspace files by text, paths, declarations and related identifiers. The query may also be a JSON string with intent, anchor_file, anchor_diff or failure_excerpt. Defaults to false." },
+                    "files": { "type": "boolean", "default": false, "description": "Set true to discover unique files. The query can also be a JSON string with intent, anchor_file, anchor_diff or failure_excerpt. If unsupported, retry without files." },
                     "limit": { "type": "integer", "description": "Hits to return (default 10)" },
                     "path": { "type": "string", "description": "Restrict search to a file or directory relative to the workspace root" }
                 },

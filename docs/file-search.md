@@ -16,6 +16,19 @@ The same request through MCP uses `code_search` with these arguments.
 
 Upgrade the selected worker along with the client. An older worker can ignore a new request field. The client checks the reply for file-search support before displaying any matches.
 
+## How agents choose a tool
+
+If you know the behavior but have no starting file, ask an English question with
+`code_search`, set `files` to `true` and start with five results. Inspect a
+source hit with `code_outline` and open the relevant declaration with
+`code_definition`. Skip discovery for a known symbol. For an exact error
+message or regex, use `code_grep`.
+
+Check `tools/list` for the `files` property or `prod-code search --help` for
+`--files`. If either end lacks support, omit the flag to search declarations.
+MCP instructions guide the agent. The optional shell hooks can also deny
+direct source searches and point the agent to the appropriate tool.
+
 ## Include context
 
 The query can be an English question or a JSON object encoded as a string. Use paths relative to the workspace and include only context you want to send to the worker.

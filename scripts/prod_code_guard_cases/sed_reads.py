@@ -188,6 +188,8 @@ class SedSourceReadCasesMixin(GuardTestCaseBase):
         reason = output["permissionDecisionReason"]
         self.assertIn("code_outline", reason)
         self.assertIn("code_definition", reason)
+        self.assertIn('code_search {"query":', reason)
+        self.assertIn('"files":true', reason)
         self.assertIn("PROD_CODE_SOURCE_FALLBACK=1", reason)
 
     def test_claude_pretool_use_logs_explicit_source_fallback(self) -> None:

@@ -12,7 +12,7 @@ import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Type } from 'typebox';
-import { compact, diagnosticsPatch, query } from './cli.mjs';
+import { compact, diagnosticsPatch, query, searchArgs } from './cli.mjs';
 
 const exec = promisify(execFile);
 
@@ -23,7 +23,7 @@ function cli(cwd: string, signal?: AbortSignal) {
       signal,
       encoding: 'utf8',
       shell: false,
-      timeout: 20_000,
+      timeout: args[0] === 'search' ? 40_000 : 20_000,
       killSignal: 'SIGKILL',
       maxBuffer: 256 * 1024,
     });
@@ -44,6 +44,9 @@ function cli(cwd: string, signal?: AbortSignal) {
         throw new Error('prod-code output too large; narrow the query.');
       }
       if (err.killed) throw new Error('prod-code query timed out.');
+      if (args[0] === 'search' && args.slice(1, args.indexOf('--')).includes('--files')) {
+        throw new Error('File search failed. Check prod-code status and prod-code search --help. If unsupported, retry without files.');
+      }
       // Raw process errors can include environment or connection details.
       throw new Error(`prod-code ${args[0]} failed; check the target and run prod-code status.`);
     }
@@ -78,6 +81,23 @@ const tools = [
 ] as const;
 
 export default function prodCode(pi: ExtensionAPI) {
+  pi.registerTool({
+    name: 'code_search',
+    label: 'prod-code search',
+    description: 'Start with files: true when you know the behavior but not the file. Ask in English. Omit files for declaration search.',
+    promptSnippet: 'Find relevant files by behavior with code_search and files: true.',
+    parameters: Type.Object({
+      query: Type.String({ minLength: 1 }),
+      files: Type.Optional(Type.Boolean()),
+      path: Type.Optional(Type.String({ minLength: 1 })),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })),
+    }, { additionalProperties: false }),
+    async execute(_id, params, signal, _update, ctx) {
+      const text = compact(await cli(ctx.cwd, signal)(searchArgs(params))) || 'No results.';
+      return { content: [{ type: 'text', text }], details: undefined };
+    },
+  });
+
   for (const [name, command, description] of tools) {
     pi.registerTool({
       name: `code_${name}`,

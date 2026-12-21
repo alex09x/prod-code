@@ -15,6 +15,23 @@ import { isAbsolute, join, resolve } from 'path';
 const fileCommands = new Set(['outline', 'symbols', 'diagnostics']);
 const commands = new Set(['def', 'refs', 'callers', 'hover', ...fileCommands]);
 const validPosition = n => Number.isSafeInteger(n) && n >= 1;
+
+// Pass input as a positional argument after --, including quotes, leading
+// hyphens and structured queries. Never interpolate it into a shell command.
+export function searchArgs({ query, files = false, path, limit = 5 }) {
+  if (typeof query !== 'string' || !query.trim()) throw new Error('Expected a search query.');
+  if (typeof files !== 'boolean') throw new Error('Expected a boolean for files.');
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+    throw new Error('Limit must be an integer from 1 to 500.');
+  }
+  const args = ['search', '--limit', String(limit)];
+  if (files) args.push('--files');
+  if (path !== undefined) {
+    if (typeof path !== 'string' || !path.trim()) throw new Error('Expected a search path.');
+    args.push(`--path=${path}`);
+  }
+  return [...args, '--', query];
+}
 const unicodeSpaces = /[  -   　]/g;
 
 // The same spelling rules as Pi's own read/edit/write paths (normalizePath with

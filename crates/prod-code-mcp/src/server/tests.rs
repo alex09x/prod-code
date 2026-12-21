@@ -44,6 +44,10 @@ async fn test_mcp_initialize() {
     // Every agent reads these, skill or not: they carry the bug-report rule too (#302).
     let instructions = resp["result"]["instructions"].as_str().unwrap_or_default();
     for needed in [
+        "code_search",
+        "\"files\":true",
+        "code_grep",
+        "code_outline",
         "code_report_issue",
         "private_ref",
         "never put private details",
@@ -88,6 +92,16 @@ async fn test_mcp_tools_list() {
     assert!(tool_names.contains(&"code_hover"));
     assert!(tool_names.contains(&"code_status"));
     assert!(tool_names.contains(&"code_sync"));
+    let search = tools.iter().find(|t| t["name"] == "code_search").unwrap();
+    let files = &search["inputSchema"]["properties"]["files"];
+    assert_eq!(files["type"], "boolean");
+    assert_eq!(files["default"], false);
+    assert!(
+        search["description"]
+            .as_str()
+            .unwrap()
+            .contains("files: true")
+    );
 }
 
 #[tokio::test]

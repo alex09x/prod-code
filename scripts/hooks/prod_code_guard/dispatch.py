@@ -15,6 +15,16 @@ from collections.abc import MutableMapping
 from typing import Any
 
 
+# Keep the example independent of shell input. A regex, path or shell
+# substitution from a blocked command is not a natural-language question.
+FILE_DISCOVERY = (
+    'If you need to find the relevant files, start with code_search '
+    '{"query":"where do we retry a dropped connection","files":true,"limit":5}. '
+    'Describe your task in English. CLI: `prod-code search --files --limit 5 "your question"`. '
+    'If file search is unavailable, use code_search without files. '
+)
+
+
 def extract_shell_context(payload: dict, agy: bool) -> tuple[str, str]:
     """Extracts (cwd, agent) from a PreToolUse shell tool payload."""
     if agy:
@@ -256,9 +266,9 @@ def _evaluate_grep_rules(
         )
         return (
             f"Grep for text pattern `{pat}` over source files is blocked. "
-            f"Use prod-code literal/regex text search instead: {mcp_call} (CLI: `{cli_call}`). "
-            f"It runs ripgrep on the build node and returns file:line:col with the enclosing AST symbol (`[in Type::method]`). "
-            f"For AST symbol lookups use code_symbols / code_definition / code_references; for concept search use code_search."
+            f"{FILE_DISCOVERY}"
+            f"For literal/regex text search use {mcp_call} (CLI: `{cli_call}`). "
+            f"For AST symbol lookups use code_symbols / code_definition / code_references."
         )
     return None
 
@@ -336,6 +346,7 @@ def evaluate_shell_rules(
             f"Direct `sed` reads of source-code files are blocked (`{source_target}`). "
             f"Use code_outline {{path: {json.dumps(source_target)}}} to inspect file structure, "
             f"code_definition for a named declaration, or code_grep for literal text. "
+            f"{FILE_DISCOVERY}"
             f"If prod-code is unavailable, prefix this single read with "
             f"`PROD_CODE_SOURCE_FALLBACK=1`; fallback use is logged. Report a persistent prod-code outage."
         )
