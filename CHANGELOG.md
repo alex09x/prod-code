@@ -4,6 +4,7 @@
 
 ### Changed
 - CI restores one Mitts cache entry per OS and architecture, written only from main. The previous entries missed the current store layout, so every job compiled all its units (#2344).
+- CI tests with Rust Intelligence 0.4.2 instead of 0.3.30.
 
 ## v0.6.0
 

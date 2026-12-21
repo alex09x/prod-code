@@ -5,11 +5,12 @@
 # Author: https://prod.codes/about/
 # Project: https://github.com/alex09x/prod-code
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Pin the server and driver together at the Rust Intelligence 0.3.30 release.
+# Build the Rust Intelligence 0.4.2 server and driver for the CI tests. Only CI pins a version:
+# a gateway starts the ridx installed on its node, which is updated without a prod-code release.
 set -euo pipefail
 : "${RUNNER_TEMP:?}"
-revision=2ae7fcb8ed5ec590192a94cd0ae820606df23604
-checksum=4d10894e7f48f262648d565468c920632bac8462714d94468e591f783fb7f49b
+revision=d6463b9d9988b24253a320344c1372e634cfd7bc
+checksum=8501efe8cc149200fa65310417babb04435b75f8a8e95ad7dbf180009831d6b7
 bin="$RUNNER_TEMP/test-language-tools/bin"
 mkdir -p "$bin"
 if test -x "$bin/ridx-driver" && test -x "$bin/ridx" &&
