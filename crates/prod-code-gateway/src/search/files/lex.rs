@@ -72,9 +72,10 @@ impl Lex {
         if qs.is_empty() {
             return Ok(vec![]);
         }
-        let hits = self
-            .search
-            .search(&BooleanQuery::union(qs), &TopDocs::with_limit(100))?;
+        let hits = self.search.search(
+            &BooleanQuery::union(qs),
+            &TopDocs::with_limit(100).order_by_score(),
+        )?;
         let mut result = Vec::new();
         for (_, addr) in hits {
             let d: TantivyDocument = self.search.doc(addr)?;
