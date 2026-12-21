@@ -41,7 +41,7 @@ ra-ap-rustc_lexer = "=0.166.0"
 # Parse JavaScript/TypeScript with a real parser for delegate initializer boundaries (#1335).
 oxc_allocator = "=0.146.0"
 oxc_ast = "=0.146.0"
-oxc_parser = "=0.146.0"
+oxc_parser = "=0.163.0"
 oxc_semantic = { version = "=0.146.0", default-features = false }
 oxc_span = "=0.146.0"
 
