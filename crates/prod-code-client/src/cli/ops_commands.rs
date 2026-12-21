@@ -16,6 +16,11 @@ use std::path::PathBuf;
 /// Process, cluster and maintenance commands.
 #[derive(Subcommand, Debug)]
 pub enum OpsCommands {
+    /// Install or inspect the bundled search skill offline for detected agents.
+    Skill {
+        #[command(subcommand)]
+        action: crate::skill::Action,
+    },
     /// Register local and SSH workers or supervise them in the background.
     #[cfg(unix)]
     Node {

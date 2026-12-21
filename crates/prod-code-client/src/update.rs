@@ -283,6 +283,12 @@ fn run_update_with(
         current_exe.display()
     );
     println!("Running MCP server sessions will hot-reload automatically.");
+    if std::env::var_os("PROD_CODE_INSTALL_SKILLS").as_deref() != Some(std::ffi::OsStr::new("0"))
+        && !status(Command::new(current_exe).args(["skill", "install"]))
+            .is_ok_and(|result| result.success())
+    {
+        eprintln!("Skill refresh unavailable. Check prod-code skill status on supported versions.");
+    }
     Ok(())
 }
 

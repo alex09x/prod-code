@@ -5,6 +5,22 @@ already use and trust. The agent will need permission to install executables
 and run a disposable project on each host. Keep private keys and passwords
 out of chat.
 
+## Agent skill
+
+The client embeds the [search skill](../skills/prod-code/SKILL.md). The repository
+installer and Homebrew formula install it for existing Codex, Claude Code,
+Gemini CLI, Antigravity, OpenCode and Pi profiles. Set
+`PROD_CODE_INSTALL_SKILLS=0` to skip automatic installation or refresh.
+Server installs leave agent profiles alone.
+
+Run `prod-code skill status` to inspect the current user's profiles offline.
+Run `prod-code skill install` after adding an agent or copying a binary by hand.
+It writes `skills/prod-code-search/SKILL.md` in each detected profile and
+keeps a copy of the installed text to protect edits on the next update.
+It leaves other skills, MCP settings and hooks alone. Reload the agent's
+skills or open a new session. To uninstall, remove the `prod-code-search`
+directory after checking it for local edits.
+
 ## Copy prompt
 
 Paste the whole block into the agent. It will ask which machines to use

@@ -28,6 +28,9 @@ class Tap(unittest.TestCase):
                 self.assertIn(digest(root / name), formula)
             self.assertNotIn("x86_64-apple", formula)
             self.assertNotIn("service do", formula)
+            self.assertIn("def post_install", formula)
+            self.assertIn('args: ["skill", "install"]', formula)
+            self.assertIn('ENV["PROD_CODE_INSTALL_SKILLS"]', formula)
             with self.assertRaises(ValueError):
                 render("latest", root)
             item = root / min(EXPECTED)

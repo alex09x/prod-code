@@ -22,7 +22,7 @@ pub async fn dispatch_ops(cmd: Commands, cx: &DispatchContext<'_>) -> Result<()>
     match cmd {
         #[cfg(unix)]
         Commands::Node { .. } => unreachable!("handled before placement"),
-        Commands::Setup(_) => unreachable!("handled before placement"),
+        Commands::Setup(_) | Commands::Skill { .. } => unreachable!("handled before placement"),
         Commands::Lsp {
             reconnect,
             watchdog_secs,

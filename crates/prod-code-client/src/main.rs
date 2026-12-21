@@ -21,6 +21,7 @@ mod lsp_bridge;
 mod package;
 mod pin;
 mod setup;
+mod skill;
 mod timing;
 mod update;
 mod validation;
@@ -49,6 +50,9 @@ async fn main() {
 async fn run_cli() -> Result<()> {
     let mut startup = QueryTiming::labelled("startup");
     let (mut cli, mut remote_typed, drop) = cli::argv::parse_any(env::args().collect());
+    if let Some(Commands::Ops(OpsCommands::Skill { action })) = &cli.command {
+        return skill::run(*action);
+    }
     let explicit_remote = remote_typed;
     if let Some(result) = setup::early(&mut cli, &mut remote_typed).await {
         return result;
