@@ -56,3 +56,7 @@ banner=$("$tmp/$binary" --version)
 [ ! -d "$dest/$binary" ] || fail "destination is a directory"
 mv -f "$tmp/$binary" "$dest/$binary"
 echo "Installed $binary $tag in $dest"
+if [ "$binary" = prod-code ] && [ "${PROD_CODE_INSTALL_SKILLS:-1}" != 0 ] &&
+   "$dest/$binary" skill --help >/dev/null 2>&1; then
+    "$dest/$binary" skill install || echo "Check agent profiles with prod-code skill status" >&2
+fi

@@ -239,6 +239,7 @@ fn update_check_skip_force_and_install_use_only_the_supplied_executable() {
     let replacement = test_developer_id_binary_bytes();
     #[cfg(not(target_os = "macos"))]
     let replacement = b"replacement".to_vec();
+    let mut refreshed = false;
     run_update_with(
         false,
         false,
@@ -246,6 +247,12 @@ fn update_check_skip_force_and_install_use_only_the_supplied_executable() {
         &exe,
         &mut |_| Ok(reply(0, &release("v99.0.0"))),
         &mut |cmd| {
+            if cmd.get_program() == exe {
+                assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["skill", "install"]);
+                assert_eq!(std::fs::read(&exe).unwrap(), replacement);
+                refreshed = true;
+                return Ok(ExitStatus::from_raw(0));
+            }
             assert_eq!(cmd.get_program(), "curl");
             let args: Vec<_> = cmd.get_args().collect();
             assert_eq!(&args[..3], &["-fL", "--progress-bar", "-o"]);
@@ -256,6 +263,10 @@ fn update_check_skip_force_and_install_use_only_the_supplied_executable() {
     )
     .unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), replacement);
+    assert_eq!(
+        refreshed,
+        std::env::var_os("PROD_CODE_INSTALL_SKILLS").as_deref() != Some(std::ffi::OsStr::new("0"))
+    );
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(
         std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777,

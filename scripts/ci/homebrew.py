@@ -63,6 +63,13 @@ end'''
     end
   end
 
+  def post_install
+    return if ENV["PROD_CODE_INSTALL_SKILLS"] == "0"
+    return unless quiet_system bin/"prod-code", "skill", "--help"
+
+    opoo "Check prod-code skill status" unless system_command(bin/"prod-code", args: ["skill", "install"]).success?
+  end
+
   test do
     assert_match version.to_s, shell_output("#{{bin}}/prod-code --version")
     assert_match version.to_s, shell_output("#{{bin}}/prod-code-server --version")

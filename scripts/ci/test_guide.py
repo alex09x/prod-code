@@ -35,6 +35,7 @@ class GuideTests(unittest.TestCase):
             env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
                        PROD_CODE_INSTALL_DIR=str(root), VERSION="v1.2.3")
             env.pop("PROD_CODE_ASSET_URL", None)
+            env.pop("PROD_CODE_INSTALL_SKILLS", None)
             for command, body in {
                 "uname": 'case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac',
                 "curl": 'cp "assets/${4##*/}" "$6"',
@@ -45,13 +46,22 @@ class GuideTests(unittest.TestCase):
             assets.mkdir()
             for role, name in (("server", "prod-code-server"), ("client", "prod-code")):
                 asset = assets / f"{name}-x86_64-unknown-linux-gnu"
-                asset.write_text(f"#!/bin/sh\necho log\necho {name} 1.2.3\n")
+                asset.write_text(
+                    '#!/bin/sh\nif [ "$*" = "skill install" ]; then echo "$0" >> skills; fi\n'
+                    f"echo log\necho {name} 1.2.3\n")
                 checksums = assets / "SHA256SUMS"
                 checksums.write_text(f"{digest(asset)}  {asset.name}\n")
                 cmd = ["sh", ROOT / "scripts/packaging/install.sh", role]
                 subprocess.run(cmd, cwd=root, env=env, check=True)
                 installed = (root / name).read_bytes()
                 self.assertEqual(installed, asset.read_bytes())
+                calls = root / "skills"
+                if role == "server":
+                    self.assertFalse(calls.exists())
+                else:
+                    subprocess.run(cmd, cwd=root, env={**env, "PROD_CODE_INSTALL_SKILLS": "0"},
+                                   check=True)
+                    self.assertEqual(calls.read_text().splitlines(), [str(root / name)])
                 asset.write_text("#!/bin/sh\ntouch unsafe\n")
                 proc = subprocess.run(cmd, cwd=root, env=env, capture_output=True, check=False)
                 self.assertNotEqual(proc.returncode, 0)
