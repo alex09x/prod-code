@@ -9,7 +9,7 @@ set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 # Real analyzer regressions retain their interactive deadlines. Optimize their embedded
-# parser/type-checker dependencies identically in the cache-warming job and every test shard
+# parser/type-checker dependencies identically in the cache workflow and every test shard
 # so Mitts ActionKeys match across jobs while keeping the disposable VM bounded.
 mkdir -p .cargo
 if ! grep -Fq '# ci-disposable-opt-level-1' .cargo/config.toml 2>/dev/null; then
