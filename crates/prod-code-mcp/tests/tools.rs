@@ -333,6 +333,7 @@ async fn serve_mock(socket: TcpStream, script: Script) -> anyhow::Result<()> {
                         error: None,
                         dense: None,
                         graph_fused: None,
+                        file_search_notes: None,
                         skipped_languages: Vec::new(),
                     }))
                     .await?;

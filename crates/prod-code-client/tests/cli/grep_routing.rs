@@ -11,6 +11,21 @@
 use super::*;
 
 #[tokio::test]
+async fn cli_search_files_needs_no_language_server() {
+    let ws = make_workspace();
+    ws.write("scripts/check.sh", "#!/bin/sh\necho selftest-frame\n");
+    let gw = MockGateway::start(|_, _| serde_json::Value::Null).await;
+    let out = run_cli(
+        &ws,
+        gw.addr,
+        &["search", "--files", "selftest-frame", "--path", "scripts"],
+    )
+    .await;
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert!(stdout_of(&out).contains("1 matching file(s)"));
+}
+
+#[tokio::test]
 async fn cli_grep_searches_shell_directory_without_shell_engine() {
     let ws = make_workspace();
     ws.write("scripts/check.sh", "#!/bin/sh\necho selftest-frame\n");

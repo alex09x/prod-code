@@ -138,12 +138,14 @@ pub async fn run_search_cli(
     query: String,
     limit: usize,
     path: Option<String>,
+    files: bool,
 ) -> Result<()> {
     let cwd = env::current_dir().context("Failed to get current working directory")?;
     let root = find_workspace_root(&cwd).unwrap_or_else(|| cwd.clone());
     let subpath = path.or_else(|| prod_code_mcp::exec::subdir_of(&root, &cwd));
     let resp =
-        prod_code_mcp::search::search(remote, &root, &query, limit, subpath.as_deref()).await?;
+        prod_code_mcp::search::search_mode(remote, &root, &query, limit, subpath.as_deref(), files)
+            .await?;
     println!("{}", prod_code_mcp::search::render(&resp, &query));
     Ok(())
 }

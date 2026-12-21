@@ -43,6 +43,19 @@ xxhash-rust.workspace = true
 ort = { version = "2.0.0-rc.13", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic", "api-22"] }
 tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
 ndarray = "0.17"
+# Worker-local file search. Dynamic grammars are opt-in; never fetch parsers at runtime.
+tantivy = { version = "0.22.1", default-features = false }
+tree-sitter = "0.27"
+tree-sitter-rust = "0.24"
+tree-sitter-go = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-java = "0.23"
+tree-sitter-javascript = "0.25"
+tree-sitter-typescript = "0.23"
+tree-sitter-c = "0.24"
+tree-sitter-cpp = "0.23"
+tree-sitter-swift = "0.7"
+tree-sitter-language-pack = { version = "=2.2.0", default-features = false, features = ["dynamic-loading"] }
 
 [dev-dependencies]
 tempfile.workspace = true

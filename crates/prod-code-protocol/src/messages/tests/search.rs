@@ -10,6 +10,30 @@
 
 use super::super::search::{SearchResponse, SkippedLanguage};
 
+#[test]
+fn file_search_is_an_additive_wire_option() {
+    use super::super::search::SearchRequest;
+    let old = serde_json::json!({"client_workspace_root":"ws","query":"retry"});
+    let mut req: SearchRequest = serde_json::from_value(old).unwrap();
+    assert!(!req.files);
+    assert!(serde_json::to_value(&req).unwrap().get("files").is_none());
+    req.files = true;
+    let decoded: SearchRequest =
+        serde_json::from_slice(&serde_json::to_vec(&req).unwrap()).unwrap();
+    assert_eq!(decoded, req);
+    let mut resp = response(vec![]);
+    assert!(
+        serde_json::to_value(&resp)
+            .unwrap()
+            .get("file_search_notes")
+            .is_none()
+    );
+    resp.file_search_notes = Some(vec![]);
+    let decoded: SearchResponse =
+        serde_json::from_slice(&serde_json::to_vec(&resp).unwrap()).unwrap();
+    assert_eq!(decoded, resp);
+}
+
 fn response(skipped_languages: Vec<SkippedLanguage>) -> SearchResponse {
     SearchResponse {
         server_workspace_root: "/srv/w".into(),
@@ -21,6 +45,7 @@ fn response(skipped_languages: Vec<SkippedLanguage>) -> SearchResponse {
         dense: None,
         graph_fused: Some(true),
         skipped_languages,
+        file_search_notes: None,
     }
 }
 

@@ -60,12 +60,17 @@ pub(crate) async fn handle_search(
             }
         }
     };
-    let resp = crate::search::search(
+    let files = match args.get("files") {
+        None => false,
+        Some(value) => value.as_bool().context("files must be a boolean")?,
+    };
+    let resp = crate::search::search_mode(
         target_remote,
         &target_root,
         query,
         limit,
         subpath.as_deref(),
+        files,
     )
     .await?;
     Ok(McpToolCallResult::text(crate::search::render(&resp, query)))

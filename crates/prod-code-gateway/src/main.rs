@@ -26,6 +26,12 @@ fn main() -> Result<()> {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if args
         .get(1)
+        .is_some_and(|flag| flag == "--search-parser-helper")
+    {
+        return prod_code_gateway::search::files::parser_helper();
+    }
+    if args
+        .get(1)
         .is_some_and(|flag| flag == prod_code_gateway::exec_shim::SHIM_FLAG)
     {
         std::process::exit(prod_code_gateway::exec_shim::run(&args[2..]));

@@ -18,10 +18,13 @@ pub struct SearchRequest {
     #[serde(default)]
     pub base_workspace_name: Option<String>,
     pub query: String,
+    /// Ask for unique files instead of declarations. Older clients omit this field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub files: bool,
     /// Hits to return; 0 means the server default.
     #[serde(default)]
     pub limit: usize,
-    /// Restrict to declarations under this relative path.
+    /// Restrict results to this relative path.
     #[serde(default)]
     pub subpath: Option<String>,
     #[serde(default)]
@@ -30,7 +33,7 @@ pub struct SearchRequest {
     pub client_host: Option<String>,
 }
 
-/// One declaration the query matched.
+/// One declaration or, when requested, a unique file with a representative line.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SearchHit {
     /// Path relative to the workspace root.
@@ -54,6 +57,9 @@ pub struct SearchHit {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SearchResponse {
+    /// Present only for file ranking. An empty list confirms support on a zero-hit query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_search_notes: Option<Vec<String>>,
     pub server_workspace_root: String,
     pub hits: Vec<SearchHit>,
     pub indexed_files: usize,

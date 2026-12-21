@@ -191,6 +191,7 @@ fn search_response_survives_wire_trip_and_older_payloads() {
             embedding: true,
         }),
         graph_fused: Some(true),
+        file_search_notes: None,
         skipped_languages: Vec::new(),
     };
     let encoded = serde_json::to_string(&response).expect("serialize response");

@@ -8,17 +8,17 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::collect::{
-    canonical_root, collect_source_files, normalize_relative_path, source_path,
-    unindexed_language_of,
-};
+mod refresh;
+use super::collect::{canonical_root, normalize_relative_path, unindexed_language_of};
 use super::graph::WorkspaceIndex;
-use super::parser::{declarations_in, language_of};
+use super::parser::language_of;
 use super::scoring::rank_with;
-use super::types::{EMBED_BATCH, FileEntry, Found, Indexed, MAX_FILE_BYTES};
+use super::types::{EMBED_BATCH, Found};
 use crate::embed::Embed;
-use prod_code_protocol::{DenseStatus, SkippedLanguage};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use prod_code_protocol::DenseStatus;
+use refresh::{file_name, note_skipped, skipped_summary};
+pub(crate) use refresh::{refresh, reindex_one};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -34,6 +34,7 @@ pub(crate) enum Model {
 /// Every workspace's index, built lazily and kept until the gateway stops. Cloning shares it.
 #[derive(Clone)]
 pub struct SearchIndexes {
+    pub(crate) files: Arc<super::files::Cache>,
     pub(crate) inner: Arc<Inner>,
 }
 
@@ -86,6 +87,7 @@ impl SearchIndexes {
     fn with(query: Model, passages: Model) -> Self {
         let passages_missing = matches!(passages, Model::Missing);
         Self {
+            files: Arc::default(),
             inner: Arc::new(Inner {
                 by_workspace: Mutex::new(HashMap::new()),
                 query_model: Mutex::new(query),
@@ -207,6 +209,8 @@ impl SearchIndexes {
         S: AsRef<str>,
     {
         let root = canonical_root(root);
+        let paths: Vec<_> = paths.into_iter().collect();
+        self.files.invalidate(&root, &paths);
         let mut guard = self.inner.lock_indexes();
         let Some(index) = guard.get_mut(&root) else {
             return;
@@ -224,7 +228,9 @@ impl SearchIndexes {
 
     /// Drops a workspace's index (its engine was evicted or its directory pruned).
     pub fn forget(&self, root: &Path) {
-        self.inner.lock_indexes().remove(&canonical_root(root));
+        let root = canonical_root(root);
+        self.files.forget(&root);
+        self.inner.lock_indexes().remove(&root);
     }
 }
 
@@ -328,129 +334,4 @@ fn loaded<'a>(slot: &'a Mutex<Model>, purpose: &str) -> std::sync::MutexGuard<'a
         };
     }
     model
-}
-
-/// Walks the workspace copy and reindexes files whose stamp changed.
-pub(crate) fn refresh(root: &Path, index: &mut WorkspaceIndex, generations: &AtomicU64) {
-    let mut present = Vec::new();
-    let mut skipped = Vec::new();
-    collect_source_files(root, root, &mut present, &mut skipped);
-    index.skipped = skipped.into_iter().collect();
-    let mut seen: HashMap<String, ()> = HashMap::with_capacity(present.len());
-    for (rel, path) in present {
-        seen.insert(rel.clone(), ());
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        if meta.len() > MAX_FILE_BYTES {
-            continue;
-        }
-        let stamp = (
-            meta.len(),
-            meta.modified()
-                .ok()
-                .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs())
-                .unwrap_or(0),
-        );
-        if index.files.get(&rel).map(|f| f.stamp) == Some(stamp) {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let decls = declarations_in(&rel, &text)
-            .into_iter()
-            .map(Indexed::new)
-            .collect();
-        index.files.insert(
-            rel,
-            FileEntry {
-                stamp,
-                generation: generations.fetch_add(1, Ordering::Relaxed),
-                decls,
-            },
-        );
-    }
-    index.files.retain(|rel, _| seen.contains_key(rel));
-    index.rebuild_graph();
-}
-
-fn file_name(rel: &str) -> &str {
-    rel.rsplit('/').next().unwrap_or(rel)
-}
-
-/// Records or forgets an unindexed-language file after the sync layer touched it.
-fn note_skipped(root: &Path, index: &mut WorkspaceIndex, rel: &str) {
-    let Some(language) = unindexed_language_of(file_name(rel)) else {
-        return;
-    };
-    match source_path(root, rel) {
-        Some(path) if path.is_file() => {
-            index.skipped.insert(rel.to_string(), language);
-        }
-        _ => {
-            index.skipped.remove(rel);
-        }
-    }
-}
-
-/// Files per skipped language, by language name.
-fn skipped_summary(skipped: &BTreeMap<String, &'static str>) -> Vec<SkippedLanguage> {
-    let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
-    for language in skipped.values() {
-        *counts.entry(language).or_default() += 1;
-    }
-    counts
-        .into_iter()
-        .map(|(language, files)| SkippedLanguage {
-            language: language.to_string(),
-            files,
-        })
-        .collect()
-}
-
-/// Reindexes one file after the sync layer wrote or removed it.
-pub(crate) fn reindex_one(
-    root: &Path,
-    index: &mut WorkspaceIndex,
-    rel: &str,
-    generations: &AtomicU64,
-) {
-    let Some(path) = source_path(root, rel) else {
-        index.files.remove(rel);
-        return;
-    };
-    let Ok(meta) = std::fs::metadata(&path) else {
-        index.files.remove(rel);
-        return;
-    };
-    if meta.len() > MAX_FILE_BYTES {
-        index.files.remove(rel);
-        return;
-    }
-    let stamp = (
-        meta.len(),
-        meta.modified()
-            .ok()
-            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
-    );
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        index.files.remove(rel);
-        return;
-    };
-    let decls = declarations_in(rel, &text)
-        .into_iter()
-        .map(Indexed::new)
-        .collect();
-    index.files.insert(
-        rel.to_string(),
-        FileEntry {
-            stamp,
-            generation: generations.fetch_add(1, Ordering::Relaxed),
-            decls,
-        },
-    );
 }

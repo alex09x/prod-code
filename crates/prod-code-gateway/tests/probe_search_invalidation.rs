@@ -115,6 +115,7 @@ impl GatewayHarness {
     ) -> SearchResponse {
         let answer = self
             .ask(WireMessage::SearchRequest(SearchRequest {
+                files: false,
                 client_workspace_root: client_root.to_string(),
                 base_workspace_name: base_name.map(str::to_string),
                 query: query.to_string(),
