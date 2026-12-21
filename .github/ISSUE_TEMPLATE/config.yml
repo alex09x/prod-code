@@ -1,1 +1,5 @@
 blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/alex09x/prod-code/security/advisories/new
+    about: Share security reports with the maintainers in a private advisory.
