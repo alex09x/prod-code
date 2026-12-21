@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import tempfile
 from unittest import mock
 
@@ -265,15 +266,14 @@ class SymbolGrepPolicyCasesMixin(GuardTestCaseBase):
                 }
                 out = json.loads(self._invoke_main_stdio(payload))
                 reason = out["hookSpecificOutput"]["permissionDecisionReason"]
-                self.assertIn(
-                    f'code_grep {{pattern: "{suggested}", path: "{expected_path}"}}',
-                    reason,
+                self.assertIn("code_grep", reason)
+                self.assertEqual(
+                    shlex.split(reason.split("`")[3]),
+                    ["prod-code", "grep", "--", suggested, expected_path],
                 )
-                self.assertIn(f'prod-code grep "{suggested}" {expected_path}', reason)
-                self.assertIn('code_search {"query":', reason)
-                self.assertIn('"files":true', reason)
+                self.assertIn("code_search with files:true", reason)
                 self.assertIn("prod-code search --files", reason)
-                self.assertIn("without files", reason)
+                self.assertLess(len(reason), 240)
 
     def test_ranked_file_search_is_not_intercepted(self) -> None:
         guard = self._guard()
@@ -281,7 +281,7 @@ class SymbolGrepPolicyCasesMixin(GuardTestCaseBase):
             'prod-code search --files --limit 5 "where do we retry a connection"',
             'prod-code search --files --path crates "grep for my_symbol"',
             'prod-code grep "retry message" crates',
-            'git status --short | grep README',
+            "git status --short | grep README",
         ):
             with self.subTest(command=command):
                 self.assertIsNone(guard.symbol_grep(command, self.repo_root))
