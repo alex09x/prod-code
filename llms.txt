@@ -1,0 +1,16 @@
+# prod-code
+
+> prod-code keeps your editor and Git checkout on your computer. A worker indexes the project, answers code queries and runs builds and tests. The Rust project is licensed under MIT OR Apache-2.0.
+
+## Getting started
+
+- [Quick start](https://github.com/alex09x/prod-code#install): Try the client and gateway.
+- [Distribution](https://github.com/alex09x/prod-code/blob/main/docs/distribution.md): Choose binaries for Linux or Apple Silicon and verify checksums.
+- [Agent setup](https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md): Set up a trial or register a persistent worker.
+- [Workers](https://github.com/alex09x/prod-code/blob/main/docs/workers.md): Configure SSH and local workers.
+
+## Working with code
+
+- [Reference](https://github.com/alex09x/prod-code/blob/main/REFERENCE.md): Run `prod-code mcp` over stdio for agents or use the LSP bridge for editors.
+- [File search](https://github.com/alex09x/prod-code/blob/main/docs/file-search.md): Use `code_search` with `files: true` to find files by behavior. Omit it to find declarations.
+- [Private security reports](https://github.com/alex09x/prod-code/security/advisories/new): Report suspected vulnerabilities to the maintainers.

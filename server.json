@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.alex09x/prod-code",
+  "title": "prod-code",
+  "description": "Run code navigation, builds and tests on your own workers through a local stdio client.",
+  "version": "0.6.0",
+  "repository": {
+    "url": "https://github.com/alex09x/prod-code",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/alex09x/prod-code/blob/main/docs/agent-setup.md"
+}
