@@ -294,7 +294,7 @@ required. External library and SDK paths retain gateway routing and access check
 
 | tool | what it does |
 |---|---|
-| `code_search` | find code by natural language query; ranked declarations with matching doc comments (dense embeddings fused with lexical ranking) |
+| `code_search` | Find declarations by intent, or set `files: true` for [ranked workspace files](docs/file-search.md) with one location per path. |
 | `code_symbols` | workspace symbol index by name, fuzzy matching, analyzer-backed |
 | `code_definition` · `code_references` | exact symbol definition location; every reference and usage across the workspace |
 | `code_callers` · `code_callees` · `code_implementations` · `code_supertypes` | call hierarchy in both directions as a tree to requested depth; trait/interface implementations, and supertypes or required traits |

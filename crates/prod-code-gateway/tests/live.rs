@@ -21,6 +21,9 @@
 //!
 //! It is slower than the rest of the suite (a workspace has to load) and it is worth it.
 
+#[path = "live/file_search.rs"]
+mod file_search;
+
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};

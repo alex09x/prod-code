@@ -195,8 +195,9 @@ pub fn analysis_tools() -> Vec<McpTool> {
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "description": "What the code does, in words (`how do we retry a dropped websocket`)" },
+                    "files": { "type": "boolean", "description": "Rank unique workspace files by text, paths, declarations and related identifiers. The query may also be a JSON string with intent, anchor_file, anchor_diff or failure_excerpt. Defaults to false." },
                     "limit": { "type": "integer", "description": "Hits to return (default 10)" },
-                    "path": { "type": "string", "description": "Restrict to declarations under this directory (relative to the workspace root)" }
+                    "path": { "type": "string", "description": "Restrict search to a file or directory relative to the workspace root" }
                 },
                 "required": ["query"]
             }),

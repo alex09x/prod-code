@@ -262,9 +262,12 @@ pub async fn dispatch_query(cmd: Commands, cx: &DispatchContext<'_>) -> Result<(
             timeout_secs,
             json,
         } => run_diagnose(cx.remote, filter.as_deref(), timeout_secs, json).await,
-        Commands::Search { query, limit, path } => {
-            run_search_cli(cx.remote, query, limit, path).await
-        }
+        Commands::Search {
+            query,
+            limit,
+            path,
+            files,
+        } => run_search_cli(cx.remote, query, limit, path, files).await,
         Commands::Slice {
             target,
             line,

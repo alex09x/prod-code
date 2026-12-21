@@ -252,6 +252,7 @@ async fn every_pre_handshake_request_gets_its_own_kind_of_answer() {
     );
     let answer = s
         .ask(WireMessage::SearchRequest(SearchRequest {
+            files: false,
             client_workspace_root: root.clone(),
             base_workspace_name: Some("unit-ws".to_string()),
             query: "anything".to_string(),

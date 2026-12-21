@@ -62,6 +62,7 @@ pub fn run_search(
             )),
             dense: None,
             graph_fused: None,
+            file_search_notes: None,
             skipped_languages: Vec::new(),
         };
     }
@@ -75,6 +76,7 @@ pub fn run_search(
             error: Some("empty query".to_string()),
             dense: None,
             graph_fused: None,
+            file_search_notes: None,
             skipped_languages: Vec::new(),
         };
     }
@@ -99,6 +101,7 @@ pub fn run_search(
                 )),
                 dense: None,
                 graph_fused: None,
+                file_search_notes: None,
                 skipped_languages: Vec::new(),
             };
         }
@@ -115,11 +118,16 @@ pub fn run_search(
             )),
             dense: None,
             graph_fused: None,
+            file_search_notes: None,
             skipped_languages: Vec::new(),
         };
     }
+    if req.files {
+        return super::files::run(indexes, &workspace, req, limit, subpath.as_deref(), started);
+    }
     let found = indexes.search(&workspace, &req.query, limit, subpath.as_deref());
     SearchResponse {
+        file_search_notes: None,
         server_workspace_root: workspace_str,
         hits: found.hits,
         indexed_files: found.files,

@@ -669,6 +669,7 @@ async fn search_returns_the_gateways_hits() {
                 error: None,
                 dense: None,
                 graph_fused: None,
+                file_search_notes: None,
                 skipped_languages: Vec::new(),
             }))
             .await
@@ -715,6 +716,7 @@ async fn search_reports_when_the_gateway_refuses_the_query() {
                 error: Some("index not ready".to_string()),
                 dense: None,
                 graph_fused: None,
+                file_search_notes: None,
                 skipped_languages: Vec::new(),
             }))
             .await

@@ -9,6 +9,7 @@
  */
 
 pub mod collect;
+pub mod files;
 pub mod graph;
 pub mod index;
 pub mod parser;

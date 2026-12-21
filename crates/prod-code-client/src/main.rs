@@ -116,7 +116,9 @@ async fn run_cli() -> Result<()> {
     };
     let (cwd_subproject, cwd_engine) = if matches!(
         cli.command,
-        Some(Commands::Query(QueryCommands::Grep { .. }))
+        Some(Commands::Query(
+            QueryCommands::Grep { .. } | QueryCommands::Search { .. }
+        ))
     ) || local_source
         || cli::can_defer_html_definition(cli.command.as_ref(), cwd_root.as_deref())
     {

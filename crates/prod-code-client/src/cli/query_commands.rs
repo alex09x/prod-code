@@ -237,14 +237,17 @@ pub enum QueryCommands {
         #[arg(long, default_value_t = 20)]
         context: u32,
     },
-    /// Find code by what it does: ranked declarations with the doc comment that matched.
+    /// Find code by what it does. Pass --files to rank workspace files.
     Search {
         /// What the code does, in words.
         query: String,
+        /// Rank unique files using text, paths and symbols on the selected worker.
+        #[arg(long)]
+        files: bool,
         /// Hits to return.
         #[arg(long, default_value_t = 10)]
         limit: usize,
-        /// Restrict to declarations under this directory.
+        /// Restrict search to this relative file or directory.
         #[arg(long)]
         path: Option<String>,
     },

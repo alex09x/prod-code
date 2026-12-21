@@ -25,6 +25,7 @@ pub(crate) fn index_decls(rel: &str, text: &str) -> Vec<Indexed> {
 
 pub(crate) fn scoped_request(workspace: &str, query: &str, subpath: Option<&str>) -> SearchRequest {
     SearchRequest {
+        files: false,
         client_workspace_root: "/client/workspace".into(),
         base_workspace_name: Some(workspace.into()),
         query: query.into(),
