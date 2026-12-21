@@ -10,18 +10,13 @@
 
 import json
 import os
+import shlex
 import time
 from collections.abc import MutableMapping
 from typing import Any
 
-
-# Keep the example independent of shell input. A regex, path or shell
-# substitution from a blocked command is not a natural-language question.
 FILE_DISCOVERY = (
-    'If you need to find the relevant files, start with code_search '
-    '{"query":"where do we retry a dropped connection","files":true,"limit":5}. '
-    'Describe your task in English. CLI: `prod-code search --files --limit 5 "your question"`. '
-    'If file search is unavailable, use code_search without files. '
+    "Unknown file? Use code_search with files:true or prod-code search --files."
 )
 
 
@@ -231,12 +226,10 @@ def _evaluate_grep_rules(
                 "cmd": command[:300],
             }
         )
-        rg = ripgrep_pattern(command, cwd, pat)
         return (
-            f"Grep for code symbol `{sym}` is blocked (`{pat}`). Use prod-code AST tools: "
-            f'code_definition {{symbol: "{sym}"}}, code_references {{symbol: "{sym}"}}, or code_symbols {{query: "{sym}"}} '
-            f'(or for literal/regex text search, use code_grep {{pattern: "{rg}"}} / `prod-code grep "{rg}"`). '
-            f'If prod-code returns empty or errors, file a bug: code_report_issue {{title: "Symbol not found: {sym}", body: "..."}}.'
+            f"Grep for code symbol `{sym}` is blocked. "
+            f'Use code_definition {{symbol: "{sym}"}} or code_references. '
+            "For literal text use code_grep. Report failures with code_report_issue."
         )
 
     found_text = ns["text_grep"](command, cwd)
@@ -254,21 +247,13 @@ def _evaluate_grep_rules(
             }
         )
         rg = ripgrep_pattern(command, cwd, pat)
-        mcp_call = (
-            f'code_grep {{pattern: "{rg}", path: "{target_path}"}}'
-            if target_path
-            else f'code_grep {{pattern: "{rg}"}}'
-        )
-        cli_call = (
-            f'prod-code grep "{rg}" {target_path}'
-            if target_path
-            else f'prod-code grep "{rg}"'
-        )
+        args = [rg]
+        if target_path:
+            args.append(target_path)
         return (
             f"Grep for text pattern `{pat}` over source files is blocked. "
+            f"Use code_grep or `prod-code grep -- {shlex.join(args)}`. "
             f"{FILE_DISCOVERY}"
-            f"For literal/regex text search use {mcp_call} (CLI: `{cli_call}`). "
-            f"For AST symbol lookups use code_symbols / code_definition / code_references."
         )
     return None
 
@@ -343,11 +328,9 @@ def evaluate_shell_rules(
             }
         )
         return (
-            f"Direct `sed` reads of source-code files are blocked (`{source_target}`). "
-            f"Use code_outline {{path: {json.dumps(source_target)}}} to inspect file structure, "
-            f"code_definition for a named declaration, or code_grep for literal text. "
+            f"Source sed blocked. Use code_outline {{path: {json.dumps(source_target)}}} "
+            "or code_definition. "
             f"{FILE_DISCOVERY}"
-            f"If prod-code is unavailable, prefix this single read with "
-            f"`PROD_CODE_SOURCE_FALLBACK=1`; fallback use is logged. Report a persistent prod-code outage."
+            " Only during outages, prefix one read with PROD_CODE_SOURCE_FALLBACK=1 (logged)."
         )
     return None
