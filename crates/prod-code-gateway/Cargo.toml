@@ -44,7 +44,7 @@ ort = { version = "2.0.0-rc.13", default-features = false, features = ["std", "n
 tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
 ndarray = "0.17"
 # Worker-local file search. Dynamic grammars are opt-in; never fetch parsers at runtime.
-tantivy = { version = "0.22.1", default-features = false }
+tantivy = { version = "0.27.0", default-features = false }
 tree-sitter = "0.27"
 tree-sitter-rust = "0.24"
 tree-sitter-go = "0.25"
