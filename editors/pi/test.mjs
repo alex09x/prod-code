@@ -13,8 +13,17 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import {
-  query, compact, appendDiagnostics, diagnosticsPatch, formatDiagnostics, resolveToCwd,
+  query, compact, appendDiagnostics, diagnosticsPatch, formatDiagnostics, resolveToCwd, searchArgs,
 } from './cli.mjs';
+
+assert.deepEqual(searchArgs({ query: 'where do we reconnect', files: true, path: 'my app' }),
+  ['search', '--limit', '5', '--files', '--path=my app', '--', 'where do we reconnect']);
+assert.deepEqual(searchArgs({ query: '--remote', limit: 8 }), ['search', '--limit', '8', '--', '--remote']);
+const trace = JSON.stringify({ failure_excerpt: 'error: "missing file"' });
+assert.equal(searchArgs({ query: trace, files: true }).at(-1), trace);
+for (const bad of [{ query: ' ' }, { query: 'x', limit: 501 }, { query: 'x', files: 'true' }]) {
+  assert.throws(() => searchArgs(bad));
+}
 
 const report = JSON.stringify({ file: 'a b.go', errors: 1, warnings: 1, items: [
   { line: 2, col: 3, severity: 'error', message: 'undefined: name' },

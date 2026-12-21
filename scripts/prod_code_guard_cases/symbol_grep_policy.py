@@ -270,3 +270,19 @@ class SymbolGrepPolicyCasesMixin(GuardTestCaseBase):
                     reason,
                 )
                 self.assertIn(f'prod-code grep "{suggested}" {expected_path}', reason)
+                self.assertIn('code_search {"query":', reason)
+                self.assertIn('"files":true', reason)
+                self.assertIn("prod-code search --files", reason)
+                self.assertIn("without files", reason)
+
+    def test_ranked_file_search_is_not_intercepted(self) -> None:
+        guard = self._guard()
+        for command in (
+            'prod-code search --files --limit 5 "where do we retry a connection"',
+            'prod-code search --files --path crates "grep for my_symbol"',
+            'prod-code grep "retry message" crates',
+            'git status --short | grep README',
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(guard.symbol_grep(command, self.repo_root))
+                self.assertIsNone(guard.text_grep(command, self.repo_root))
