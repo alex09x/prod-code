@@ -101,13 +101,11 @@ jobs:
           ref: ${{ needs.plan.outputs.commit }}
           path: source
           persist-credentials: false
-      - uses: ./automation/.github/actions/install-mitts
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Release binaries compile from source: the CI entry holds units built on another Ubuntu image.
+      - uses: alex09x/mitts@v0
         with:
-          path: |
-            ${{ runner.temp }}/mitts-cache
-          key: mitts-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/Cargo.lock') }}
+          cache: 'false'
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Native build, version, architecture and GLIBC gate
         working-directory: source
         env:

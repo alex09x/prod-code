@@ -1,0 +1,100 @@
+# prod-code — Remote code intelligence
+# Copyright (c) 2026 Alexander Panasenko
+# Contact: alex@prod.codes
+# Author: https://prod.codes/about/
+# Project: https://github.com/alex09x/prod-code
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The only writer of the Mitts cache: one entry per OS and architecture, saved from main.
+# It is separate from CI because CI skips its jobs on main when the merged tree was already
+# tested in the pull request, and because a release waits for CI but not for this.
+name: Mitts cache
+
+on:
+  push:
+    branches: [main]
+    # Mitts keeps workspace crates out of the shared store, so source edits do not change it.
+    paths:
+      - 'crates/*/Cargo.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'scripts/ci/configure-test-profile.sh'
+      - '.github/workflows/cache.yml'
+  # A pull request that edits this file builds the store and saves nothing.
+  pull_request:
+    paths: ['.github/workflows/cache.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One writer at a time. A newer push replaces a waiting one and never stops a running one.
+concurrency:
+  group: mitts-cache-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+# The profile settings and the toolchain are part of every Mitts key: keep them equal to ci.yml
+# (scripts/ci/test_mitts_cache.py checks it).
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  RUSTUP_TOOLCHAIN: '1.99.1'
+
+jobs:
+  linux:
+    name: Linux X64
+    # The image of the CI jobs that restore this entry. Release builds run on 22.04 without a cache.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: write
+      contents: read
+    env:
+      MITTS_JOBS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+      - uses: alex09x/mitts@v0
+      - name: Dependencies of the lint job
+        run: mitts clippy --workspace --all-targets --locked
+      - name: Configure shared Mitts test profile
+        run: bash scripts/ci/configure-test-profile.sh
+      # One package at a time, as the shards do: a --workspace build turns on other dependency
+      # features, and the shards of the smaller crates would not find their units.
+      - name: Dependencies of the test shards
+        run: |
+          mitts build --locked -p prod-code-gateway -p prod-code-client --bins
+          for manifest in crates/*/Cargo.toml; do
+            mitts test --locked -p "$(basename "$(dirname "$manifest")")" --lib --no-run
+          done
+      - uses: alex09x/mitts/save@v0
+        with:
+          max-bytes: '3000000000'
+          delete-superseded: 'true'
+
+  macos:
+    name: macOS ARM64
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      actions: write
+      contents: read
+    env:
+      MITTS_JOBS: '3'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: alex09x/mitts@v0
+      - name: Dependencies of the installer signature job
+        run: |
+          mitts test --locked -p prod-code-client --bin prod-code --no-run
+          mitts test --locked -p prod-code-protocol --test build_fingerprint --no-run
+      - uses: alex09x/mitts/save@v0
+        with:
+          delete-superseded: 'true'

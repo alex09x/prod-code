@@ -67,12 +67,20 @@ and installs it only as a disposable test fixture. Required negative tests must
 execute and pass; an empty test filter cannot satisfy the job. This job has no
 signing/notarization secrets and does not sign a release.
 
-Only Mitts's persistent Content-Addressed Store (`ac`, `cas`, `env_macros`, `index`,
-`sources`, and `toolchain` — excluding transient lockfiles and jobserver FIFOs) is
-cached across runs and bounded with `mitts gc`; `target/` build directories are not
-uploaded. On lockfile or toolchain changes, a dedicated `warm` job populates the
-Mitts CAS once (`lookup-only` skips work in seconds when the exact CAS key already
-exists) so downstream shards restore prebuilt dependency artifacts read-only.
+The [Mitts action](https://github.com/alex09x/mitts/blob/main/docs/github-action.md)
+installs Mitts and restores its store. There is one cache entry per OS and
+architecture, `mitts-Linux-X64-*` and `mitts-macOS-ARM64-*`. The `Mitts cache`
+workflow (`cache.yml`) is its only writer. It runs on main when a manifest, the lockfile
+or a Cargo setting changes, builds what the lint job, the test shards and the macOS
+job need, saves the store and deletes the entry it replaces. The store holds
+dependencies only, so every job still compiles the workspace crates it uses. CI jobs
+only restore, and a pull request adds no entry. The writer is a separate
+workflow because CI skips its jobs on main after a reused pull request. Its toolchain,
+`CARGO_*` settings and runner images must equal those of `ci.yml`.
+`scripts/ci/test_mitts_cache.py` checks that. Release builds restore nothing: they run
+on Ubuntu 22.04, and the Linux entry holds C objects compiled on 24.04. `target/`
+directories are never uploaded. The `warm` job only builds the Rust Intelligence pair
+when its own cache entry is missing.
 Pull requests scope test shards to affected workspace crates and their reverse
 dependents (including runtime binary consumers), documentation-only edits skip
 compilation jobs, and verified workspace-only version bumps run a fast locked
@@ -80,7 +88,7 @@ metadata and `build_fingerprint` smoke gate; pushes to `main` and manual
 dispatches always run the full workspace suite so every tagged release commit
 has complete verification. Test debug
 information and incremental compilation are disabled on hosted runners to bound
-disk usage. Runtime Linux shards and the `warm` job override development/test
+disk usage. Runtime Linux shards and the cache workflow override development/test
 optimization to level 1 in their disposable Cargo configuration, including analyzer
 dependencies and source-built gateway children, keeping Mitts `ActionKey`s identical.
 Interactive query deadlines remain unchanged.

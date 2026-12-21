@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- CI restores one Mitts cache entry per OS and architecture, written only from main. The previous entries missed the current store layout, so every job compiled all its units (#2344).
+
 ## v0.6.0
 
 ### Added
