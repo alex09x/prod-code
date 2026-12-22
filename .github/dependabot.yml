@@ -8,9 +8,19 @@ updates:
       interval: weekly
       day: tuesday
     open-pull-requests-limit: 3
+    ignore:
+      # ra_ap_rustc_lexer refuses to compile unless its Unicode version is that of
+      # unicode-properties. Update it together with ra_ap_syntax.
+      - dependency-name: unicode-ident
     groups:
+      # The parser, its arena and its syntax tree share types, so one version for all.
+      oxc:
+        patterns: ["oxc_*"]
       cargo-compatible:
         update-types: [minor, patch]
+        # Updated on their own. ort loads the ONNX Runtime library of the build node at run time,
+        # which CI does not. ignore and globset decide which files reach a node.
+        exclude-patterns: ["ort", "ignore", "globset"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

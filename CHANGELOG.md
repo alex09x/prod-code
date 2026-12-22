@@ -11,6 +11,7 @@
 ### Changed
 - CI restores one Mitts cache entry per OS and architecture, written only from main. The previous entries missed the current store layout, so every job compiled all its units (#2344).
 - CI tests with Rust Intelligence 0.4.2 instead of 0.3.30.
+- Updated tokio, rustls, serde, clap and other dependencies, the JavaScript parser `oxc` to 0.163.0 and `ra_ap_syntax` to 0.0.359.
 - The gateway starts Rust Intelligence with `RIDX_REINDEX_ON_SAVE=1`. Since 0.4.1 it otherwise waits at least 30 seconds before it indexes a small change, and refactorings that need references refused to run meanwhile.
 - `code_convert_to_method` rewrites calls with Rust Intelligence 0.4.0 and later. It left them in the qualified form, because those versions resolve a method that exists only in unsaved text after `minVersion` alone.
 

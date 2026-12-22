@@ -79,7 +79,7 @@ fn parse_with_type(
     let parsed = Parser::new(&allocator, source, source_type)
         .with_options(opts)
         .parse();
-    if parsed.panicked || !parsed.diagnostics.is_empty() {
+    if parsed.fatal_error || !parsed.diagnostics.is_empty() {
         return None;
     }
     let built = SemanticBuilder::new()
