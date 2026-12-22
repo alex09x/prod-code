@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- The Homebrew formula no longer has a post-install step, which failed on every installation. It names `prod-code skill install` instead.
+
 ## v0.6.1
 
 ### Fixed
