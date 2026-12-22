@@ -175,6 +175,26 @@ fn issue_1813_non_git_walk_names_watch_ignored_hidden_and_oversized_files() {
     assert_eq!(upload_exclusion_warning(&[]), None);
 }
 
+/// Without Git, a file of exactly `MAX_FILE_SIZE` bytes is uploaded and not named; one byte
+/// more is skipped by the scan and named `OverSizeLimit`.
+#[test]
+fn issue_1813_non_git_walk_size_boundary_is_inclusive() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(temp.path()).unwrap();
+    write(&root, "src/exact.rs", &vec![b'/'; MAX_FILE_SIZE as usize]);
+    write(&root, "src/over.rs", &oversized());
+    let pulled: Vec<String> = ["src/exact.rs", "src/over.rs"].map(String::from).to_vec();
+    let excluded = classify_upload_exclusions(&root, &pulled);
+    assert_eq!(reasons(&excluded), [("src/over.rs", OverSizeLimit)]);
+    let scanned: Vec<String> = scan_workspace_files(&root, None)
+        .unwrap()
+        .into_iter()
+        .map(|d| d.relative_path)
+        .collect();
+    assert!(scanned.contains(&"src/exact.rs".to_string()));
+    assert!(!scanned.contains(&"src/over.rs".to_string()));
+}
+
 /// Root and nested `.ignore` rules (including `!` negations) and non-Git `fixtures/*.csv`
 /// match `scan_workspace_files` exactly, and `[sync] include` opts non-Git CSV/data in.
 #[test]

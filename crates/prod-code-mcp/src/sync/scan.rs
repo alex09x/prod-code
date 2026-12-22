@@ -296,6 +296,14 @@ pub(crate) fn walk_dir(
         .parents(true)
         .max_filesize(Some(MAX_FILE_SIZE))
         .filter_entry(move |entry| {
+            // Root cause of the ignore 0.4.35 mismatch: up to 0.4.34 the walker skipped this
+            // filter for files whenever `max_filesize` was set (it returned from its size check
+            // before consulting `filter_entry`); 0.4.35 applies the filter to files too. Without
+            // `.git` a root `.gitignore` prunes directories only (`is_non_git_ignored` and
+            // `classify_walk` agree), so files are never judged here, on any ignore version.
+            if !entry.file_type().is_some_and(|ft| ft.is_dir()) {
+                return true;
+            }
             let path = entry.path();
             if snapshot.is_ignored(path) {
                 return false;
