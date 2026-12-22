@@ -102,8 +102,8 @@ jobs:
       - name: Clippy (existing warnings remain visible)
         run: mitts clippy --workspace --all-targets --locked
 
-  # Builds the Rust Intelligence pair when its cache entry is missing. The Mitts store of the
-  # shards comes from cache.yml.
+  # Hands the Rust Intelligence pair to the shards of this run as an artifact. It comes from the
+  # cache, or is built here when a pull request changes its version.
   warm:
     needs: plan
     if: >-
@@ -116,9 +116,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Cache the Rust Intelligence pair for all test shards
+      - name: Restore the Rust Intelligence pair
         id: ridx
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-language-tools/bin/ridx*
           key: ridx-pair-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-ridx.sh') }}
@@ -131,6 +131,13 @@ jobs:
         run: |
           rustup toolchain install 1.100.0 --profile minimal --component rustc-dev --component rust-src
           bash scripts/ci/install-ridx.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ridx-pair
+          path: ${{ runner.temp }}/test-language-tools/bin/ridx*
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
 
   # Wait for lint so a lint failure stops the test shards before they start.
   test:
@@ -154,24 +161,27 @@ jobs:
       - name: Install Rust test prerequisites
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
         run: rustup component add rust-src rustfmt clippy
-      - name: Cache the pinned Go language server
+      - name: Restore the pinned Go language server
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/bin/gopls
           key: gopls-${{ runner.os }}-${{ runner.arch }}-0.23.0-go1.27.1
-      - name: Cache pinned Node, Python and sccache test tools
+      - name: Restore pinned Node, Python and sccache test tools
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-language-tools
           key: test-language-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/provision-test-tools.sh', 'scripts/ci/install-ridx.sh') }}
-      - name: Restore the Rust Intelligence pair
+      - name: Take the Rust Intelligence pair of this run
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ runner.temp }}/test-language-tools/bin/ridx*
-          key: ridx-pair-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-ridx.sh') }}
+          name: ridx-pair
+          path: ${{ runner.temp }}/test-language-tools/bin
+      - name: Make the pair executable again
+        if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
+        run: chmod +x "$RUNNER_TEMP"/test-language-tools/bin/ridx*
       - name: Provision real-server test prerequisites
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
         # 32–186 s per shard in the v0.3.63 run, longer on a cold cache that builds ridx from
