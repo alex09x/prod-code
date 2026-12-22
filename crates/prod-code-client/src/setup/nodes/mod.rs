@@ -208,6 +208,23 @@ fn save(dir: &Path, workers: &[Worker]) -> Result<()> {
     Ok(())
 }
 
+/// The longest path of a Unix socket, in bytes: `sun_path` without its closing NUL.
+const SOCKET_PATH_MAX: usize = if cfg!(target_os = "linux") { 107 } else { 103 };
+
+/// Refuses a `HOME` too long for the coordinator's socket. The system rejects such a path when
+/// the coordinator is already in the background, and only its log said so.
+fn room_for_sockets(dir: &Path) -> Result<()> {
+    let socket = dir.join("control.sock");
+    let length = socket.as_os_str().len();
+    ensure!(
+        length <= SOCKET_PATH_MAX,
+        "HOME is too long for a Unix socket: {} has {length} bytes and the system takes at most \
+         {SOCKET_PATH_MAX}. Run prod-code with a shorter HOME, such as a symbolic link to this one",
+        socket.display()
+    );
+    Ok(())
+}
+
 pub async fn run(action: &Action) -> Result<()> {
     let dir = root()?;
     if let Action::Config {
@@ -217,6 +234,12 @@ pub async fn run(action: &Action) -> Result<()> {
     } = action
     {
         return clients::preview(client, node, language, &read(&dir)?);
+    }
+    if matches!(
+        action,
+        Action::Add { .. } | Action::Start | Action::Serve | Action::Restart
+    ) {
+        room_for_sockets(&dir)?;
     }
     fs::DirBuilder::new()
         .recursive(true)

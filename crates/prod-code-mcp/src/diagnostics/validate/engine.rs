@@ -247,6 +247,7 @@ pub(super) async fn validate_texts_single_engine(
             Err(err) => return Ok(unavailable(&err)),
         };
     }
+    super::created_modules::recheck(remote, root, edits, &mut reports, budget).await;
     for i in checked {
         let report = &mut reports[i];
         if let Some(text) = sources.get(&report.file) {
