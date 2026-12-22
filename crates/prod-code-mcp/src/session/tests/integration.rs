@@ -280,10 +280,13 @@ async fn established_session_retries_on_mid_session_redirect() {
     )
     .await;
 
-    assert!(
-        result.is_ok(),
-        "query should succeed after following redirect"
-    );
+    if let Err(error) = &result {
+        panic!(
+            "query should succeed after following redirect: {error:?} (gateway1={}, gateway2={})",
+            gateway1.addr(),
+            gateway2.addr()
+        );
+    }
     assert_eq!(gateway1.calls(), 1);
     assert_eq!(gateway2.calls(), 1);
 }
