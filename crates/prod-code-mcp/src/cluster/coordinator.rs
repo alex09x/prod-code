@@ -10,7 +10,7 @@
 
 //! Local-only coordinator requests. No network discovery and no TCP fallback.
 
-use super::{rendezvous_order, runs_os, selection::status_fits};
+use super::{node_status, rendezvous_order, runs_os, selection::status_fits};
 use anyhow::{Context, Result, ensure};
 use prod_code_protocol::PeerInfo;
 use serde::{Deserialize, Serialize};
@@ -142,17 +142,53 @@ pub(crate) async fn choose(
     })
     .await
     .context("coordinator timeout")??;
-    let addr = selected.with_context(|| {
-        format!(
-            "no fresh registered worker for {}. Check prod-code node list",
-            engine.unwrap_or("this request")
-        )
-    })?;
+    let Some(addr) = selected else {
+        return ask_workers(nodes, key, engine, os).await.map(Some);
+    };
     ensure!(
         nodes.contains(&addr),
         "coordinator returned an unlisted worker"
     );
     Ok(Some(addr))
+}
+
+/// Asks the listed workers themselves when the coordinator knows none that fits. It polls them
+/// every few seconds, so one that has just restarted answers before the coordinator lists it
+/// (#2326).
+async fn ask_workers(
+    nodes: &[SocketAddr],
+    key: &str,
+    engine: Option<&str>,
+    os: Option<&str>,
+) -> Result<SocketAddr> {
+    let order = rendezvous_order(nodes, key);
+    let answers = futures_util::future::join_all(order.iter().map(|addr| node_status(*addr))).await;
+    let answered = answers.iter().filter(|a| a.is_ok()).count();
+    let wanted = engine.unwrap_or("this request");
+    order
+        .iter()
+        .zip(&answers)
+        .filter_map(|(addr, answer)| Some((addr, answer.as_ref().ok()?)))
+        .filter(|(_, status)| status_fits(status, engine, os))
+        .min_by_key(|(_, s)| {
+            (
+                s.host.pressure().is_some(),
+                os.is_none() && engine != Some("swift") && runs_os(s, "macos"),
+                (s.congestion_score() * 1000.) as u64,
+            )
+        })
+        .map(|(addr, _)| *addr)
+        .with_context(|| match answered {
+            0 => format!(
+                "none of the {} registered worker(s) answers for {wanted}. If one is restarting, retry in a few seconds; otherwise check prod-code node list",
+                nodes.len()
+            ),
+            _ => format!(
+                "{answered} of {} registered worker(s) answered and none can serve {wanted}{}. Check prod-code node list",
+                nodes.len(),
+                os.map(|os| format!(" on {os}")).unwrap_or_default()
+            ),
+        })
 }
 
 #[cfg(test)]
@@ -198,5 +234,48 @@ mod tests {
         request.engine = Some("swift".into());
         router.0.get_mut(&a).unwrap().0 = Instant::now();
         assert_eq!(router.select(&request), None);
+    }
+
+    async fn worker(engine: &'static str) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+        use futures_util::{SinkExt, StreamExt};
+        use prod_code_protocol::{ProdCodeCodec, StatusResponse, WireMessage};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                let mut framed = tokio_util::codec::Framed::new(socket, ProdCodeCodec::new());
+                if let Some(Ok(WireMessage::StatusRequest)) = framed.next().await {
+                    let status = StatusResponse {
+                        detected_engines: vec![engine.into()],
+                        ..Default::default()
+                    };
+                    let _ = framed.send(WireMessage::StatusResponse(status)).await;
+                }
+            }
+        });
+        (addr, task)
+    }
+
+    /// #2326: the coordinator does not list a worker yet that answers a direct request.
+    #[tokio::test]
+    async fn a_worker_the_coordinator_does_not_list_yet_is_asked_itself() {
+        let (go, _go_task) = worker("go (gopls)").await;
+        let (rust, _rust_task) = worker("rust (ridx)").await;
+        let both = [go, rust];
+        let asked = |engine| async move { ask_workers(&both, "demo", engine, None).await };
+        assert_eq!(asked(Some("rust")).await.unwrap(), rust);
+        assert_eq!(asked(Some("go")).await.unwrap(), go);
+        let err = asked(Some("swift")).await.unwrap_err().to_string();
+        assert!(
+            err.contains("2 of 2 registered worker(s) answered"),
+            "{err}"
+        );
+        assert!(err.contains("none can serve swift"), "{err}");
+
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let gone = closed.local_addr().unwrap();
+        drop(closed);
+        let err = ask_workers(&[gone], "demo", None, None).await.unwrap_err();
+        assert!(err.to_string().contains("retry in a few seconds"), "{err}");
     }
 }

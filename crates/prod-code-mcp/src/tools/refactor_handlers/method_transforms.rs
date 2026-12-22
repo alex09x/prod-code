@@ -258,7 +258,12 @@ pub(crate) async fn handle_wrap_return(
             .and_then(|v| v.as_str())
             .context("Missing 'wrapper' argument: `option`, `result`, `promise`, `pointer`, or custom envelope")?,
     )?;
-    let constructor = args.get("constructor").and_then(|v| v.as_str());
+    // The catalog says `factory`: zod 4.0, which Gemini CLI checks it with, does not take an
+    // object with a `constructor` key for a plain one and refused every tool (#2327). The old name still works.
+    let constructor = args
+        .get("factory")
+        .or_else(|| args.get("constructor"))
+        .and_then(|v| v.as_str());
     let error = args.get("error").and_then(|v| v.as_str());
     let apply = args.get("apply").and_then(|v| v.as_bool()).unwrap_or(false);
     let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);

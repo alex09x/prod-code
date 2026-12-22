@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+- Gemini CLI registers the tools again. The argument `constructor` of `code_wrap_return` is now called `factory`, because its schema check rejects an object with a `constructor` key. The old name is still accepted (#2327).
+- A lookup by name answers at the current line when a merge moved the declaration and the index has not been rebuilt yet (#2343).
+- `search::search` finds the Rust function in a checkout that also has a Python method `search` (#2325).
+- A worker that has just restarted is used as soon as it answers. When none can serve a request, the error says whether they do not answer or lack the engine (#2326).
+
 ### Changed
 - CI restores one Mitts cache entry per OS and architecture, written only from main. The previous entries missed the current store layout, so every job compiled all its units (#2344).
 
