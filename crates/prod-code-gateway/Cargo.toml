@@ -41,7 +41,7 @@ xxhash-rust.workspace = true
 # loaded at run time (`load-dynamic`), not linked: the prebuilt archive `ort` would download needs
 # glibc 2.38 (#220). The model and the library are optional and live outside the repository.
 ort = { version = "2.0.0-rc.13", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic", "api-22"] }
-tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
+tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
 ndarray = "0.17"
 # Worker-local file search. Dynamic grammars are opt-in; never fetch parsers at runtime.
 tantivy = { version = "0.27.0", default-features = false }
