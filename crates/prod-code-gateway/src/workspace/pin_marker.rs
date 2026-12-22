@@ -10,9 +10,11 @@
 
 //! The pin marker: a file inside a node copy that says its checkout is pinned to this node
 //! (`[cluster] pin`). A client that confirmed the pin on its connection (`NodePinRequest`) has
-//! every copy its requests name marked; a connection without a pin removes the marker. All
-//! automatic removal skips a marked copy, so the copy of a checkout that is only ever served from
-//! this node is not deleted for being idle. An explicit drop is not affected by the marker.
+//! every copy its requests name marked; a connection without a pin removes the marker. Automatic
+//! removal never takes a marked copy of a main checkout, so one that is only ever served from this
+//! node is not deleted for being idle. A marked worktree copy goes after a longer idle time than
+//! an unmarked one: a deleted worktree never connects again to take its marker away (#2386). An
+//! explicit drop is not affected by the marker.
 
 use std::path::Path;
 use std::time::Duration;
@@ -48,10 +50,20 @@ pub fn record_pin(workspace_dir: &Path, pinned: bool) {
     });
 }
 
-/// The check an automatic removal makes under the claim lock: the copy has been idle for
-/// `max_age` and carries no pin marker.
-pub(crate) fn removable(workspace_dir: &Path, max_age: Duration) -> bool {
-    idle_for(workspace_dir, std::time::SystemTime::now()) >= max_age && !is_pinned(workspace_dir)
+/// The check an automatic removal makes, again under the claim lock: the copy has been idle for
+/// `max_age`, or for `pinned_max_age` when it carries the pin marker; `None` keeps a marked copy.
+pub(crate) fn removable(
+    workspace_dir: &Path,
+    max_age: Duration,
+    pinned_max_age: Option<Duration>,
+) -> bool {
+    let limit = if is_pinned(workspace_dir) {
+        pinned_max_age
+    } else {
+        Some(max_age)
+    };
+    let idle = idle_for(workspace_dir, std::time::SystemTime::now());
+    limit.is_some_and(|limit| idle >= limit)
 }
 
 /// Logs that an automatic removal passed over a pinned copy.

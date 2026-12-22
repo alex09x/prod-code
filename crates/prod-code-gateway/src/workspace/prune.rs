@@ -87,11 +87,20 @@ pub fn free_and_total_bytes(path: &Path) -> Option<(u64, u64)> {
 /// use between two sessions stays.
 pub(crate) const SPACE_PRUNE_MIN_IDLE: Duration = Duration::from_secs(3600);
 
+/// How long a pinned worktree copy stays without use. Its checkout has no other node to go to,
+/// so it outlives a weekend; a deleted one must not stay for ever (#2386).
+pub(crate) const PINNED_WORKTREE_MAX_IDLE: Duration = Duration::from_secs(3 * 86_400);
+
+/// The same while the disk is low. On a disk so full that the node refuses commands, a pinned
+/// checkout cannot run anything there either, and [`SPACE_PRUNE_MIN_IDLE`] is enough.
+pub(crate) const PINNED_SPACE_MAX_IDLE: Duration = Duration::from_secs(86_400);
+
 /// Removes idle `<repo>--wt-*` copies that are not loaded, oldest first, while the storage
 /// filesystem has less than `min_free` (a share of its size) free, however young they are: they
 /// are rebuildable, and a client whose worktree comes back resyncs. Forty-seven of them filled a
 /// 913 GB disk in two days, well before any was seven days idle, and the full disk then truncated
-/// synced files (#385, #386). `free` reads the free share. Returns the removed paths.
+/// synced files (#385, #386). Copies of pinned checkouts go last and need a longer idle time
+/// (#2386). `free` reads the free share. Returns the removed paths.
 pub async fn prune_worktree_dirs_for_space(
     storage_root: &Path,
     min_free: f64,
@@ -110,7 +119,7 @@ pub async fn prune_worktree_dirs_for_space(
         return removed;
     };
     let now = SystemTime::now();
-    let mut candidates: Vec<(Duration, PathBuf)> = Vec::new();
+    let mut candidates: Vec<(bool, Duration, PathBuf)> = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
@@ -122,17 +131,14 @@ pub async fn prune_worktree_dirs_for_space(
         {
             continue;
         }
-        if is_pinned(&path) {
-            log_skipped(&path);
-            continue;
-        }
         let idle = idle_for(&path, now);
         if idle >= SPACE_PRUNE_MIN_IDLE {
-            candidates.push((idle, path));
+            candidates.push((is_pinned(&path), idle, path));
         }
     }
-    candidates.sort_by_key(|(idle, _)| std::cmp::Reverse(*idle));
-    for (idle, path) in candidates {
+    candidates.sort_by_key(|(pinned, idle, _)| (*pinned, std::cmp::Reverse(*idle)));
+    let mut pinned_kept = 0usize;
+    for (pinned, idle, path) in candidates {
         if share >= min_free {
             break;
         }
@@ -141,8 +147,18 @@ pub async fn prune_worktree_dirs_for_space(
         if in_use(manager, &path).await {
             continue;
         }
-        let Some(tombstone) = claim_for_removal(&path, |p| removable(p, SPACE_PRUNE_MIN_IDLE))
-        else {
+        let pinned_idle = if share < prod_code_protocol::STORAGE_REFUSE_FREE {
+            SPACE_PRUNE_MIN_IDLE
+        } else {
+            PINNED_SPACE_MAX_IDLE
+        };
+        let Some(tombstone) = claim_for_removal(&path, |p| {
+            removable(p, SPACE_PRUNE_MIN_IDLE, Some(pinned_idle))
+        }) else {
+            if pinned {
+                pinned_kept += 1;
+                log_skipped(&path);
+            }
             continue;
         };
         match remove_tombstone(&tombstone) {
@@ -167,6 +183,7 @@ pub async fn prune_worktree_dirs_for_space(
         tracing::warn!(
             free = %format!("{:.1}%", share * 100.0),
             wanted = %format!("{:.1}%", min_free * 100.0),
+            idle_pinned_copies_kept = pinned_kept,
             "storage is still low on space after pruning idle worktree copies"
         );
     }
@@ -174,7 +191,8 @@ pub async fn prune_worktree_dirs_for_space(
 }
 
 /// Removes `<repo>--wt-*` workspace directories that have not been used for `max_age` and are
-/// not loaded. A client whose worktree reappears simply resyncs. Returns the removed paths.
+/// not loaded, and pinned ones after [`PINNED_WORKTREE_MAX_IDLE`]. A client whose worktree
+/// reappears simply resyncs. Returns the removed paths.
 pub async fn prune_stale_worktree_dirs(
     storage_root: &Path,
     max_age: Duration,
@@ -186,6 +204,7 @@ pub async fn prune_stale_worktree_dirs(
         return removed;
     };
     let now = SystemTime::now();
+    let pinned_max_age = Some(max_age.max(PINNED_WORKTREE_MAX_IDLE));
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
@@ -195,15 +214,15 @@ pub async fn prune_stale_worktree_dirs(
         if in_use(manager, &path).await {
             continue;
         }
-        if is_pinned(&path) {
-            log_skipped(&path);
-            continue;
-        }
         let idle = idle_for(&path, now);
         if idle < max_age {
             continue;
         }
-        let Some(tombstone) = claim_for_removal(&path, |p| removable(p, max_age)) else {
+        let Some(tombstone) = claim_for_removal(&path, |p| removable(p, max_age, pinned_max_age))
+        else {
+            if is_pinned(&path) {
+                log_skipped(&path);
+            }
             continue;
         };
         match remove_tombstone(&tombstone) {
@@ -299,7 +318,7 @@ pub async fn prune_stale_main_workspace_dirs(
             continue;
         }
 
-        let Some(tombstone) = claim_for_removal(path, |p| removable(p, max_age)) else {
+        let Some(tombstone) = claim_for_removal(path, |p| removable(p, max_age, None)) else {
             continue;
         };
         // The copy is already moved aside and nobody can enter it: measure it before it goes.

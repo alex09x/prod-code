@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- A node removes idle copies of worktrees that are pinned to it: after three days, after one day when the disk is low, and after an hour when the disk is so full that the node refuses commands. They stayed for ever, also when the worktree was deleted, and filled the disk. Copies of pinned main checkouts still stay (#2386).
+
 ## v0.7.2
 
 ### Fixed

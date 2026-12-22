@@ -461,8 +461,11 @@ from 8.1 s to 0.76 s. The MCP server watches the tree and syncs only when someth
 workspace directory named `<repo>--wt-<hash>`. In Rust, worktrees attach isolated session overlays
 to a shared base compiler database (`SharedWorkspace::with_base`), keeping memory usage bounded
 while preventing cross-session bleed. Child language servers run isolated per-process. The engine
-stays resident until idle for thirty minutes (`--idle-evict-secs`), and worktree directories are
-pruned after seven days (`--prune-worktree-days` or `prune_worktree_secs = 604800`).
+stays resident until idle for thirty minutes (`--idle-evict-secs`). Worktree copies are removed
+after one hour without use (`--prune-worktree-secs` or `--prune-worktree-days`), those of main
+checkouts after a day (`--prune-workspace-secs`). The copy of a worktree pinned to the node stays
+for three days, one day when less than 15% of the disk is free (`--prune-below-free-percent`), and
+one hour when the node refuses commands for lack of space. A pinned main checkout keeps its copy.
 
 **Validation isolation depends on the engine.** Validating an edit opens the proposed text in the
 analyzer and closes it again; in the analyzer every other query uses, a proposal that changes
