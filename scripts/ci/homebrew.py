@@ -63,11 +63,11 @@ end'''
     end
   end
 
-  def post_install
-    return if ENV["PROD_CODE_INSTALL_SKILLS"] == "0"
-    return unless quiet_system bin/"prod-code", "skill", "--help"
-
-    opoo "Check prod-code skill status" unless system_command(bin/"prod-code", args: ["skill", "install"]).success?
+  def caveats
+    <<~EOS
+      To add the prod-code search skill to your coding agents, run:
+        prod-code skill install
+    EOS
   end
 
   test do

@@ -8,9 +8,10 @@ out of chat.
 ## Agent skill
 
 The client embeds the [search skill](../skills/prod-code/SKILL.md). The repository
-installer and Homebrew formula install it for existing Codex, Claude Code,
-Gemini CLI, Antigravity, OpenCode and Pi profiles. Set
-`PROD_CODE_INSTALL_SKILLS=0` to skip automatic installation or refresh.
+installer installs it for existing Codex, Claude Code, Gemini CLI, Antigravity,
+OpenCode and Pi profiles. Set `PROD_CODE_INSTALL_SKILLS=0` to skip automatic
+installation or refresh. After installing with Homebrew, run
+`prod-code skill install` yourself.
 Server installs leave agent profiles alone.
 
 Run `prod-code skill status` to inspect the current user's profiles offline.

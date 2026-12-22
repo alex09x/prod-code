@@ -28,9 +28,11 @@ class Tap(unittest.TestCase):
                 self.assertIn(digest(root / name), formula)
             self.assertNotIn("x86_64-apple", formula)
             self.assertNotIn("service do", formula)
-            self.assertIn("def post_install", formula)
-            self.assertIn('args: ["skill", "install"]', formula)
-            self.assertIn('ENV["PROD_CODE_INSTALL_SKILLS"]', formula)
+            # Homebrew runs post_install away from the user's home directory, where agent
+            # profiles are. The formula names the command instead.
+            self.assertNotIn("post_install", formula)
+            self.assertIn("def caveats", formula)
+            self.assertIn("prod-code skill install", formula)
             with self.assertRaises(ValueError):
                 render("latest", root)
             item = root / min(EXPECTED)
