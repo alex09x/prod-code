@@ -33,13 +33,10 @@ async fn invalid_literal_scope_is_rejected_before_earlier_apply() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     std::fs::write(root.join("sample.py"), "old\n").unwrap();
-    let preview = edits::preview(
+    let preview = changes::preview(
         root,
-        &[edits::BlockEdit {
-            path: "sample.py".into(),
-            old: "old".into(),
-            new: "new".into(),
-        }],
+        &serde_json::from_value(json!({"edits":[{"path":"sample.py","old":"old","new":"new"}]}))
+            .unwrap(),
     )
     .unwrap();
     let mut paths = vec!["missing.py".to_string(), root.to_str().unwrap().to_string()];

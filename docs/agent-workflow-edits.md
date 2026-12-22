@@ -22,8 +22,68 @@ public MCP tools.
 
 Preview reads current text, requires an unambiguous old snippet, and returns a
 diff plus prepared `files` containing relative paths, original SHA-256 values,
-and the replacements. It does not write, compile or run tests. This first edit
-core handles existing regular UTF-8 files, not creates, deletes or renames.
+and the replacements. It does not write, compile or run tests.
+
+### Edits a preview takes
+
+An edit without `op` replaces `old` with `new`. The others name their `op`:
+
+| `op` | Fields besides `path` |
+| --- | --- |
+| `replace` | `old`, `new` |
+| `delete` | `old` |
+| `insert_before`, `insert_after` | `anchor`, `text` |
+| `prepend`, `append` | `text`, put on lines of its own |
+| `replace_range` | `range`, `text` |
+| `delete_range` | `range` |
+| `create_file` | `text`; missing directories are created |
+| `delete_file` | |
+| `move_file` (or `rename_file`) | `to`; missing directories are created |
+
+`range` is `{"start_line": 3, "end_line": 5}`, 1-based and inclusive, for whole
+lines. With `start_character` and `end_character` (1-based UTF-16 columns) it
+starts at the first and ends before the second.
+
+```json
+{
+  "steps": [{
+    "id": "proposal",
+    "tool": "preview",
+    "args": {"edits": [
+      {"path": "src/lib.rs", "old": "mod old_name;", "new": "mod new_name;"},
+      {"op": "append", "path": "src/lib.rs", "text": "pub mod extra;"},
+      {"op": "move_file", "path": "src/old_name.rs", "to": "src/new_name.rs"},
+      {"op": "create_file", "path": "src/extra.rs", "text": "pub fn extra() {}\n"}
+    ]}
+  }]
+}
+```
+
+A file can have several edits. All anchors and ranges are looked up in the file
+as it is on disk, so an edit does not see the text of another one and their
+order does not matter, except that insertions at one place keep it. A moved
+file is named by its old path in all its edits. An anchor that occurs more than
+once, two edits that overlap, a second creation of a path and a destination
+that exists are refused before anything is prepared.
+
+`patch` takes a unified diff, on its own or together with `edits`. It can change,
+create, delete and rename files. A hunk goes to the line it names, or to the only
+other place where its old lines are. A deletion has to hold the whole current
+text. Mode changes, copies, symlinks and binary patches are refused.
+
+Bytes no edit covers stay as they are. Text put into a file whose lines all end
+in CRLF gets CRLF, and a file without a final newline still has none after an
+`append`. Edits need UTF-8 text; a binary file can only be moved. Paths through
+symlinks, outside the checkout or inside `.git` are refused. A change set is
+limited to 32 files, 128 edits and 64 KiB of text.
+
+`changes` in the answer lists each path with its effect (`modify`, `create`,
+`delete` or `move`) and line counts. With `"validate": true` the answer also has
+`validation`: the diagnostics of `code_validate_edits` for all files of the
+proposal together, in memory. It uses what is left of `timeout_ms`, which can be up
+to 120000 for such a preview. When the analyzers do not answer in time, the preview
+is returned with `accepted: null` and the reason. The analyzers still see deleted
+and moved files at their old paths, and `still_visible` names those.
 
 Review the preview in one call if a decision depends on seeing its diff. An
 explicit combined call can preview and apply an already-authorized change, but
@@ -65,15 +125,21 @@ or persistent token store.
 
 Apply revalidates all paths and expected file bytes before writing, under the
 existing prod-code writer gates, then uses the journaled workspace-edit backend.
+A prepared file also names the path it needs free (`absent`), for a creation or a
+move, and the SHA-256 of its result. If any file does not match, nothing is
+written.
 The preflight can refuse a stale preview before application starts. Each apply
 batch is independent: earlier batches are not automatically undone if a later
 operation or check fails.
 
 The response retains per-step `effects` even when `outputs` hides that step's
-value. Successful application reports an applied status and file count. Refusal
-before application reports zero writes. An unconfirmed backend failure or
-cancelled wait does not claim that changes were rolled back. Inspect the backend
-error and current files before deciding how to proceed.
+value. Successful application reports an applied status, the effect on each file
+and all touched paths, both sides of a move included. Refusal before application
+reports zero writes. After a write that failed, every file is compared with its
+bytes before and after the change: the status is `rolled_back` when all are as
+before, otherwise `not_confirmed` with the state of each file (`unchanged`,
+`written` or `unknown`). A cancelled wait does not claim that changes were rolled
+back.
 
 Fingerprints detect content already changed when checked. Writer gates serialize
 cooperating requests within one MCP process. Other MCP/CLI processes and external

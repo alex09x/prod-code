@@ -8,7 +8,7 @@
  */
 
 //! Bounded composition of investigation, guarded text edits and explicit verification.
-mod edits;
+mod changes;
 mod metadata;
 #[cfg(test)]
 mod metadata_tests;
@@ -154,7 +154,7 @@ async fn invoke_prepared(
     tool: &str,
     args: Value,
 ) -> Result<Value> {
-    let _read_guard = if matches!(tool, "resolve" | "symbols" | "grep" | "preview") {
+    let _read_guard = if matches!(tool, "resolve" | "symbols" | "grep") {
         let _ = crate::session::take_indexing_notes(root);
         Some(
             super::execution::workspace_mutation_lock(root)
@@ -211,7 +211,7 @@ async fn invoke_prepared(
             Ok(json!({"items":items,"truncated":truncated,"exhaustive":false}))
         }
         _ => {
-            let result = execute_tool_with(placement.clone(), remote, root, tool, args).await?;
+            let result = run_tool(placement, remote, root, tool, args).await?;
             let mut data = result
                 .structured_content
                 .as_ref()
@@ -243,6 +243,25 @@ async fn invoke_prepared(
         }
     }
     outcome
+}
+
+/// Runs another tool the way the server runs a call of its own: as a task with a stack to itself.
+/// Polled below a workflow instead, the two together overflowed a worker thread's stack in a debug
+/// build. Dropping the returned future ends the call.
+async fn run_tool(
+    placement: &crate::cluster::PlacementStore,
+    remote: SocketAddr,
+    root: &Path,
+    tool: &str,
+    args: Value,
+) -> Result<McpToolCallResult> {
+    let (placement, root, tool) = (placement.clone(), root.to_path_buf(), tool.to_owned());
+    let mut call = tokio::task::JoinSet::new();
+    call.spawn(async move { execute_tool_with(placement, remote, &root, &tool, args).await });
+    call.join_next()
+        .await
+        .context("the tool call ended without an answer")?
+        .context("the tool call did not finish")?
 }
 
 fn hit_value(root: &Path, hit: symbols::SymbolHit) -> Result<Value> {

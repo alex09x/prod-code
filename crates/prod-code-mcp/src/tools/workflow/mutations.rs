@@ -7,7 +7,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::{edits, operation_failure::OperationFailure};
+use super::{changes, operation_failure::OperationFailure};
 use crate::protocol::McpContentItem;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
@@ -16,14 +16,8 @@ use std::{net::SocketAddr, path::Path};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PreviewArgs {
-    edits: Vec<edits::BlockEdit>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct ApplyArgs {
-    files: Vec<edits::PreparedFile>,
+    files: Vec<changes::PreparedFile>,
 }
 
 pub(super) async fn invoke(
@@ -34,14 +28,117 @@ pub(super) async fn invoke(
     args: Value,
 ) -> Result<Value> {
     match tool {
-        "preview" => {
-            let request: PreviewArgs = serde_json::from_value(args)?;
-            Ok(serde_json::to_value(edits::preview(root, &request.edits)?)?)
-        }
+        "preview" => preview(placement, remote, root, args).await,
         "apply" => apply(root, args).await,
         "verify" => verify(placement, remote, root, args).await,
         _ => bail!("unsupported mutation operation"),
     }
+}
+
+async fn preview(
+    placement: &crate::cluster::PlacementStore,
+    remote: SocketAddr,
+    root: &Path,
+    args: Value,
+) -> Result<Value> {
+    let request: changes::Request = serde_json::from_value(args)?;
+    let preview = {
+        let _read = super::super::execution::workspace_mutation_lock(root)
+            .read_owned()
+            .await;
+        changes::preview(root, &request)?
+    };
+    let mut value = serde_json::to_value(&preview)?;
+    if request.validate {
+        value["validation"] = validate(placement, remote, root, &preview).await;
+    }
+    Ok(value)
+}
+
+/// What the analyzers say about every file of the proposal together, in memory. A proposal they
+/// reject is still a preview, with `accepted: false`; one they could not check, for lack of time
+/// or for another reason, has `accepted: null` and the `error`.
+async fn validate(
+    placement: &crate::cluster::PlacementStore,
+    remote: SocketAddr,
+    root: &Path,
+    preview: &changes::Preview,
+) -> Value {
+    let removed: Vec<_> = preview
+        .changes
+        .iter()
+        .filter(|change| {
+            matches!(
+                change.effect,
+                changes::Effect::Delete | changes::Effect::Move
+            )
+        })
+        .map(|change| change.path.as_str())
+        .collect();
+    let mut report = if preview.texts.is_empty() {
+        json!({"accepted":null,"files":0})
+    } else {
+        let edits: Vec<_> = preview
+            .texts
+            .iter()
+            .map(|(path, text)| json!({"path":path,"new_text":text}))
+            .collect();
+        let check = super::run_tool(
+            placement,
+            remote,
+            root,
+            "code_validate_edits",
+            json!({"edits":edits,"json":true}),
+        );
+        let not_checked = |error: String| json!({"accepted":null,"error":error});
+        match tokio::time::timeout_at(super::runner::answer_by(), check).await {
+            Ok(Ok(result)) => {
+                let text = result_text(result.content);
+                serde_json::from_str(&text).map_or_else(|_| not_checked(text), without_a_verdict)
+            }
+            Ok(Err(error)) => not_checked(format!("{error:#}")),
+            Err(_) => not_checked(
+                "the analyzers did not answer within the workflow's timeout_ms; the preview itself is complete".into(),
+            ),
+        }
+    };
+    if !removed.is_empty() {
+        report["still_visible"] = json!(removed);
+        report["note"] = json!(
+            "the analyzers still see the deleted and moved files at their old paths, so what their removal breaks is not reported"
+        );
+    }
+    report
+}
+
+/// `report`, with `accepted: null` when its only errors say that a file was not checked: that is
+/// no verdict about the proposal.
+fn without_a_verdict(mut report: Value) -> Value {
+    let errors: Vec<_> = report["reports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|file| file["items"].as_array().into_iter().flatten())
+        .filter(|item| item["severity"] == "error")
+        .collect();
+    let unchecked = !errors.is_empty()
+        && errors
+            .iter()
+            .all(|item| item["code"] == "prod-code-validation-incomplete");
+    if unchecked && report["compiler"].is_null() {
+        report["accepted"] = Value::Null;
+    }
+    report
+}
+
+fn result_text(content: Vec<McpContentItem>) -> String {
+    content
+        .into_iter()
+        .map(|item| match item {
+            McpContentItem::Text { text } => text,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn refused(error: anyhow::Error) -> anyhow::Error {
@@ -61,36 +158,26 @@ async fn apply(root: &Path, args: Value) -> Result<Value> {
     let _mutation = super::super::execution::workspace_mutation_lock(root)
         .write_owned()
         .await;
-    let replacements = request
-        .files
-        .iter()
-        .map(|file| edits::BlockEdit {
-            path: file.path.clone(),
-            old: file.old.clone(),
-            new: file.new.clone(),
-        })
-        .collect::<Vec<_>>();
-    // This pure preflight distinguishes refusals before application from backend errors.
-    // The core checks again; neither check coordinates arbitrary external editors.
-    let fresh = edits::preview(root, &replacements).map_err(refused)?;
-    if fresh.files.len() != request.files.len()
-        || fresh
-            .files
-            .iter()
-            .zip(&request.files)
-            .any(|(current, expected)| current.base_sha256 != expected.base_sha256)
-    {
-        return Err(refused(anyhow!(
-            "one or more files changed since preview; request a new preview"
-        )));
-    }
-    let touched = edits::apply(root, &request.files).map_err(|error| OperationFailure {
-        error,
-        effects: json!({"operation":"apply","status":"not_confirmed","writes_possible":true}),
+    // Everything is checked before the first write. No check here stops another program from
+    // writing in between.
+    let changes = changes::recheck(root, &request.files).map_err(refused)?;
+    let summaries: Vec<_> = changes.iter().map(changes::Change::summary).collect();
+    let touched = changes::write(root, &changes).map_err(|error| {
+        let (status, files) = changes::state_after_failure(root, &changes);
+        OperationFailure {
+            error,
+            effects: json!({
+                "operation":"apply","status":status,"writes_possible":status != "rolled_back","files":files
+            }),
+        }
     })?;
-    Ok(
-        json!({"touched":touched,"effects":{"operation":"apply","status":"applied","affected_files":touched.len()}}),
-    )
+    Ok(json!({
+        "touched":touched,
+        "changes":summaries,
+        "effects":{
+            "operation":"apply","status":"applied","affected_files":touched.len(),"files":summaries
+        }
+    }))
 }
 
 async fn verify(
@@ -126,14 +213,7 @@ async fn verify(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let text = result
-        .content
-        .into_iter()
-        .map(|item| match item {
-            McpContentItem::Text { text } => text,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let text = result_text(result.content);
     if result.is_error {
         return Err(OperationFailure {
             error: anyhow!(text),
@@ -147,4 +227,29 @@ async fn verify(
         json!({"operation":"verify","status":"passed"}),
     );
     Ok(Value::Object(data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_nobody_checked_is_no_verdict() {
+        let report = |codes: &[&str]| {
+            let items: Vec<_> = codes
+                .iter()
+                .map(|code| json!({"severity":"error","code":code}))
+                .collect();
+            without_a_verdict(json!({"accepted":false,"compiler":null,"reports":[{"items":items}]}))
+        };
+        let unchecked = "prod-code-validation-incomplete";
+        assert_eq!(report(&[unchecked])["accepted"], Value::Null);
+        assert_eq!(report(&[unchecked, "E0308"])["accepted"], false);
+        assert_eq!(report(&["E0308"])["accepted"], false);
+        // The compiler's own refusal stands.
+        let refused = json!({"accepted":false,"compiler":{"ok":false},"reports":[
+            {"items":[{"severity":"error","code":unchecked}]}
+        ]});
+        assert_eq!(without_a_verdict(refused)["accepted"], false);
+    }
 }
