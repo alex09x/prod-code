@@ -8,7 +8,20 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::super::types::TestFailure;
+use super::super::types::{Diagnostic, TestFailure};
+
+/// clang-tidy answers a project that enables no check with its whole usage text.
+pub fn clang_tidy_without_checks(stderr: &str) -> Option<Diagnostic> {
+    stderr.contains("no checks enabled").then(|| Diagnostic {
+        level: "error".to_string(),
+        code: None,
+        message: "clang-tidy has no check enabled; name them under `Checks` in .clang-tidy"
+            .to_string(),
+        file: None,
+        line: None,
+        column: None,
+    })
+}
 
 pub fn parse_meson_test_text(text: &str) -> (u64, u64, Vec<TestFailure>) {
     let mut passed = 0;
@@ -87,4 +100,17 @@ pub fn parse_ctest_text(text: &str) -> (u64, u64, Vec<TestFailure>) {
     }
     flush(&mut current, &mut failures);
     (passed, failed, failures)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usage_text_of_clang_tidy_is_one_diagnostic() {
+        let usage = "Error: no checks enabled.\nUSAGE: clang-tidy [options] <source0>\n";
+        let found = clang_tidy_without_checks(usage).unwrap();
+        assert!(found.message.contains(".clang-tidy"));
+        assert!(clang_tidy_without_checks("1 warning generated.\n").is_none());
+    }
 }

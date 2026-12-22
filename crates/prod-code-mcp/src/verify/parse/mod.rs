@@ -178,6 +178,11 @@ pub fn parse_verification_output(
             diagnostics.extend(parse_swift_text(stderr));
             diagnostics.extend(parse_swift_text(stdout));
         }
+        ("cpp", VerifyKind::Lint) => {
+            diagnostics.extend(cpp::clang_tidy_without_checks(stderr));
+            diagnostics.extend(parse_colon_diagnostics(stderr));
+            diagnostics.extend(parse_colon_diagnostics(stdout));
+        }
         ("cpp", VerifyKind::Test) => {
             let (p, f, fails) = match tools.cpp {
                 CppBuild::CMake => parse_ctest_text(stdout),

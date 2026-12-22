@@ -104,7 +104,7 @@ others. In Rust, Go, C, C++ and Swift, `lint` and `test` wait for `check` and ar
 | `tool_unavailable` | The node lacks the tool or its module, for example `pytest` |
 | `timed_out` | The command was stopped at `timeout_secs` |
 | `not_confirmed` | No answer came back. The command may still run |
-| `not_started` | An earlier check failed, or the time was over |
+| `not_started` | An earlier check failed, the time was over, or the node refused to run it, for example with a full disk |
 
 Each result has the command, the platform of the node, the duration, test counts, up
 to 10 diagnostics and up to 5 failed tests with their output. The step is `ok` when
