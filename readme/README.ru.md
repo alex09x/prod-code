@@ -1,4 +1,4 @@
-<!-- translation-source: sha256:ef747e80cfdedb893f61edde8ab5ff9250ae1c64de31021f896f4f85ee6cac9f -->
+<!-- translation-source: sha256:579f1127a1e20b58466c2c3110cfa71c75730bf5d9c8567febacea24b4132ebd -->
 [English @ ef747e80](../README.md)
 
 <p align="center">
