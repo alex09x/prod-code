@@ -56,8 +56,11 @@ pub(crate) fn find_source_members(
         return Vec::new();
     }
     let is_go = path.extension().and_then(|e| e.to_str()) == Some("go");
-    let file_declares_type =
-        type_name.is_empty() || text.lines().any(|l| declared_at(l, type_name).is_some());
+    let file_declares_type = type_name.is_empty()
+        || text.lines().any(|line| {
+            declared_at(line, type_name)
+                .is_some_and(|col| !declares_function(line, col, type_name == member))
+        });
     let mut hits = Vec::new();
     for (index, line) in text.lines().enumerate() {
         let Some(col) = declared_at(line, member) else {
@@ -98,4 +101,14 @@ pub(crate) fn find_source_members(
         });
     }
     hits
+}
+
+/// Whether the name at `col` (in characters) is a function's. `def search(` does not declare a
+/// type `search`, so a method of that name is not its member (#2325). A JavaScript function can
+/// be a type, unless the lookup asks for a member of its own name.
+fn declares_function(line: &str, col: usize, same_name: bool) -> bool {
+    let before: String = line.chars().take(col).collect();
+    before.split_whitespace().any(|word| {
+        matches!(word, "def" | "fn" | "fun" | "func") || (same_name && word == "function")
+    })
 }

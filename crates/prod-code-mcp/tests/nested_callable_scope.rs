@@ -198,7 +198,7 @@ async fn rust_wrap_return_uses_line_for_a_nested_same_named_function_without_cha
             "symbol": "pick",
             "line": 4,
             "wrapper": "Response",
-            "constructor": "Response::ok",
+            "factory": "Response::ok",
             "apply": true,
         }),
     )
