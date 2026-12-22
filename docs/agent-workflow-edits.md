@@ -179,7 +179,8 @@ gates, so changed configuration cannot bypass the earlier planning check.
 
 No verification runs merely because a preview or apply succeeded. Choose checks
 according to the repository's validation policy; the workflow does not authorize
-per-save builds or broader testing. Individual verification timeouts are bounded
-to 120 seconds, and the overall write-enabled plan is capped at two minutes.
+per-save builds or broader testing. A `verify` step takes at most 120 seconds and a
+command of `verify_changed` at most 600. `timeout_ms` can be up to 600000 for a plan
+with one of them and up to 120000 for other plans that write.
 Remote work may still be running after a cancelled wait; a timed-out response
 must not be read as successful verification or proof of rollback.
