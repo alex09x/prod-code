@@ -50,7 +50,7 @@ pub(super) fn instance_initializers(body: &str) -> Option<Vec<String>> {
     for source_type in super::js_code::source_types() {
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &wrapped, source_type).parse();
-        if parsed.panicked || !parsed.diagnostics.is_empty() {
+        if parsed.fatal_error || !parsed.diagnostics.is_empty() {
             continue;
         }
         let built = SemanticBuilder::new()

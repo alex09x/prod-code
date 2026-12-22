@@ -226,7 +226,7 @@ fn function_end(
     let close = text[start..].to_ascii_lowercase().find("</script")? + start;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &text[start..close], SourceType::ts()).parse();
-    if parsed.panicked || !parsed.diagnostics.is_empty() {
+    if parsed.fatal_error || !parsed.diagnostics.is_empty() {
         return None;
     }
     let Statement::FunctionDeclaration(function) = parsed.program.body.first()? else {
