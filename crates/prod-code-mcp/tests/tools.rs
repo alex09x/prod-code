@@ -4702,8 +4702,8 @@ async fn a_validation_asks_only_the_validation_engine() {
     }
     let purposes = purposes.lock().unwrap().clone();
     assert!(
-        purposes.len() >= 4,
-        "two sessions per validation: {purposes:?}"
+        purposes.len() >= 3,
+        "a session for each proposal, and one for the old symbols of the batch: {purposes:?}"
     );
     assert!(
         purposes
@@ -4997,16 +4997,14 @@ async fn a_rename_that_does_not_compile_is_refused_unless_forced() {
     let lib = write(&ws, "src/lib.rs", before);
     commit(&ws);
     let path = lib.clone();
-    // The first pull of each check is the file on disk, the second the proposal.
+    // The first pull of each check is the proposal, the second the file on disk.
     let pulls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let remote = scripted_gateway(Arc::new(move |method, _| match method {
         "textDocument/rename" => {
             answers::whole_file(&path, before, "pub fn a() {}\npub fn a() {}\n")
         }
         "textDocument/diagnostic"
-            if pulls
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                .is_multiple_of(2) =>
+            if pulls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 == 1 =>
         {
             answers::no_diagnostics()
         }
@@ -5246,10 +5244,7 @@ async fn an_assists_prelude_path_is_shortened_only_when_the_analyzer_accepts_it(
         let remote = scripted_gateway(Arc::new(move |method, _| match method {
             "prodCode/applyAssist" => answers::whole_file(&path, "fn g() {}\n", WITH_PRELUDE),
             "textDocument/diagnostic"
-                if accepted
-                    || pulls
-                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                        .is_multiple_of(2) =>
+                if accepted || pulls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 == 1 =>
             {
                 answers::no_diagnostics()
             }

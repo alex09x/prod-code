@@ -12,7 +12,6 @@ use anyhow::Result;
 use std::collections::{BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use crate::diagnostics::annotate::annotate_missing_symbols;
 use crate::diagnostics::carried::set_aside_carried;
@@ -30,6 +29,7 @@ use crate::diagnostics::reexport::{
 use crate::diagnostics::types::DiagnosticsReport;
 use crate::session::LspSession;
 
+use super::baseline::{Before, close, open_texts};
 use super::budget::{ValidationBudget, incomplete_report};
 
 pub(super) async fn validate_texts_single_engine(
@@ -83,75 +83,31 @@ pub(super) async fn validate_texts_single_engine(
     }
 
     let mut before_symbols = Vec::with_capacity(order.len());
-    let before_texts: Vec<_> = edits
+    let before = Before::new(root, edits, also_check);
+    // Rust Intelligence compiles the package for the diagnostics of a text, which can take a
+    // minute in a large one. The proposal goes first, and the text before it is compiled only
+    // when there is something to compare with it (#2373).
+    let baseline_last = edits
         .iter()
-        .map(|(file, text)| super::baseline::text(root, file, Some(text)))
-        .chain(
-            also_check
-                .iter()
-                .map(|file| super::baseline::text(root, file, None)),
-        )
-        .collect();
+        .map(|(file, _)| file)
+        .chain(also_check)
+        .all(|file| file.extension().and_then(|ext| ext.to_str()) == Some("rs"));
     {
-        let checkout = budget
-            .run(
-                budget.session,
-                "opening baseline session",
-                LspSession::open_for_validation(remote, root, hint),
-            )
-            .await;
-        let mut checkout = match checkout {
+        // Install the entire before-state first: a baseline queried against another
+        // file's already-written proposal would otherwise hide cross-file errors.
+        let mut checkout = match before.open(remote, root, hint, budget).await {
             Ok(session) => session,
             Err(err) => return Ok(unavailable(&err)),
         };
-        // Install the entire before-state first: a baseline queried against another
-        // file's already-written proposal would otherwise hide cross-file errors.
         let baseline_budget = budget.baseline();
-        for (file, text) in edits
-            .iter()
-            .map(|(f, _)| f)
-            .chain(also_check)
-            .zip(&before_texts)
-        {
-            if let Err(err) = budget
-                .run(
-                    budget.auxiliary,
-                    "opening baseline text",
-                    checkout.open_text(file, text.as_deref().unwrap_or("")),
-                )
-                .await
-            {
-                return Ok(unavailable(&err));
-            }
-        }
-        for (file, text) in edits
-            .iter()
-            .map(|(f, _)| f)
-            .chain(also_check)
-            .zip(&before_texts)
-        {
-            let Some(text) = text else {
-                continue;
-            };
-            let uri = checkout.uri_for(file)?;
-            // Baselines are optional evidence, and must not consume the proposal's budget.
-            if let Ok(result) = baseline_budget
-                .query(
-                    &mut checkout,
-                    file,
-                    "textDocument/diagnostic",
-                    serde_json::json!({"textDocument": {"uri": uri}}),
-                    budget.auxiliary * 2,
-                )
-                .await
-            {
-                let shown = display(root, file);
-                baselines.insert(shown.clone(), (parse_items(&shown, &result), text.clone()));
-            }
+        if !baseline_last {
+            baselines = before
+                .diagnostics(&mut checkout, root, &baseline_budget)
+                .await?;
         }
         for &i in &order {
             let file = &edits[i].0;
-            let symbols = if before_texts[i].is_some() {
+            let symbols = if before.texts[i].is_some() {
                 let uri = checkout.uri_for(file)?;
                 baseline_budget
                     .query(
@@ -169,16 +125,7 @@ pub(super) async fn validate_texts_single_engine(
             };
             before_symbols.push(symbols);
         }
-        let _ = budget
-            .run(
-                Duration::from_millis(500),
-                "closing baseline session",
-                async {
-                    checkout.close().await;
-                    Ok(())
-                },
-            )
-            .await;
+        close(checkout, "baseline", budget).await;
     }
 
     let session = budget
@@ -252,6 +199,7 @@ pub(super) async fn validate_texts_single_engine(
     // Queries run in caller order; every failure becomes a file-specific unsuccessful
     // report. The same deadline covers edited files and unchanged callers.
     let mut reports = Vec::with_capacity(edits.len() + also_check.len());
+    let mut checked = Vec::with_capacity(reports.capacity());
     for file in edits.iter().map(|(f, _)| f).chain(also_check) {
         let uri = session.uri_for(file)?;
         let shown = display(root, file);
@@ -261,7 +209,7 @@ pub(super) async fn validate_texts_single_engine(
                 file,
                 "textDocument/diagnostic",
                 serde_json::json!({"textDocument": {"uri": uri}}),
-                budget.diagnostic,
+                budget.diagnostic_for(file),
             )
             .await;
         let result = match result {
@@ -275,16 +223,39 @@ pub(super) async fn validate_texts_single_engine(
                 continue;
             }
         };
-        let mut report = parse_items(&shown, &result);
-        if let Some(text) = sources.get(&shown) {
-            if let Some((before, before_text)) = baselines.get(&shown) {
-                set_aside_preexisting(&mut report, text, before, before_text);
-            }
-            set_aside_derive_expansions(&mut report, text);
-        }
-        refuse_unchecked(&mut report);
-        reports.push(report);
+        checked.push(reports.len());
+        reports.push(parse_items(&shown, &result));
         budget.completed(1);
+    }
+    // Without this evidence the errors a file had before are reported with the new ones.
+    if baseline_last && checked.iter().any(|&i| !reports[i].items.is_empty()) {
+        close(session, "proposal", budget).await;
+        if let Ok(mut checkout) = before.open(remote, root, hint, budget).await {
+            baselines = before
+                .diagnostics(&mut checkout, root, &budget.baseline())
+                .await?;
+            close(checkout, "baseline", budget).await;
+        }
+        let edited = |file: &PathBuf| edits.iter().any(|(edit, _)| edit == file);
+        let proposal = order.iter().map(|&i| (&edits[i].0, &edits[i].1));
+        let callers = also_check.iter().zip(also_texts);
+        let texts = proposal
+            .chain(callers.filter(|(file, _)| !edited(file)))
+            .map(|(file, text)| (file.as_path(), text.as_str()));
+        session = match open_texts(remote, root, hint, budget, "proposal", texts).await {
+            Ok(session) => session,
+            Err(err) => return Ok(unavailable(&err)),
+        };
+    }
+    for i in checked {
+        let report = &mut reports[i];
+        if let Some(text) = sources.get(&report.file) {
+            if let Some((before, before_text)) = baselines.get(&report.file) {
+                set_aside_preexisting(report, text, before, before_text);
+            }
+            set_aside_derive_expansions(report, text);
+        }
+        refuse_unchecked(report);
     }
     // Lines a move carries into another file keep the errors they had before it (#2038).
     set_aside_carried(&mut reports, &sources, &baselines);
@@ -323,16 +294,7 @@ pub(super) async fn validate_texts_single_engine(
     if !complete {
         crate::diagnostics::annotate::mark_unfinished_resolution(&mut reports);
     }
-    let _ = budget
-        .run(
-            Duration::from_millis(500),
-            "closing proposal session",
-            async {
-                session.close().await;
-                Ok(())
-            },
-        )
-        .await;
+    close(session, "proposal", budget).await;
     let _ = budget
         .run(budget.auxiliary, "checking Swift target", async {
             reconcile_swift_cross_target_diagnostics(remote, root, edits, &mut reports).await

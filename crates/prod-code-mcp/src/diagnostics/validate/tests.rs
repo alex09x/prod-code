@@ -267,7 +267,7 @@ async fn validate_batch_slow_baselines_leave_time_for_proposed_diagnostics() {
     use super::budget::ValidationBudget;
     use std::time::Duration;
 
-    let ws = Workspace::new(&[("a.rs", "fn a() {}"), ("b.rs", "fn b() {}")]);
+    let ws = Workspace::new(&[("a.py", "a = 1\n"), ("b.py", "b = 1\n")]);
     let proposed = Arc::new(AtomicBool::new(false));
     let baseline_queries = Arc::new(AtomicUsize::new(0));
     let proposal_queries = Arc::new(AtomicUsize::new(0));
@@ -302,8 +302,8 @@ async fn validate_batch_slow_baselines_leave_time_for_proposed_diagnostics() {
             gateway.addr(),
             &ws.root(),
             &[
-                ("a.rs".into(), "fn proposed_a() {}".into()),
-                ("b.rs".into(), "fn proposed_b() {}".into()),
+                ("a.py".into(), "proposed_a = 1\n".into()),
+                ("b.py".into(), "proposed_b = 1\n".into()),
             ],
             &[],
             &budget,
@@ -315,4 +315,55 @@ async fn validate_batch_slow_baselines_leave_time_for_proposed_diagnostics() {
     assert!(baseline_queries.load(Ordering::SeqCst) >= 2);
     assert_eq!(proposal_queries.load(Ordering::SeqCst), 2);
     assert!(reports.iter().all(|r| r.ok()), "{reports:?}");
+}
+
+/// Rust diagnostics take a compile of the package (#2373): the proposal is asked first, with
+/// time for that compile, and the text before it only when the proposal has findings. The
+/// errors that text had are still set aside.
+#[tokio::test]
+async fn a_rust_proposal_is_compiled_before_the_text_it_replaces() {
+    let old = "fn a() { gone() }\n";
+    for (new, asked) in [("fn a() {}\n", 1), ("fn a() { gone() }\n// new\n", 2)] {
+        for batch in [true, false] {
+            let ws = Workspace::new(&[("a.rs", old)]);
+            let text = Arc::new(std::sync::Mutex::new(String::new()));
+            let pulls = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let gateway = ScriptedGateway::start({
+                let pulls = Arc::clone(&pulls);
+                move |method, params| {
+                    let mut text = text.lock().unwrap();
+                    if method == "textDocument/didOpen" {
+                        *text = params["textDocument"]["text"].as_str().unwrap().into();
+                    }
+                    if method != "textDocument/diagnostic" {
+                        return json!([]);
+                    }
+                    let wait = params["prodCodeTimeoutMs"].as_u64().unwrap_or(0);
+                    pulls.lock().unwrap().push((text.clone(), wait));
+                    if text.contains("gone") {
+                        return answers::error_at(1, 10, "E0425", "cannot find function `gone`");
+                    }
+                    answers::no_diagnostics()
+                }
+            })
+            .await;
+            let report = if batch {
+                let edits = [("a.rs".into(), new.into())];
+                let reports = validate_texts(gateway.addr(), &ws.root(), &edits, &[]).await;
+                reports.unwrap().remove(0)
+            } else {
+                let file = std::path::Path::new("a.rs");
+                let report = super::validate_text(gateway.addr(), &ws.root(), file, new).await;
+                report.unwrap()
+            };
+            let pulls = pulls.lock().unwrap();
+            assert_eq!(pulls.len(), asked, "batch {batch}: {pulls:?}");
+            assert_eq!(pulls[0].0, new);
+            assert!(pulls[0].1 > 90_000, "batch {batch}: {pulls:?}");
+            if let Some((baseline, _)) = pulls.get(1) {
+                assert_eq!(baseline, old);
+            }
+            assert_eq!((report.errors, report.preexisting.len()), (0, asked - 1));
+        }
+    }
 }

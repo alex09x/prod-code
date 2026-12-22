@@ -14,6 +14,7 @@
 
 use anyhow::{Result, anyhow};
 use serde_json::Value;
+use std::time::Duration;
 
 use crate::engine::GenericLspEngine;
 
@@ -28,8 +29,8 @@ mod tests_idle;
 
 pub use safe_delete::safe_delete_outcome;
 pub use status::{
-    RIDX_GATE_WAIT, index_behind, index_building, index_failure, loaded_index_busy,
-    may_answer_from_loaded_index,
+    RIDX_GATE_WAIT, compiling_buffers, index_behind, index_building, index_failure,
+    loaded_index_busy, may_answer_from_loaded_index,
 };
 
 /// `capabilities.experimental.ridx.requestOptions.minVersion`: requests may carry `minVersion`.
@@ -126,13 +127,24 @@ impl GenericLspEngine {
     /// from what it declares: ridx 0.3.8 declares no `experimental.ridx`, and a plain pull of
     /// it answers `[]` for text it never type-checked.
     pub async fn ridx_diagnostics(&self, uri: &str) -> Option<Result<Vec<Value>>> {
+        self.ridx_diagnostics_within(uri, self.config.request_timeout)
+            .await
+    }
+
+    /// [`Self::ridx_diagnostics`] for a caller that can wait `wait` for them: a large package
+    /// takes longer to compile than an ordinary request may last (#2373).
+    pub async fn ridx_diagnostics_within(
+        &self,
+        uri: &str,
+        wait: Duration,
+    ) -> Option<Result<Vec<Value>>> {
         if !(self.config.is_ridx() || self.caps_satisfy(is_ridx).await) {
             return None;
         }
-        Some(self.compiler_pull(uri).await)
+        Some(self.compiler_pull(uri, wait).await)
     }
 
-    async fn compiler_pull(&self, uri: &str) -> Result<Vec<Value>> {
+    async fn compiler_pull(&self, uri: &str, wait: Duration) -> Result<Vec<Value>> {
         if !self.caps_satisfy(declares_compiler_pulls).await {
             anyhow::bail!(
                 "this ridx does not declare compiler-backed diagnostic pulls \
@@ -148,25 +160,24 @@ impl GenericLspEngine {
             .get(uri)
             .and_then(|s| s.version)
             .ok_or_else(|| anyhow!("{uri} was not sent with a version"))?;
-        let request = self.send_request(
+        // ridx answers after 30 s of its own accord unless it is told how long to wait.
+        let request = self.send_request_with_timeout(
             "textDocument/diagnostic",
-            serde_json::json!({ "textDocument": { "uri": uri }, "minVersion": version }),
+            serde_json::json!({
+                "textDocument": { "uri": uri },
+                "minVersion": version,
+                "minVersionTimeoutMs": wait.as_millis() as u64,
+            }),
+            wait,
         );
         let answer = match request.await {
+            Ok(answer) if answer.pointer("/error/data/reason") == Some(&"timeout".into()) => {
+                let error = anyhow!("ridx had none after {:.0} s", wait.as_secs_f64());
+                return Err(self.no_diagnostics_in_time(error, version).await);
+            }
             Ok(answer) => answer,
             Err(error) if error.to_string().contains("Timeout waiting for response") => {
-                let limit = std::time::Duration::from_secs(1);
-                let status = tokio::time::timeout(limit, self.ridx_status(limit)).await;
-                let state = match status {
-                    Ok(Ok(value)) => index_failure(&value)
-                        .or_else(|| index_building(&value))
-                        .unwrap_or_else(|| "no rebuild reported".to_string()),
-                    _ => "ridx/status unavailable".to_string(),
-                };
-                return Err(error.context(format!(
-                    "waiting for compiler diagnostics for document version {version}: {state}. \
-                     Check `prod-code status` and retry when indexing finishes. No validation result"
-                )));
+                return Err(self.no_diagnostics_in_time(error, version).await);
             }
             Err(error) => return Err(error),
         };
@@ -191,6 +202,33 @@ impl GenericLspEngine {
                 other.unwrap_or("malformed")
             )),
         }
+    }
+
+    /// `error` of a pull that ran out of time, with what ridx was doing meanwhile.
+    async fn no_diagnostics_in_time(&self, error: anyhow::Error, version: i64) -> anyhow::Error {
+        let limit = Duration::from_secs(1);
+        let status = tokio::time::timeout(limit, self.ridx_status(limit)).await;
+        let (state, advice) = match status {
+            Ok(Ok(value)) => match index_failure(&value).or_else(|| index_building(&value)) {
+                None if compiling_buffers(&value) => (
+                    "the compiler is still checking the package".to_string(),
+                    "`code_validate_edits` with `compile: true` (`validate --compile`) runs the \
+                     project's own check instead",
+                ),
+                state => (
+                    state.unwrap_or_else(|| "no rebuild reported".to_string()),
+                    "Check `prod-code status` and retry when indexing finishes",
+                ),
+            },
+            _ => (
+                "ridx/status unavailable".to_string(),
+                "Check `prod-code status` and retry when indexing finishes",
+            ),
+        };
+        error.context(format!(
+            "waiting for compiler diagnostics for document version {version}: {state}. {advice}. \
+             No validation result"
+        ))
     }
 
     /// `ridx/safeDelete {textDocument, position}` for a server that declares it: the

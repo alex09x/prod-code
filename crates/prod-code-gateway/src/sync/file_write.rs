@@ -40,6 +40,34 @@ pub(crate) fn is_executable(path: &std::path::Path) -> bool {
     }
 }
 
+/// Removes the bytecode Python and pytest cached for a module whose source was just replaced.
+/// They take a cached file as current when the source has the size and the modification time, in
+/// whole seconds, that it records, so of two versions of equal size that arrive within a second
+/// the first went on running (#2380).
+pub(crate) fn forget_bytecode(source: &std::path::Path) {
+    if source.extension().is_none_or(|ext| ext != "py") {
+        return;
+    }
+    let (Some(dir), Some(stem)) = (source.parent(), source.file_stem()) else {
+        return;
+    };
+    let cache = dir.join("__pycache__");
+    if !std::fs::symlink_metadata(&cache).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    // `cart.cpython-310.pyc`, `cart.cpython-310.opt-1.pyc`, `test_cart.cpython-310-pytest-8.pyc`.
+    let module = format!("{}.", stem.to_string_lossy());
+    for entry in std::fs::read_dir(&cache).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(&module)
+            && name.ends_with(".pyc")
+            && let Err(error) = std::fs::remove_file(entry.path())
+        {
+            tracing::warn!(%error, file = %entry.path().display(), "stale Python bytecode was not removed");
+        }
+    }
+}
+
 /// Returns the hash of the exact successfully committed representation, including config
 /// coordination. An error never acknowledges a write to the sync transaction.
 pub(crate) async fn write_synced_file_for_workspace(
@@ -96,6 +124,7 @@ async fn write_synced_file_impl(
         let _ = tokio::fs::remove_file(&temp).await;
         return Err(error);
     }
+    forget_bytecode(target);
 
     if let Some(workspace_root) = workspace_root
         && matches!(
@@ -143,5 +172,58 @@ mod tests {
             .await
             .unwrap();
         assert!(sync_fs_target.is_file());
+    }
+
+    /// The runs of #2380: a source of equal size and the same second replaces one whose bytecode
+    /// is cached. The bytecode of other modules stays.
+    #[tokio::test]
+    async fn a_replaced_module_loses_its_cached_bytecode() {
+        let temp = tempfile::tempdir().unwrap();
+        let module = temp.path().join("cart.py");
+        let cache = temp.path().join("__pycache__");
+        std::fs::create_dir(&cache).unwrap();
+        let stale = [
+            "cart.cpython-310.pyc",
+            "cart.cpython-310.opt-1.pyc",
+            "cart.cpython-310-pytest-8.3.4.pyc",
+        ];
+        let kept = ["cart_items.cpython-310.pyc", "cart.cpython-310.txt"];
+        for name in stale.iter().chain(&kept) {
+            std::fs::write(cache.join(name), "old").unwrap();
+        }
+        crate::write_synced_file(&module, b"UNIT = 'USD'\n", false)
+            .await
+            .unwrap();
+        for name in stale {
+            assert!(!cache.join(name).exists(), "{name}");
+        }
+        for name in kept {
+            assert!(cache.join(name).exists(), "{name}");
+        }
+    }
+
+    /// With the interpreter itself, in both directions: a corrected value and a new failure.
+    #[tokio::test]
+    async fn python_runs_the_text_that_arrived_last() {
+        let temp = tempfile::tempdir().unwrap();
+        let module = temp.path().join("cart.py");
+        let second = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000);
+        for unit in ["usd", "USD", "usd"] {
+            let text = format!("UNIT = '{unit}'\n");
+            crate::write_synced_file(&module, text.as_bytes(), false)
+                .await
+                .unwrap();
+            let file = std::fs::File::options().write(true).open(&module).unwrap();
+            file.set_modified(second).unwrap();
+            let run = std::process::Command::new("python3")
+                .args(["-c", "import cart; print(cart.UNIT)"])
+                .current_dir(temp.path())
+                .env_remove("PYTHONDONTWRITEBYTECODE")
+                .env_remove("PYTHONPYCACHEPREFIX")
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), unit);
+            assert!(temp.path().join("__pycache__").is_dir());
+        }
     }
 }

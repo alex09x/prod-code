@@ -194,6 +194,7 @@ impl InPlace {
                 Err(_) => Left::Partial(new),
             };
             filled?;
+            crate::sync::file_write::forget_bytecode(&path);
         }
         Ok(())
     }
@@ -274,6 +275,7 @@ impl InPlace {
                 Original::Link(_) => Err(std::io::Error::other("symlinks need unix")),
             }
         })();
+        crate::sync::file_write::forget_bytecode(&touched.path);
         restored.map_err(|e| format!("could not restore file: {e}"))
     }
 

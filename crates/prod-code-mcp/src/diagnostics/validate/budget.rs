@@ -81,6 +81,17 @@ impl ValidationBudget {
         }
     }
 
+    /// How long the diagnostics of a proposal in `file` may take.
+    pub(super) fn diagnostic_for(&self, file: &Path) -> Duration {
+        let compiles = file.extension().is_some_and(|ext| ext == "rs");
+        // A smaller cap is a test's or a language's own.
+        if compiles && self.diagnostic >= Duration::from_secs(60) {
+            Duration::from_millis(super::single::RUST_COMPILE_WAIT_MS)
+        } else {
+            self.diagnostic
+        }
+    }
+
     /// Optional before-state diagnostics and symbols share a small part of an
     /// interactive request, leaving time to check the actual proposal.
     pub(super) fn baseline(&self) -> Self {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+- `code_validate_edits` gives a result for a Rust package that takes longer than 30 seconds to compile. The node stopped waiting after 30 seconds whatever the client allowed, and the text before the edit was compiled first. The proposal is now compiled first, with up to 95 seconds, and the old text only when the proposal has findings (#2373).
+- A Rust index is compared with the files when its language server starts. Files that changed while no server ran were missing from references, and after an upgrade of Rust Intelligence diagnostics failed on metadata of the older compiler (#2373).
+- Python runs the source that arrived last. Two versions of a module with the same size within one second kept the bytecode of the first (#2380).
+
 ## v0.7.1
 
 ### Fixed

@@ -49,12 +49,23 @@ impl ManagedLsp<'_> {
         &self,
         uri: &str,
     ) -> anyhow::Result<Vec<serde_json::Value>> {
+        self.diagnostics_within(uri, None).await
+    }
+
+    /// [`Self::diagnostics_for`] for a caller that waits `wait` for its answer. Only Rust
+    /// Intelligence takes it: it compiles the package first (#2373).
+    pub(crate) async fn diagnostics_within(
+        &self,
+        uri: &str,
+        wait: Option<std::time::Duration>,
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
         match self {
             ManagedLsp::Go(_) => Ok(Vec::new()),
             ManagedLsp::Generic(engine) => {
                 // Rust Intelligence: its versioned pull is the only answer. A failed one is
                 // not replaced by a publication of the same version, which can be provisional.
-                if let Some(answer) = engine.ridx_diagnostics(uri).await {
+                let wait = wait.unwrap_or(engine.config.request_timeout);
+                if let Some(answer) = engine.ridx_diagnostics_within(uri, wait).await {
                     return answer;
                 }
                 if let Some(items) = engine.pull_diagnostics(uri).await {

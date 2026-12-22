@@ -8,7 +8,126 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use std::path::Path;
+use anyhow::Result;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::budget::ValidationBudget;
+use crate::diagnostics::parse::parse_items;
+use crate::diagnostics::reexport::display;
+use crate::diagnostics::types::DiagnosticsReport;
+use crate::session::LspSession;
+
+/// The files of a proposal and of `also_check` as they were before it, in that order.
+pub(super) struct Before<'a> {
+    files: Vec<&'a PathBuf>,
+    pub(super) texts: Vec<Option<String>>,
+}
+
+impl<'a> Before<'a> {
+    pub(super) fn new(
+        root: &Path,
+        edits: &'a [(PathBuf, String)],
+        also_check: &'a [PathBuf],
+    ) -> Self {
+        let (files, texts) = edits
+            .iter()
+            .map(|(file, new)| (file, Some(new.as_str())))
+            .chain(also_check.iter().map(|file| (file, None)))
+            .map(|(file, new)| (file, text(root, file, new)))
+            .unzip();
+        Self { files, texts }
+    }
+
+    /// A session with all of the texts open.
+    pub(super) async fn open(
+        &self,
+        remote: SocketAddr,
+        root: &Path,
+        hint: Option<&Path>,
+        budget: &ValidationBudget,
+    ) -> Result<LspSession> {
+        let texts = self.texts.iter().map(|text| text.as_deref().unwrap_or(""));
+        let files = self.files.iter().map(|file| file.as_path());
+        open_texts(remote, root, hint, budget, "baseline", files.zip(texts)).await
+    }
+
+    /// The diagnostics the texts had, each with its text. They are optional evidence and must
+    /// not consume the proposal's budget: a file that gives none in time is left out.
+    pub(super) async fn diagnostics(
+        &self,
+        session: &mut LspSession,
+        root: &Path,
+        budget: &ValidationBudget,
+    ) -> Result<HashMap<String, (DiagnosticsReport, String)>> {
+        let mut found = HashMap::new();
+        for (file, text) in self.files.iter().zip(&self.texts) {
+            let Some(text) = text else {
+                continue;
+            };
+            let uri = session.uri_for(file)?;
+            if let Ok(result) = budget
+                .query(
+                    session,
+                    file,
+                    "textDocument/diagnostic",
+                    serde_json::json!({"textDocument": {"uri": uri}}),
+                    budget.auxiliary * 2,
+                )
+                .await
+            {
+                let shown = display(root, file);
+                let report = parse_items(&shown, &result);
+                found.insert(shown, (report, text.clone()));
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// A validation session with `texts` open. The node serves one at a time: the one before has to
+/// be closed.
+pub(super) async fn open_texts<'t>(
+    remote: SocketAddr,
+    root: &Path,
+    hint: Option<&Path>,
+    budget: &ValidationBudget,
+    what: &str,
+    texts: impl Iterator<Item = (&'t Path, &'t str)>,
+) -> Result<LspSession> {
+    let mut session = budget
+        .run(
+            budget.session,
+            &format!("opening {what} session"),
+            LspSession::open_for_validation(remote, root, hint),
+        )
+        .await?;
+    for (file, text) in texts {
+        budget
+            .run(
+                budget.auxiliary,
+                &format!("opening {what} text"),
+                session.open_text(file, text),
+            )
+            .await?;
+    }
+    Ok(session)
+}
+
+pub(super) async fn close(session: LspSession, what: &str, budget: &ValidationBudget) {
+    let _ = budget
+        .run(
+            Duration::from_millis(500),
+            &format!("closing {what} session"),
+            async {
+                session.close().await;
+                Ok(())
+            },
+        )
+        .await;
+}
 
 /// A separate proposal is compared with the current checkout. For an already-written
 /// proposal, only the committed blob is evidence of what preceded the edit: both local

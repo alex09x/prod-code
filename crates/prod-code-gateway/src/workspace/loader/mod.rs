@@ -228,6 +228,9 @@ async fn start_engines_with(
             .map_err(|err| {
                 anyhow::anyhow!("the Rust Intelligence server did not start: {err:#}")
             })?;
+        if let Err(error) = ge.check_loaded_indexes().await {
+            tracing::warn!(workspace = ?workspace_root, "ridx was not asked to check its index: {error:#}");
+        }
         tracing::info!(workspace = ?workspace_root, "Supervised GenericLspEngine (Rust ridx) active");
         (Some(Arc::new(ge)), None, None, None)
     } else if engine == "go" {

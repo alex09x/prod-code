@@ -120,6 +120,24 @@ pub async fn diagnostics(
     Ok(report)
 }
 
+/// How long the node may compile a Rust package for the diagnostics of a proposal. A client
+/// gives up on a tool after 150 s.
+pub(super) const RUST_COMPILE_WAIT_MS: u64 = 95_000;
+
+/// The diagnostics `file` had with `text`, its content before a proposal.
+async fn before_edit(
+    remote: SocketAddr,
+    root: &Path,
+    file: &Path,
+    shown: &str,
+    text: String,
+) -> Result<Option<(DiagnosticsReport, String)>> {
+    let mut checkout = LspSession::open_for_validation(remote, root, Some(file)).await?;
+    let before = on_text(&mut checkout, file, shown, text).await;
+    checkout.close().await;
+    Ok(before)
+}
+
 /// Diagnostics of `file` as if its content were `new_text`; nothing is written.
 pub async fn validate_text(
     remote: SocketAddr,
@@ -134,22 +152,31 @@ pub async fn validate_text(
     let shown = display(root, file);
     // Use the validation engine for both snapshots, explicitly opening the pre-edit text
     // so an already-written proposal cannot become its own baseline (#1191).
-    let before = if let Some(text) = super::baseline::text(root, file, Some(new_text)) {
-        let mut checkout = LspSession::open_for_validation(remote, root, Some(file)).await?;
-        let before = on_text(&mut checkout, file, &shown, text).await;
-        checkout.close().await;
-        before
-    } else {
-        None
-    };
+    let old_text = super::baseline::text(root, file, Some(new_text));
+    // Rust compiles the package for each snapshot: the proposal first, and the text before it
+    // only when there is something to compare with it (#2373).
+    let rust = file.extension().is_some_and(|ext| ext == "rs");
+    let mut before = None;
+    if !rust && let Some(text) = old_text.clone() {
+        before = before_edit(remote, root, file, &shown, text).await?;
+    }
     let mut session = LspSession::open_for_validation(remote, root, Some(file)).await?;
     let uri = session.uri_for(file)?;
-    let params = serde_json::json!({ "textDocument": { "uri": uri } });
+    let mut params = serde_json::json!({ "textDocument": { "uri": uri } });
+    if rust {
+        params["prodCodeTimeoutMs"] = RUST_COMPILE_WAIT_MS.into();
+    }
     let result = session
         .query_with_text(file, new_text, "textDocument/diagnostic", params)
         .await?;
     session.close().await;
     let mut report = parse_items(&shown, &result);
+    if rust
+        && !report.items.is_empty()
+        && let Some(text) = old_text
+    {
+        before = before_edit(remote, root, file, &shown, text).await?;
+    }
     if let Some((before, before_text)) = before {
         set_aside_preexisting(&mut report, new_text, &before, &before_text);
     }
