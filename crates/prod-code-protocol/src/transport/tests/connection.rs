@@ -247,12 +247,13 @@ async fn connect_stream_with_succeeds_in_mutual_mode_after_caching_and_scrubbing
         .push(rcgen::DnType::CommonName, "gateway-outbound");
     let client_key_pair = rcgen::KeyPair::generate().unwrap();
     let client_ca_key = rcgen::KeyPair::generate().unwrap();
-    let client_ca_cert = rcgen::CertificateParams::new(vec!["client-ca".to_string()])
-        .unwrap()
-        .self_signed(&client_ca_key)
-        .unwrap();
+    let client_ca_params = rcgen::CertificateParams::new(vec!["client-ca".to_string()]).unwrap();
+    let client_ca_cert = client_ca_params.self_signed(&client_ca_key).unwrap();
     let signed_client_cert = client_cert_params
-        .signed_by(&client_key_pair, &client_ca_cert, &client_ca_key)
+        .signed_by(
+            &client_key_pair,
+            &rcgen::Issuer::from_params(&client_ca_params, &client_ca_key),
+        )
         .unwrap();
 
     let cert_file = tempfile::NamedTempFile::new().unwrap();
@@ -277,7 +278,10 @@ async fn connect_stream_with_succeeds_in_mutual_mode_after_caching_and_scrubbing
         .push(rcgen::DnType::CommonName, "cluster-peer");
     let s_key = rcgen::KeyPair::generate().unwrap();
     let s_cert = server_params
-        .signed_by(&s_key, &ca_cert_obj, &ca_key_pair)
+        .signed_by(
+            &s_key,
+            &rcgen::Issuer::from_params(&ca_params, &ca_key_pair),
+        )
         .unwrap();
 
     let s_cert_der = rustls::pki_types::CertificateDer::from(s_cert.der().to_vec());

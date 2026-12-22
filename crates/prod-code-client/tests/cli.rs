@@ -4807,7 +4807,10 @@ async fn lsp_mid_session_redirect_reconnects_to_authenticated_target_without_fla
         .expect("server certificate params");
     let server_key = rcgen::KeyPair::generate().expect("server key");
     let server_cert = server_params
-        .signed_by(&server_key, &ca_cert, &ca_key)
+        .signed_by(
+            &server_key,
+            &rcgen::Issuer::from_params(&ca_params, &ca_key),
+        )
         .expect("server certificate");
     let ca_path = home.path().join("test-ca.pem");
     std::fs::write(&ca_path, ca_cert.pem()).expect("write test CA");

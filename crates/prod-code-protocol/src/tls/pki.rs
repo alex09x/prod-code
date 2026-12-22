@@ -67,15 +67,12 @@ pub fn generate_node_cert(
 ) -> Result<(String, String)> {
     let ca_key = rcgen::KeyPair::from_pem(ca_key_pem)
         .map_err(|e| Error::new(ErrorKind::InvalidInput, format!("invalid CA key PEM: {e}")))?;
-    let ca_params = rcgen::CertificateParams::from_ca_cert_pem(ca_cert_pem)
+    let issuer = rcgen::Issuer::from_ca_cert_pem(ca_cert_pem, ca_key)
         .map_err(|e| Error::new(ErrorKind::InvalidInput, format!("invalid CA cert PEM: {e}")))?;
-    let ca_cert = ca_params
-        .self_signed(&ca_key)
-        .map_err(|e| Error::other(format!("failed parsing CA cert: {e}")))?;
 
     let mut san_entries: Vec<rcgen::SanType> = Vec::new();
     for name in san_names {
-        let ia5 = rcgen::Ia5String::try_from(name.to_string()).map_err(|e| {
+        let ia5 = rcgen::string::Ia5String::try_from(name.to_string()).map_err(|e| {
             Error::new(
                 ErrorKind::InvalidInput,
                 format!("invalid DNS SAN '{name}': {e}"),
@@ -106,7 +103,7 @@ pub fn generate_node_cert(
     let server_key = rcgen::KeyPair::generate()
         .map_err(|e| Error::other(format!("failed generating node key: {e}")))?;
     let server_cert = server_params
-        .signed_by(&server_key, &ca_cert, &ca_key)
+        .signed_by(&server_key, &issuer)
         .map_err(|e| Error::other(format!("failed signing node cert: {e}")))?;
 
     let cert_pem = server_cert.pem();

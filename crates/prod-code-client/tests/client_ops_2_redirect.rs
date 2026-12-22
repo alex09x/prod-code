@@ -28,7 +28,7 @@ async fn authenticated_handshake_redirect_loop_is_refused_after_three_hops() {
     let key = rcgen::KeyPair::generate().unwrap();
     let cert = rcgen::CertificateParams::new(vec!["localhost".into()])
         .unwrap()
-        .signed_by(&key, &ca, &ca_key)
+        .signed_by(&key, &rcgen::Issuer::from_params(&ca_params, &ca_key))
         .unwrap();
     let ca_path = cache.path().join("ca.pem");
     std::fs::write(&ca_path, ca.pem()).unwrap();

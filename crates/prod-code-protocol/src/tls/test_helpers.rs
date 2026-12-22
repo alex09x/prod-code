@@ -34,7 +34,10 @@ pub fn generate_test_ca_and_cert(
         .push(rcgen::DnType::CommonName, server_dns);
     let server_key = rcgen::KeyPair::generate().unwrap();
     let server_cert = server_params
-        .signed_by(&server_key, &ca_cert, &ca_key)
+        .signed_by(
+            &server_key,
+            &rcgen::Issuer::from_params(&ca_params, &ca_key),
+        )
         .unwrap();
 
     let ca_der = CertificateDer::from(ca_cert.der().to_vec());
