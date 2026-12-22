@@ -216,6 +216,7 @@ pub(crate) async fn resolve_symbol_ties(
         }
         None => exact,
     };
+    let exact = super::current_position::at_current_positions(root, exact);
     let remote_texts = remote_sources(remote, &exact).await;
     // An explicit owner is not enough when the index or outline is stale. Qualified lookup
     // must point at the requested name in readable source, not merely rank that hit lower.

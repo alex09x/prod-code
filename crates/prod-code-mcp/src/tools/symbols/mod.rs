@@ -16,6 +16,7 @@ mod ambiguity;
 mod bare_members;
 pub(crate) mod bindings;
 mod cold;
+mod current_position;
 pub mod declared_at;
 mod dependencies;
 pub(crate) mod export_list;

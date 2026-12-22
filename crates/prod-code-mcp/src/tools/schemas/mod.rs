@@ -79,3 +79,52 @@ pub fn build_tools_raw() -> Vec<McpTool> {
     }
     tools
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `schema` and every schema inside it: what `properties` names and what is nested deeper.
+    fn property_names(schema: &serde_json::Value, out: &mut Vec<String>) {
+        match schema {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    if key == "properties"
+                        && let Some(properties) = value.as_object()
+                    {
+                        out.extend(properties.keys().cloned());
+                    }
+                    property_names(value, out);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                items.iter().for_each(|item| property_names(item, out));
+            }
+            _ => {}
+        }
+    }
+
+    /// zod 4.0 reads `value.constructor` to tell a plain object, so Gemini CLI refused the whole
+    /// catalog over one argument called `constructor` (#2327).
+    #[test]
+    fn no_argument_is_named_like_a_property_every_javascript_object_has() {
+        for tool in build_tools_raw() {
+            let mut names = Vec::new();
+            property_names(&tool.input_schema, &mut names);
+            for name in &names {
+                assert!(
+                    ![
+                        "constructor",
+                        "prototype",
+                        "__proto__",
+                        "toString",
+                        "valueOf"
+                    ]
+                    .contains(&name.as_str()),
+                    "{} has an argument `{name}`",
+                    tool.name
+                );
+            }
+        }
+    }
+}
