@@ -5,6 +5,7 @@
 ### Fixed
 - `--pin-node` and `--remote` take the name of a registered worker from `prod-code node list`, or the address shown there. A name was looked up in DNS, and a typed `--remote` never reached the coordinator. `[cluster] pin` in `prod-code.toml` takes a name too (#2357).
 - The Homebrew formula no longer has a post-install step, which failed on every installation. It names `prod-code skill install` instead.
+- `code_symbols` no longer takes up to 30 seconds for a name the checkout does not have. The client worked out the project of every source file from scratch, reading every directory above it. It now looks once per directory (#2363).
 
 ## v0.6.1
 

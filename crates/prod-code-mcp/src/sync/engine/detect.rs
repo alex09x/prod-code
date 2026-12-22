@@ -69,34 +69,44 @@ fn detect_engine_at(root: &Path, include_bare_sources: bool) -> Option<&'static 
         || has("jsconfig.json")
         || has("deno.json")
         || has("deno.jsonc");
-    let has_xcode = std::fs::read_dir(root)
-        .map(|entries| {
-            entries.flatten().any(|e| {
-                let n = e.file_name();
-                let n = n.to_string_lossy();
-                n.ends_with(".xcodeproj") || n.ends_with(".xcworkspace")
-            })
-        })
-        .unwrap_or(false);
-    let xcodegen = std::fs::read_to_string(root.join("project.yml"))
-        .is_ok_and(|text| text.lines().any(|line| line.starts_with("targets:")));
-    let make_cpp = ["Makefile", "makefile", "GNUmakefile"]
-        .iter()
-        .any(|m| root.join(m).is_file())
-        && (has_c_sources(root) || has_c_sources(&root.join("src")));
-    let has_csharp = has("global.json")
-        || has("Directory.Build.props")
-        || has("Directory.Build.targets")
-        || std::fs::read_dir(root)
+    // These read directories, some of them recursively, so each runs only when no manifest
+    // above it in the chain below has already decided (#2363).
+    let has_xcode = || {
+        std::fs::read_dir(root)
             .map(|entries| {
                 entries.flatten().any(|e| {
                     let n = e.file_name();
                     let n = n.to_string_lossy();
-                    n.ends_with(".csproj") || n.ends_with(".sln")
+                    n.ends_with(".xcodeproj") || n.ends_with(".xcworkspace")
                 })
             })
-            .unwrap_or(false);
-    let has_kotlin = mcp_has_kotlin_project(root);
+            .unwrap_or(false)
+    };
+    let xcodegen = || {
+        std::fs::read_to_string(root.join("project.yml"))
+            .is_ok_and(|text| text.lines().any(|line| line.starts_with("targets:")))
+    };
+    let make_cpp = || {
+        ["Makefile", "makefile", "GNUmakefile"]
+            .iter()
+            .any(|m| root.join(m).is_file())
+            && (has_c_sources(root) || has_c_sources(&root.join("src")))
+    };
+    let has_csharp = || {
+        has("global.json")
+            || has("Directory.Build.props")
+            || has("Directory.Build.targets")
+            || std::fs::read_dir(root)
+                .map(|entries| {
+                    entries.flatten().any(|e| {
+                        let n = e.file_name();
+                        let n = n.to_string_lossy();
+                        n.ends_with(".csproj") || n.ends_with(".sln")
+                    })
+                })
+                .unwrap_or(false)
+    };
+    let has_kotlin = || mcp_has_kotlin_project(root);
     let has_scala = has("build.sbt")
         || has("build.sc")
         || has(".scala-build")
@@ -107,7 +117,7 @@ fn detect_engine_at(root: &Path, include_bare_sources: bool) -> Option<&'static 
         Some("rust")
     } else if has("go.mod") || has("go.work") {
         Some("go")
-    } else if has("Package.swift") || has_xcode || xcodegen {
+    } else if has("Package.swift") || has_xcode() || xcodegen() {
         Some("swift")
     } else if has("compile_commands.json")
         || has("CMakeLists.txt")
@@ -122,9 +132,9 @@ fn detect_engine_at(root: &Path, include_bare_sources: bool) -> Option<&'static 
         || has("Pipfile")
     {
         Some("python")
-    } else if has_csharp {
+    } else if has_csharp() {
         Some("csharp")
-    } else if has_kotlin {
+    } else if has_kotlin() {
         Some("kotlin")
     } else if has_scala {
         Some("scala")
@@ -149,7 +159,7 @@ fn detect_engine_at(root: &Path, include_bare_sources: bool) -> Option<&'static 
         Some("vue")
     } else if has_ts_manifest {
         Some("typescript")
-    } else if make_cpp {
+    } else if make_cpp() {
         Some("cpp")
     } else if has("composer.json") {
         Some("php")
