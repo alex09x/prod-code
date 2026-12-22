@@ -30,6 +30,12 @@ class MittsCacheTest(unittest.TestCase):
         writers = [p.name for p in WORKFLOWS.glob("*.yml") if "mitts/save@" in p.read_text()]
         self.assertEqual(writers, ["cache.yml"])
 
+    def test_mitts_entries_are_the_only_caches(self):
+        # actions/cache saves after every miss, so each pull request left its own copies. The
+        # test tools take a minute to prepare and pass between jobs as an artifact.
+        for path in WORKFLOWS.glob("*.yml"):
+            self.assertNotIn("actions/cache", path.read_text(), path.name)
+
     def test_no_workflow_lists_the_inside_of_the_store(self):
         # A list of store directories stopped matching when Mitts changed its layout, and every
         # job then compiled all its units although a cache had been restored.

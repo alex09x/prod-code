@@ -34,7 +34,7 @@ tools="$RUNNER_TEMP/test-language-tools"
 mkdir -p "$tools/bin"
 if ! test -x "$tools/bin/sccache" || ! "$tools/bin/sccache" --version | grep -Fq 'sccache 0.17.0'; then
     archive="$RUNNER_TEMP/sccache-0.17.0.tar.gz"
-    curl -fsSL --retry 2 \
+    curl -fsSL --retry 3 --retry-all-errors \
         https://github.com/mozilla/sccache/releases/download/v0.17.0/sccache-v0.17.0-x86_64-unknown-linux-musl.tar.gz \
         -o "$archive"
     printf '%s  %s\n' 67c4a96dd237c1f518f6b36083f270f9976d516f1e57fce891755ea782e50006 "$archive" | sha256sum -c -

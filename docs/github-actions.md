@@ -79,8 +79,12 @@ workflow because CI skips its jobs on main after a reused pull request. Its tool
 `CARGO_*` settings and runner images must equal those of `ci.yml`.
 `scripts/ci/test_mitts_cache.py` checks that. Release builds restore nothing: they run
 on Ubuntu 22.04, and the Linux entry holds C objects compiled on 24.04. `target/`
-directories are never uploaded. The `warm` job only builds the Rust Intelligence pair
-when its own cache entry is missing.
+directories are never uploaded.
+
+Those two entries are the only caches. The `warm` job prepares the language servers and
+other test tools once per run, in about a minute, and passes them to the shards as an
+artifact kept for one day. Rust Intelligence comes from its release archive. A test
+refuses any use of `actions/cache` in the workflows.
 Pull requests scope test shards to affected workspace crates and their reverse
 dependents (including runtime binary consumers), documentation-only edits skip
 compilation jobs, and verified workspace-only version bumps run a fast locked

@@ -5,33 +5,27 @@
 # Author: https://prod.codes/about/
 # Project: https://github.com/alex09x/prod-code
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Build the Rust Intelligence 0.4.2 server and driver for the CI tests. Only CI pins a version:
+# Install the Rust Intelligence release that the CI tests use. Only CI pins a version:
 # a gateway starts the ridx installed on its node, which is updated without a prod-code release.
 set -euo pipefail
 : "${RUNNER_TEMP:?}"
-revision=d6463b9d9988b24253a320344c1372e634cfd7bc
-checksum=8501efe8cc149200fa65310417babb04435b75f8a8e95ad7dbf180009831d6b7
+version=0.4.2
+checksum=a1e9a23845922aff317bec9d1efd87db4dabce45b1a96f11183220a2f89ec1a2
 bin="$RUNNER_TEMP/test-language-tools/bin"
 mkdir -p "$bin"
 if test -x "$bin/ridx-driver" && test -x "$bin/ridx" &&
-    "$bin/ridx" --version | grep -Fq "$revision"; then
+    "$bin/ridx" --version | grep -Fq "ridx $version "; then
     exit 0
 fi
-archive="$RUNNER_TEMP/ridx-$revision.tgz"
-if ! test -f "$archive"; then
-    curl -fsSL --retry 3 --max-time 300 \
-        "https://codeload.github.com/alex09x/rust-intelligence/tar.gz/$revision" \
-        -o "$archive.part"
-    mv "$archive.part" "$archive"
-fi
+name=ridx-x86_64-unknown-linux-gnu
+archive="$RUNNER_TEMP/$name-$version.tar.gz"
+curl -fsSL --retry 3 --retry-all-errors --max-time 300 \
+    "https://github.com/alex09x/rust-intelligence/releases/download/v$version/$name.tar.gz" \
+    -o "$archive"
 printf '%s  %s\n' "$checksum" "$archive" | sha256sum -c -
-source_dir=$(mktemp -d "$RUNNER_TEMP/ridx-src.XXXXXXXX")
-trap 'rm -rf "$source_dir"' EXIT
-tar -xzf "$archive" --strip-components=1 -C "$source_dir"
-cd "$source_dir"
-export RUSTUP_TOOLCHAIN=1.100.0 RIDX_BUILD_COMMIT="$revision" RIDX_BUILD_DIRTY=false
-export RUSTC_BOOTSTRAP=1
-mitts build --release --locked -p ridx -p ridx-driver --target-dir "$source_dir/target"
-target/release/ridx --version | grep -F "$revision"
-LD_LIBRARY_PATH="$(rustc --print sysroot)/lib" target/release/ridx-driver --version
-install -m755 target/release/ridx target/release/ridx-driver "$bin/"
+for program in ridx ridx-driver; do
+    tar -xzf "$archive" -O "$name/$program" > "$bin/$program"
+    chmod 755 "$bin/$program"
+done
+rm -f "$archive"
+"$bin/ridx" --version | grep -F "ridx $version "
