@@ -15,6 +15,10 @@ Check that `ridx --version` reports commit `d6463b9d` for that release.
 Install the matching `ridx-driver` beside it; 0.4.2 builds both with Rust 1.100.0, so the driver needs that toolchain with `rustc-dev`. The gateway puts the service
 user's tool directories first, so check for an older installation there.
 
+Since 0.4.1 the server waits at least 30 seconds before it indexes a small saved change. The
+gateway sets `RIDX_REINDEX_ON_SAVE=1` to index at once. A prod-code 0.6.0 gateway does not: set the
+variable in its service environment before installing 0.4.1 or later.
+
 ## `detected conflict` while installing a component
 
 `code_test`, `code_check`, `code_lint` or `prod-code exec -- cargo …` ends before building:
