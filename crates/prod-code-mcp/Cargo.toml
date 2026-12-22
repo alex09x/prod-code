@@ -37,7 +37,7 @@ rapidfire = "0.2"
 # Syntax and byte ranges for local refactorings. No server or IDE database.
 ra_ap_syntax = "=0.0.359"
 # The lexer that parser already locks: extraction matches copies on Rust's own tokens (#1438).
-ra-ap-rustc_lexer = "=0.185.0"
+ra-ap-rustc_lexer = "=0.186.0"
 # Parse JavaScript/TypeScript with a real parser for delegate initializer boundaries (#1335).
 oxc_allocator = "=0.163.0"
 oxc_ast = "=0.163.0"
