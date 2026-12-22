@@ -77,14 +77,16 @@ fn go_root_files_cannot_silently_select_every_package() {
     write(root, "README.md", "overview\n");
     write(root, "main.go", "package main\nfunc main() {}\n");
     for kind in ["check", "lint", "test"] {
-        for path in ["README.md", "go.mod", "main.go"] {
+        // A source file is its own package. The others would stand for the whole module.
+        for (path, accepted) in [("README.md", false), ("go.mod", false), ("main.go", true)] {
             let mut args = json!({"kind":kind,"path":path});
             if kind == "test" {
                 args["filter"] = json!("TestScope");
             }
-            assert!(
-                verification::request(root, args).is_err(),
-                "accepted {kind} at {path}"
+            assert_eq!(
+                verification::request(root, args).is_ok(),
+                accepted,
+                "{kind} at {path}"
             );
         }
     }
@@ -193,6 +195,33 @@ fn root_package_source_selects_only_that_package_even_with_sibling_members() {
         assert!(!plan.command.iter().any(|arg| arg == "--workspace"));
         verification::request(root, json!({"kind":kind.label(),"path":"src/lib.rs"})).unwrap();
     }
+}
+
+#[test]
+fn a_step_on_typescript_gets_no_argument_of_a_lookup() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(temp.path()).unwrap();
+    write(&root, "package.json", "{}\n");
+    write(&root, "tsconfig.json", "{}\n");
+    write(&root, "src/page.test.ts", "\n");
+    for (tool, given) in [
+        (
+            "verify",
+            json!({"kind":"test","path":"src/page.test.ts","filter":"x"}),
+        ),
+        ("read", json!({"path":"src/page.test.ts"})),
+        (
+            "verify_changed",
+            json!({"files":["src/page.test.ts"],"checks":["test"]}),
+        ),
+    ] {
+        let mut args = given.clone();
+        prepare_arguments(&root, tool, &mut args).unwrap();
+        assert_eq!(args, given, "{tool}");
+    }
+    let mut args = json!({"path":"src/page.test.ts"});
+    prepare_arguments(&root, "code_outline", &mut args).unwrap();
+    assert_eq!(args["budget_ms"], 6000);
 }
 
 #[tokio::test]

@@ -115,7 +115,8 @@ the internal preview is not a human approval checkpoint.
 }
 ```
 
-In this Cargo example, `crates/demo` is a declared workspace member package.
+In this Cargo example, `crates/demo` is a declared workspace member package. To check a
+change across several projects, see [verify_changed](agent-workflow-verify-changed.md).
 
 `apply:true` only permits explicit apply or verification steps; it does not
 schedule them. The whole plan's permission checks run before its first step.

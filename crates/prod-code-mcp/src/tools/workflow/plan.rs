@@ -22,6 +22,8 @@ pub(super) const TOOLS: &[&str] = &[
     "checkpoints",
     "rollback",
     "verify",
+    "plan_checks",
+    "verify_changed",
     "code_definition",
     "code_hover",
     "code_outline",
@@ -123,7 +125,10 @@ impl Plan {
         let validates = plan.steps.iter().any(|step| {
             step.tool == "preview" && (step.args["validate"] == true || refactors(step))
         });
-        let max_timeout = if plan.apply || validates {
+        let builds = |step: &Step| matches!(step.tool.as_str(), "verify" | "verify_changed");
+        let max_timeout = if plan.steps.iter().any(builds) {
+            600_000
+        } else if plan.apply || validates {
             120_000
         } else {
             60_000
@@ -153,14 +158,22 @@ impl Plan {
             }
             if is_mutation(&step.tool) {
                 if !plan.apply {
-                    bail!("apply, rollback and verify steps require top-level apply:true");
+                    bail!(
+                        "apply, rollback, verify and verify_changed steps require top-level apply:true"
+                    );
                 }
                 if step.for_each.is_some() || step.on_error != OnError::Stop {
-                    bail!("apply, rollback and verify cannot use for_each or on_error:continue");
+                    bail!(
+                        "apply, rollback, verify and verify_changed cannot use for_each or on_error:continue"
+                    );
                 }
             }
-            if step.tool == "verify" {
-                super::verification::validate(&step.args)?;
+            match step.tool.as_str() {
+                "verify" => super::verification::validate(&step.args)?,
+                "plan_checks" | "verify_changed" => {
+                    super::changed_checks::validate(&step.tool, &step.args)?;
+                }
+                _ => {}
             }
             validate_arguments(&step.args)?;
             validate_adapter_arguments(&step.tool, &step.args)?;
@@ -189,7 +202,7 @@ impl Plan {
 /// Steps that write files or run project code: they need `apply: true` and stop the plan when
 /// they fail.
 pub(super) fn is_mutation(tool: &str) -> bool {
-    matches!(tool, "apply" | "rollback" | "verify")
+    matches!(tool, "apply" | "rollback" | "verify" | "verify_changed")
 }
 
 pub(super) fn validate_arguments(value: &Value) -> Result<()> {

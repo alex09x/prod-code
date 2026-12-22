@@ -97,6 +97,8 @@ pub struct ProjectTools {
     /// Rust runner (#1961).
     #[serde(skip)]
     pub run: super::run_config::RunConfig,
+    #[serde(skip)]
+    pub(crate) style: super::style::StyleTools,
 }
 
 impl Default for ProjectTools {
@@ -113,6 +115,7 @@ impl Default for ProjectTools {
             cpp: CppBuild::CMake,
             golangci_config: false,
             run: super::run_config::RunConfig::default(),
+            style: super::style::StyleTools::default(),
         }
     }
 }
