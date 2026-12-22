@@ -3,7 +3,7 @@
   "name": "io.github.alex09x/prod-code",
   "title": "prod-code",
   "description": "Run code navigation, builds and tests on your own workers through a local stdio client.",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "repository": {
     "url": "https://github.com/alex09x/prod-code",
     "source": "github"
