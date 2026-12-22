@@ -177,17 +177,47 @@ pub(crate) fn read_name_scan_text(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The projects the files of one name search belong to. The files of one language in one
+/// directory belong to the same project, so the search looks once for them, in all its walks of
+/// the checkout (#2363).
+pub(crate) struct FileProjects<'a> {
+    root: &'a Path,
+    projects: crate::sync::EngineProjects<'a>,
+    placed: std::collections::HashMap<(std::path::PathBuf, &'static str), Placement>,
+}
+
+/// What `engine_project` answers: the project's directory below the root, and its engine.
+type Placement = (Option<String>, Option<&'static str>);
+
+impl<'a> FileProjects<'a> {
+    pub(crate) fn new(root: &'a Path) -> Self {
+        Self {
+            root,
+            projects: crate::sync::EngineProjects::new(root),
+            placed: std::collections::HashMap::new(),
+        }
+    }
+
+    /// The project of `path`, a file whose extension names `engine`.
+    fn of(&mut self, path: &Path, engine: &'static str) -> &Placement {
+        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        self.placed
+            .entry((dir, engine))
+            .or_insert_with(|| self.projects.project_of(path))
+    }
+}
+
 /// One source file of each project in the checkout besides the root's, with the project's
 /// directory (relative) and engine: a nested project of another language, or a loose file of
 /// one, as `engine_project` places them (#247, #318).
 pub(crate) fn nested_project_anchors(
-    root: &Path,
+    placed: &mut FileProjects,
     deadline: tokio::time::Instant,
 ) -> Vec<(std::path::PathBuf, String, &'static str)> {
     let mut seen_dirs = std::collections::HashSet::new();
     let mut projects = std::collections::HashSet::new();
     let mut anchors = Vec::new();
-    for path in source_files(root) {
+    for path in source_files(placed.root) {
         if tokio::time::Instant::now() >= deadline {
             return anchors;
         }
@@ -199,7 +229,7 @@ pub(crate) fn nested_project_anchors(
         if !seen_dirs.insert((dir, engine)) {
             continue;
         }
-        if let (Some(subpath), Some(engine)) = crate::sync::engine_project(root, &path)
+        if let (Some(subpath), Some(engine)) = placed.of(&path, engine).clone()
             && projects.insert((subpath.clone(), engine))
         {
             anchors.push((path, subpath, engine));
@@ -215,28 +245,31 @@ pub(crate) fn nested_project_anchors(
 /// ask first (#358). A walk that takes the first projects it meets spent every slot on a C++
 /// dependency and loose scripts while the declaration sat in a Swift package after them.
 pub(crate) fn projects_naming(
-    root: &Path,
+    placed: &mut FileProjects,
     name: &str,
     deadline: tokio::time::Instant,
 ) -> Vec<(std::path::PathBuf, String, &'static str)> {
-    let root_engine = crate::sync::expected_engine(root);
+    let root_engine = placed.projects.root_engine();
     let mut projects = std::collections::HashSet::new();
     let mut anchors = Vec::new();
-    for path in source_files(root)
-        .filter(|path| {
-            crate::sync::engine_for_file(path).is_some_and(|e| {
-                Some(e) != root_engine || crate::sync::engine_project(root, path).0.is_some()
-            })
-        })
-        .take(MAX_SCANNED_FILES)
-    {
-        if tokio::time::Instant::now() >= deadline {
+    let mut scanned = 0;
+    for path in source_files(placed.root) {
+        // Checked for every file of the walk, the skipped ones too: a checkout can hold
+        // thousands of the root project's files between two of another one.
+        if scanned >= MAX_SCANNED_FILES || tokio::time::Instant::now() >= deadline {
             break;
         }
+        let Some(file_engine) = crate::sync::engine_for_file(&path) else {
+            continue;
+        };
+        if Some(file_engine) == root_engine && placed.of(&path, file_engine).0.is_none() {
+            continue;
+        }
+        scanned += 1;
         if !read_name_scan_text(&path).is_some_and(|text| names_word(&text, name)) {
             continue;
         }
-        if let (Some(subpath), Some(engine)) = crate::sync::engine_project(root, &path)
+        if let (Some(subpath), Some(engine)) = placed.of(&path, file_engine).clone()
             && projects.insert((subpath.clone(), engine))
         {
             anchors.push((path, subpath, engine));
@@ -247,3 +280,7 @@ pub(crate) fn projects_naming(
     }
     anchors
 }
+
+#[cfg(test)]
+#[path = "nested_projects_tests.rs"]
+mod tests;

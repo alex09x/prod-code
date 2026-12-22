@@ -150,7 +150,11 @@ fn nested_swift_project_and_swift_declarations_work_at_deep_paths() {
     .unwrap();
 
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-    let nested = crate::tools::symbols::projects_naming(root, "GhosttyTerminalNSView", deadline);
+    let nested = crate::tools::symbols::projects_naming(
+        &mut crate::tools::symbols::FileProjects::new(root),
+        "GhosttyTerminalNSView",
+        deadline,
+    );
     assert!(nested.iter().any(|(rep, subpath, engine)| {
         rep == &swift_file && subpath == "apps/macos/Sources/AppPkg" && *engine == "swift"
     }));

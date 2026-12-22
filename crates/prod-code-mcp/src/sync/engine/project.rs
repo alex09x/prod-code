@@ -12,6 +12,7 @@ use crate::sync::engine::detect::{engine_at, manifest_engine_at};
 use crate::sync::engine::workspace::{
     excluded_from_root_workspace, is_in_dependency_dir, missing_path_is_confined_to,
 };
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The project a path belongs to inside a checkout: the nearest ancestor of `hint` (up to
@@ -20,95 +21,162 @@ use std::path::{Path, PathBuf};
 /// when the path belongs to the root project (nested crates of one Cargo workspace stay
 /// with the workspace).
 pub fn engine_project(root: &Path, hint: &Path) -> (Option<String>, Option<&'static str>) {
-    let root_engine = expected_engine(root);
-    // Keep direct root detection (including its bare-source language policies)
-    // distinct from a language inferred only from a child project.
-    let root_project_engine = engine_at(root);
-    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    // A caller may name a source relative to this checkout while its process runs elsewhere.
-    // Resolve it against the supplied root before examining files or project manifests (#488).
-    let hint = if let Ok(rel) = hint.strip_prefix(root) {
-        canonical_root.join(rel)
-    } else if hint.is_absolute() {
-        hint.to_path_buf()
-    } else {
-        canonical_root.join(hint)
-    };
-    let mut dir = std::fs::canonicalize(&hint).unwrap_or(hint);
-    let missing_path = matches!(
-        std::fs::symlink_metadata(&dir),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound
-    );
-    if missing_path && !missing_path_is_confined_to(&canonical_root, &dir) {
-        return (None, root_engine);
+    EngineProjects::new(root).project_of(hint)
+}
+
+/// [`engine_project`] for many paths of one checkout. The root's engine and what each
+/// directory's manifests ask for are read once and kept, so this is for one pass over the
+/// checkout and is not held between requests (#2363).
+pub(crate) struct EngineProjects<'a> {
+    root: &'a Path,
+    canonical_root: PathBuf,
+    root_engine: Option<&'static str>,
+    /// Direct root detection (including its bare-source language policies), distinct from a
+    /// language inferred only from a child project.
+    root_project_engine: Option<&'static str>,
+    manifests: HashMap<PathBuf, Option<&'static str>>,
+}
+
+impl<'a> EngineProjects<'a> {
+    pub(crate) fn new(root: &'a Path) -> Self {
+        Self {
+            root,
+            canonical_root: std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
+            root_engine: expected_engine(root),
+            root_project_engine: engine_at(root),
+            manifests: HashMap::new(),
+        }
     }
-    let existing_file = dir.is_file();
-    let proposed_file = missing_path && engine_for_file(&dir).is_some();
-    let in_nested_manifest = dir
-        .ancestors()
-        .take_while(|d| d.starts_with(&canonical_root) && *d != canonical_root)
-        .any(|d| !is_in_dependency_dir(d) && manifest_engine_at(d).is_some());
-    let file = (existing_file || proposed_file)
-        .then(|| dir.clone())
-        .or_else(|| {
-            if dir.is_dir()
-                && !in_nested_manifest
-                && let Ok(entries) = std::fs::read_dir(&dir)
-            {
-                let mut paths: Vec<PathBuf> = entries
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| path.is_file())
-                    .collect();
-                paths.sort();
-                let mut fallback = None;
-                for path in paths {
-                    if let Some(engine) = engine_for_file(&path)
-                        && !matches!(
-                            engine,
-                            "markdown" | "yaml" | "toml" | "json" | "html" | "css"
-                        )
-                    {
-                        if Some(engine) == root_engine {
-                            return Some(path);
-                        }
-                        if fallback.is_none() {
-                            fallback = Some(path);
+
+    /// What [`expected_engine`] answers for the root.
+    pub(crate) fn root_engine(&self) -> Option<&'static str> {
+        self.root_engine
+    }
+
+    fn manifest_engine(&mut self, dir: &Path) -> Option<&'static str> {
+        if let Some(engine) = self.manifests.get(dir) {
+            return *engine;
+        }
+        let engine = manifest_engine_at(dir);
+        self.manifests.insert(dir.to_path_buf(), engine);
+        engine
+    }
+
+    /// What [`engine_project`] answers for `hint`.
+    pub(crate) fn project_of(&mut self, hint: &Path) -> (Option<String>, Option<&'static str>) {
+        let root = self.root;
+        let root_engine = self.root_engine;
+        let root_project_engine = self.root_project_engine;
+        let canonical_root = self.canonical_root.clone();
+        // A caller may name a source relative to this checkout while its process runs elsewhere.
+        // Resolve it against the supplied root before examining files or project manifests (#488).
+        let hint = if let Ok(rel) = hint.strip_prefix(root) {
+            canonical_root.join(rel)
+        } else if hint.is_absolute() {
+            hint.to_path_buf()
+        } else {
+            canonical_root.join(hint)
+        };
+        let mut dir = std::fs::canonicalize(&hint).unwrap_or(hint);
+        let missing_path = matches!(
+            std::fs::symlink_metadata(&dir),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+        );
+        if missing_path && !missing_path_is_confined_to(&canonical_root, &dir) {
+            return (None, root_engine);
+        }
+        let existing_file = dir.is_file();
+        let proposed_file = missing_path && engine_for_file(&dir).is_some();
+        let in_nested_manifest = dir
+            .ancestors()
+            .take_while(|d| d.starts_with(&canonical_root) && *d != canonical_root)
+            .any(|d| !is_in_dependency_dir(d) && self.manifest_engine(d).is_some());
+        let file = (existing_file || proposed_file)
+            .then(|| dir.clone())
+            .or_else(|| {
+                if dir.is_dir()
+                    && !in_nested_manifest
+                    && let Ok(entries) = std::fs::read_dir(&dir)
+                {
+                    let mut paths: Vec<PathBuf> = entries
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .filter(|path| path.is_file())
+                        .collect();
+                    paths.sort();
+                    let mut fallback = None;
+                    for path in paths {
+                        if let Some(engine) = engine_for_file(&path)
+                            && !matches!(
+                                engine,
+                                "markdown" | "yaml" | "toml" | "json" | "html" | "css"
+                            )
+                        {
+                            if Some(engine) == root_engine {
+                                return Some(path);
+                            }
+                            if fallback.is_none() {
+                                fallback = Some(path);
+                            }
                         }
                     }
+                    return fallback;
                 }
-                return fallback;
-            }
-            None
-        });
-    if existing_file || proposed_file {
-        dir = dir.parent().map(Path::to_path_buf).unwrap_or(dir);
-    }
-    let file_dir = dir.clone();
-    let own_language = file.as_deref().and_then(engine_for_file);
+                None
+            });
+        if existing_file || proposed_file {
+            dir = dir.parent().map(Path::to_path_buf).unwrap_or(dir);
+        }
+        let file_dir = dir.clone();
+        let own_language = file.as_deref().and_then(engine_for_file);
 
-    while dir.starts_with(&canonical_root) && dir != canonical_root {
-        if !is_in_dependency_dir(&dir)
-            && let Some(engine) = manifest_engine_at(&dir)
-        {
-            // Same language is not the same project. A Cargo workspace answers for its
-            // members; a crate it excludes belongs to no project the root analyzer loaded, so
-            // it needs one of its own or every query in it comes back null.
-            if Some(engine) == root_project_engine
-                && !excluded_from_root_workspace(&canonical_root, &dir)
+        while dir.starts_with(&canonical_root) && dir != canonical_root {
+            if !is_in_dependency_dir(&dir)
+                && let Some(engine) = self.manifest_engine(&dir)
             {
-                break;
+                // Same language is not the same project. A Cargo workspace answers for its
+                // members; a crate it excludes belongs to no project the root analyzer loaded, so
+                // it needs one of its own or every query in it comes back null.
+                if Some(engine) == root_project_engine
+                    && !excluded_from_root_workspace(&canonical_root, &dir)
+                {
+                    break;
+                }
+                // A file of another language inside the project (a Python script in a Swift
+                // package) is none of its server's sources: it is a loose file, below (#362).
+                // sourcekit-lsp does answer for the C family of a package's C targets.
+                if let Some(own) = own_language
+                    && own != engine
+                    && !(engine == "swift" && own == "cpp")
+                {
+                    break;
+                }
+                let rel = dir
+                    .strip_prefix(&canonical_root)
+                    .ok()
+                    .map(|r| {
+                        r.components()
+                            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                            .collect::<Vec<_>>()
+                            .join("/")
+                    })
+                    .filter(|r| !r.is_empty());
+                return (rel, Some(engine));
             }
-            // A file of another language inside the project (a Python script in a Swift
-            // package) is none of its server's sources: it is a loose file, below (#362).
-            // sourcekit-lsp does answer for the C family of a package's C targets.
-            if let Some(own) = own_language
-                && own != engine
-                && !(engine == "swift" && own == "cpp")
-            {
-                break;
+            match dir.parent() {
+                Some(parent) => dir = parent.to_path_buf(),
+                None => break,
             }
-            let rel = dir
+        }
+        // A loose file of another language, in a directory no project of its own claims (a
+        // Python script in a Rust repository), is served by its own language's engine rooted at
+        // its directory, not by the root's analyzer, which has no answer for it (#247). A file at
+        // the root itself stays with the root: its engine cannot be keyed apart from the root's.
+        if !is_in_dependency_dir(&file_dir)
+            && let Some(own) = file.as_deref().and_then(engine_for_file)
+            && Some(own) != root_engine
+            && !matches!(own, "markdown" | "yaml" | "toml" | "json" | "html" | "css")
+            && let Some(rel) = file_dir
                 .strip_prefix(&canonical_root)
                 .ok()
                 .map(|r| {
@@ -117,36 +185,12 @@ pub fn engine_project(root: &Path, hint: &Path) -> (Option<String>, Option<&'sta
                         .collect::<Vec<_>>()
                         .join("/")
                 })
-                .filter(|r| !r.is_empty());
-            return (rel, Some(engine));
+                .filter(|r| !r.is_empty())
+        {
+            return (Some(rel), Some(own));
         }
-        match dir.parent() {
-            Some(parent) => dir = parent.to_path_buf(),
-            None => break,
-        }
+        (None, root_engine)
     }
-    // A loose file of another language, in a directory no project of its own claims (a
-    // Python script in a Rust repository), is served by its own language's engine rooted at
-    // its directory, not by the root's analyzer, which has no answer for it (#247). A file at
-    // the root itself stays with the root: its engine cannot be keyed apart from the root's.
-    if !is_in_dependency_dir(&file_dir)
-        && let Some(own) = file.as_deref().and_then(engine_for_file)
-        && Some(own) != root_engine
-        && !matches!(own, "markdown" | "yaml" | "toml" | "json" | "html" | "css")
-        && let Some(rel) = file_dir
-            .strip_prefix(&canonical_root)
-            .ok()
-            .map(|r| {
-                r.components()
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join("/")
-            })
-            .filter(|r| !r.is_empty())
-    {
-        return (Some(rel), Some(own));
-    }
-    (None, root_engine)
 }
 
 /// The checkout a local file outside `root` belongs to: the nearest ancestor that is a git

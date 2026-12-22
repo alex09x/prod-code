@@ -10,8 +10,8 @@
 
 pub(crate) use super::files_naming::files_naming_qualified;
 use super::matching::{bare_symbol_name, match_rank, qualifier_matches, same_declaration};
+use super::nested_projects::{FileProjects, nested_project_anchors, projects_naming};
 pub(crate) use super::nested_projects::{names_word, read_name_scan_text};
-use super::nested_projects::{nested_project_anchors, projects_naming};
 pub(crate) use super::search::declarations_in;
 use super::search::{workspace_symbol_search, workspace_symbol_search_auxiliary};
 use super::types::{SymbolHit, is_malformed_lsp_coordinate};
@@ -241,7 +241,8 @@ pub(crate) async fn symbol_search_across_projects(
     } else {
         deadline
     };
-    let mut anchors = projects_naming(root, name, anchors_deadline);
+    let mut placed = FileProjects::new(root);
+    let mut anchors = projects_naming(&mut placed, name, anchors_deadline);
     if has_relevant_hits {
         let wanted = name.to_ascii_lowercase();
         anchors.retain(|(path, _, _)| {
@@ -266,7 +267,7 @@ pub(crate) async fn symbol_search_across_projects(
         return Ok(hits);
     }
     if anchors.is_empty() {
-        for anchor in nested_project_anchors(root, deadline) {
+        for anchor in nested_project_anchors(&mut placed, deadline) {
             if anchors.len() >= 2 {
                 break;
             }
