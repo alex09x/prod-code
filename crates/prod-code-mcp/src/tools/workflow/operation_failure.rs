@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 pub(super) fn before(tool: &str, error: anyhow::Error) -> anyhow::Error {
     let effects = match tool {
-        "apply" => json!({"operation":"apply","status":"refused","writes":0}),
+        "apply" | "rollback" => json!({"operation":tool,"status":"refused","writes":0}),
         "verify" => json!({"operation":"verify","status":"refused","started":false}),
         _ => return error,
     };

@@ -123,7 +123,7 @@ where
                     error.downcast_ref::<super::operation_failure::OperationFailure>()
                 {
                     result["effects"] = operation.effects.clone();
-                } else if matches!(step.tool.as_str(), "apply" | "verify") {
+                } else if super::plan::is_mutation(&step.tool) {
                     result["effects"] = json!({"operation":step.tool,"status":"not_confirmed","may_be_running_or_changed":true});
                 }
                 let selected = plan.outputs.contains(&step.id)

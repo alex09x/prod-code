@@ -52,6 +52,11 @@ impl PlacementStore {
         }
     }
 
+    /// The directory of the store, where the user's other state of a checkout can go.
+    pub(crate) fn directory(&self) -> Option<&Path> {
+        self.path.as_deref().and_then(Path::parent)
+    }
+
     pub fn remember(&self, workspace_name: &str, node: SocketAddr) {
         remember_placement_at(self.path.as_deref(), workspace_name, node);
     }

@@ -4,6 +4,8 @@
 
 ### Added
 - `code_workflow` previews take several edits of one file (replace, delete, insert before or after an anchor, prepend, append, line ranges), create, delete and move files, and accept a unified diff. `apply` checks the content and the free paths again and reports the effect on each file. `validate: true` runs the analyzers over the whole proposal in memory. Earlier `{path, old, new}` calls work as before (#2368).
+- `code_workflow` previews edit declarations by name (`replace_body`, `set_doc`, `add_field`, `add_method` and others), add and remove imports, and take `code_rename`, `code_change_signature`, `code_move` and `code_safe_delete` as part of one proposal. `read` returns a piece of a file with a handle that later edits can name (#2368).
+- `code_workflow` `apply` returns a checkpoint, and `rollback` takes the change set back while keeping edits made since. A conflict stops it before the first write (#2368).
 
 ### Fixed
 - `--pin-node` and `--remote` take the name of a registered worker from `prod-code node list`, or the address shown there. A name was looked up in DNS, and a typed `--remote` never reached the coordinator. `[cluster] pin` in `prod-code.toml` takes a name too (#2357).

@@ -70,6 +70,9 @@ pub fn apply_multi_repository_workspace_edit(
             r.display()
         );
     }
+    if let Some(captured) = super::capture::take(&canonical_roots, edit) {
+        return captured;
+    }
     let ops = multi_operations(&canonical_roots, edit)?;
     check_multi_ops(&ops).context("nothing was written")?;
     let mut run = MultiRun::default();

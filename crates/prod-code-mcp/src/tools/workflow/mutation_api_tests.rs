@@ -14,7 +14,8 @@ async fn preview_apply_preview_runs_through_public_dispatch_and_keeps_effects() 
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     std::fs::write(root.join("sample.rs"), "pub fn answer() -> u32 { 1 }\n").unwrap();
-    let result = super::super::execute_tool("127.0.0.1:1".parse().unwrap(), root, "code_workflow", json!({
+    let store = crate::cluster::PlacementStore::default();
+    let result = super::super::execute_tool_with(store, "127.0.0.1:1".parse().unwrap(), root, "code_workflow", json!({
         "apply":true,"timeout_ms":2000,"steps":[
             {"id":"proposal","tool":"preview","args":{"edits":[{"path":"sample.rs","old":"{ 1 }","new":"{ 2 }"}]}},
             {"id":"write","tool":"apply","args":{"files":{"$ref":"proposal#/files"}}},

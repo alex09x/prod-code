@@ -20,6 +20,14 @@ struct ApplyArgs {
     files: Vec<changes::PreparedFile>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RollbackArgs {
+    checkpoint: String,
+    #[serde(default)]
+    files: Vec<String>,
+}
+
 pub(super) async fn invoke(
     placement: &crate::cluster::PlacementStore,
     remote: SocketAddr,
@@ -29,7 +37,8 @@ pub(super) async fn invoke(
 ) -> Result<Value> {
     match tool {
         "preview" => preview(placement, remote, root, args).await,
-        "apply" => apply(root, args).await,
+        "apply" => apply(placement, root, args).await,
+        "rollback" => rollback(placement, root, args).await,
         "verify" => verify(placement, remote, root, args).await,
         _ => bail!("unsupported mutation operation"),
     }
@@ -42,15 +51,21 @@ async fn preview(
     args: Value,
 ) -> Result<Value> {
     let request: changes::Request = serde_json::from_value(args)?;
+    let servers = changes::Servers { placement, remote };
+    let (placed, warnings) = changes::place(&servers, root, &request).await?;
     let preview = {
         let _read = super::super::execution::workspace_mutation_lock(root)
             .read_owned()
             .await;
-        changes::preview(root, &request)?
+        changes::prepare(root, &placed, request.patch.as_deref())?
     };
     let mut value = serde_json::to_value(&preview)?;
+    if !warnings.is_empty() {
+        value["refactoring_warnings"] = json!(warnings);
+    }
     if request.validate {
-        value["validation"] = validate(placement, remote, root, &preview).await;
+        value["validation"] =
+            validate(placement, remote, root, &preview, &request.also_check).await;
     }
     Ok(value)
 }
@@ -63,6 +78,7 @@ async fn validate(
     remote: SocketAddr,
     root: &Path,
     preview: &changes::Preview,
+    also_check: &[String],
 ) -> Value {
     let removed: Vec<_> = preview
         .changes
@@ -88,7 +104,7 @@ async fn validate(
             remote,
             root,
             "code_validate_edits",
-            json!({"edits":edits,"json":true}),
+            json!({"edits":edits,"also_check":also_check,"json":true}),
         );
         let not_checked = |error: String| json!({"accepted":null,"error":error});
         match tokio::time::timeout_at(super::runner::answer_by(), check).await {
@@ -131,7 +147,7 @@ fn without_a_verdict(mut report: Value) -> Value {
     report
 }
 
-fn result_text(content: Vec<McpContentItem>) -> String {
+pub(super) fn result_text(content: Vec<McpContentItem>) -> String {
     content
         .into_iter()
         .map(|item| match item {
@@ -149,33 +165,137 @@ fn refused(error: anyhow::Error) -> anyhow::Error {
     .into()
 }
 
-async fn apply(root: &Path, args: Value) -> Result<Value> {
+/// The gates of every cooperating writer of the checkout, held while they are alive.
+async fn writer_gates(root: &Path) -> impl Sized {
+    (
+        super::super::workspace_exec_lock(root).lock_owned().await,
+        super::super::workspace_writer::workspace_writer_gate(root)
+            .lock_owned()
+            .await,
+        super::super::execution::workspace_mutation_lock(root)
+            .write_owned()
+            .await,
+    )
+}
+
+struct Written {
+    touched: Vec<String>,
+    checkpoint: Option<String>,
+}
+
+/// Saves a checkpoint, then writes. A failed write says how it left every file; its checkpoint
+/// stays unless everything is as it was.
+fn write(
+    placement: &crate::cluster::PlacementStore,
+    root: &Path,
+    operation: &str,
+    changes: &[changes::Change],
+) -> Result<Written> {
+    let checkpoints = changes::Checkpoints::of(placement, root)?;
+    let checkpoint = checkpoints.save(root, changes).map_err(|error| {
+        let error = error.context("nothing was written");
+        OperationFailure {
+            error,
+            effects: json!({"operation":operation,"status":"refused","writes":0}),
+        }
+    })?;
+    match changes::write(root, changes) {
+        Ok(touched) => Ok(Written {
+            touched,
+            checkpoint,
+        }),
+        Err(error) => {
+            let (status, files) = changes::state_after_failure(root, changes);
+            let undone = status == "rolled_back";
+            if let Some(id) = checkpoint.as_deref().filter(|_| undone) {
+                checkpoints.forget(id);
+            }
+            Err(OperationFailure {
+                error,
+                effects: json!({
+                    "operation":operation,"status":status,"writes_possible":!undone,"files":files,
+                    "checkpoint":checkpoint.filter(|_| !undone)
+                }),
+            }
+            .into())
+        }
+    }
+}
+
+async fn apply(
+    placement: &crate::cluster::PlacementStore,
+    root: &Path,
+    args: Value,
+) -> Result<Value> {
     let request: ApplyArgs = serde_json::from_value(args).map_err(|error| refused(error.into()))?;
-    let _exec = super::super::workspace_exec_lock(root).lock_owned().await;
-    let _writer = super::super::workspace_writer::workspace_writer_gate(root)
-        .lock_owned()
-        .await;
-    let _mutation = super::super::execution::workspace_mutation_lock(root)
-        .write_owned()
-        .await;
+    let _gates = writer_gates(root).await;
     // Everything is checked before the first write. No check here stops another program from
     // writing in between.
     let changes = changes::recheck(root, &request.files).map_err(refused)?;
     let summaries: Vec<_> = changes.iter().map(changes::Change::summary).collect();
-    let touched = changes::write(root, &changes).map_err(|error| {
-        let (status, files) = changes::state_after_failure(root, &changes);
-        OperationFailure {
-            error,
-            effects: json!({
-                "operation":"apply","status":status,"writes_possible":status != "rolled_back","files":files
-            }),
-        }
-    })?;
+    let Written {
+        touched,
+        checkpoint,
+    } = write(placement, root, "apply", &changes)?;
     Ok(json!({
         "touched":touched,
         "changes":summaries,
+        "checkpoint":checkpoint,
         "effects":{
-            "operation":"apply","status":"applied","affected_files":touched.len(),"files":summaries
+            "operation":"apply","status":"applied","affected_files":touched.len(),"files":summaries,
+            "checkpoint":checkpoint
+        }
+    }))
+}
+
+/// Takes an applied change set back. Any conflict refuses all of it, so that `files` can leave
+/// the file out deliberately.
+async fn rollback(
+    placement: &crate::cluster::PlacementStore,
+    root: &Path,
+    args: Value,
+) -> Result<Value> {
+    let refused = |error: anyhow::Error, files: Value| OperationFailure {
+        error,
+        effects: json!({"operation":"rollback","status":"refused","writes":0,"files":files}),
+    };
+    let request: RollbackArgs =
+        serde_json::from_value(args).map_err(|error| refused(error.into(), json!([])))?;
+    let _gates = writer_gates(root).await;
+    let plan = changes::Checkpoints::of(placement, root)
+        .and_then(|checkpoints| {
+            changes::rollback(root, &checkpoints, &request.checkpoint, &request.files)
+        })
+        .map_err(|error| refused(error, json!([])))?;
+    if plan.conflicts > 0 {
+        return Err(refused(
+            anyhow!(
+                "{} of {} file(s) changed since in a way that would be lost; nothing was written. Name the others in `files` to take only those back",
+                plan.conflicts,
+                plan.files.len()
+            ),
+            json!(plan.files),
+        )
+        .into());
+    }
+    if plan.changes.is_empty() {
+        return Ok(json!({
+            "touched":[],"files":plan.files,
+            "effects":{"operation":"rollback","status":"nothing_to_do","writes":0,"files":plan.files}
+        }));
+    }
+    let Written {
+        touched,
+        checkpoint,
+    } = write(placement, root, "rollback", &plan.changes)?;
+    plan.finish(root);
+    Ok(json!({
+        "touched":touched,
+        "files":plan.files,
+        "checkpoint":checkpoint,
+        "effects":{
+            "operation":"rollback","status":"applied","affected_files":touched.len(),
+            "files":plan.files,"checkpoint":checkpoint
         }
     }))
 }
