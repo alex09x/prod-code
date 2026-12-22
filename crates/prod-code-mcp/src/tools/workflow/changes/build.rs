@@ -12,9 +12,10 @@
 //! one change per file.
 
 use super::patch::{self, FilePatch};
-use super::request::{Edit, Request};
+use super::placed::Placed;
+use super::request::Edit;
 use super::spans::{Snapshot, Span};
-use super::{Change, Effect, MAX_EDITS, paths, separate, within_limits};
+use super::{Change, Effect, paths, separate, within_limits};
 use anyhow::{Result, ensure};
 use std::path::Path;
 
@@ -30,34 +31,23 @@ struct Drafts<'r> {
     drafts: Vec<Draft>,
 }
 
-pub(super) fn changes(root: &Path, request: &Request) -> Result<Vec<Change>> {
+pub(super) fn changes(root: &Path, placed: &[Placed], patch: Option<&str>) -> Result<Vec<Change>> {
     ensure!(
-        !request.edits.is_empty() || request.patch.is_some(),
+        !placed.is_empty() || patch.is_some(),
         "a preview needs edits or a patch"
     );
-    ensure!(
-        request.edits.len() <= MAX_EDITS,
-        "a preview has at most {MAX_EDITS} edits, got {}",
-        request.edits.len()
-    );
-    let edits = request
-        .edits
-        .iter()
-        .enumerate()
-        .map(|(index, value)| Edit::parse(value, index))
-        .collect::<Result<Vec<_>>>()?;
-    let patches = match &request.patch {
+    let patches = match patch {
         Some(diff) => patch::parse(diff)?,
         None => Vec::new(),
     };
-    let text_bytes = edits.iter().map(Edit::text_bytes).sum::<usize>()
+    let text_bytes = placed.iter().map(Placed::text_bytes).sum::<usize>()
         + patches.iter().map(FilePatch::text_bytes).sum::<usize>();
     let mut drafts = Drafts {
         root,
         drafts: Vec::new(),
     };
-    for edit in &edits {
-        drafts.edit(edit)?;
+    for edit in placed {
+        drafts.place(edit)?;
     }
     for file in &patches {
         drafts.patch(file)?;
@@ -142,6 +132,31 @@ impl Drafts<'_> {
         draft.change.to = Some(paths::absent(root, to)?.0);
         draft.change.effect = Effect::Move;
         Ok(draft)
+    }
+
+    fn place(&mut self, placed: &Placed) -> Result<()> {
+        let (draft, base, spans) = match placed {
+            Placed::Text(edit) => return self.edit(edit),
+            Placed::Create { path, text } => return self.create(path, text),
+            Placed::Delete { path, base_sha256 } => {
+                return self.delete(path)?.change.require(base_sha256);
+            }
+            Placed::Spans {
+                path,
+                base_sha256,
+                spans,
+            } => (self.existing(path)?, base_sha256, spans),
+            Placed::Move {
+                path,
+                to,
+                base_sha256,
+                spans,
+            } => (self.move_to(path, to)?, base_sha256, spans),
+        };
+        draft.change.require(base)?;
+        draft.change.block = None;
+        draft.spans.extend(spans.iter().cloned());
+        Ok(())
     }
 
     fn edit(&mut self, edit: &Edit) -> Result<()> {

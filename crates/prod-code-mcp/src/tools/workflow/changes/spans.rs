@@ -18,7 +18,7 @@ use std::{borrow::Cow, ops::Range};
 /// Bytes `start..end` of the file as it was read, and the text that takes their place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Span {
+pub(in super::super) struct Span {
     pub start: usize,
     pub end: usize,
     pub text: String,
@@ -128,6 +128,37 @@ impl<'a> Snapshot<'a> {
         };
         ensure!(start <= end, "range of {rel} ends before it starts");
         Ok(start..end)
+    }
+
+    /// The byte at a 0-based LSP position, with a line or character past the end at the end.
+    pub fn position(&self, line: usize, character: usize) -> usize {
+        let start = match line {
+            0 => 0,
+            _ => self
+                .source
+                .match_indices('\n')
+                .nth(line - 1)
+                .map_or(self.source.len(), |(at, _)| at + 1),
+        };
+        let rest = &self.source[start..];
+        let text = rest[..rest.find('\n').unwrap_or(rest.len())].trim_end_matches('\r');
+        let mut units = 0;
+        for (at, c) in text.char_indices() {
+            if units >= character {
+                return start + at;
+            }
+            units += c.len_utf16();
+        }
+        start + text.len()
+    }
+
+    /// The 1-based line and UTF-16 column of a byte.
+    pub fn place_of(&self, offset: usize) -> (usize, usize) {
+        let start = self.source[..offset].rfind('\n').map_or(0, |at| at + 1);
+        (
+            self.line_of(offset),
+            self.source[start..offset].encode_utf16().count() + 1,
+        )
     }
 
     fn column(&self, line: Range<usize>, number: usize, character: usize) -> Result<usize> {

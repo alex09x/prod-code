@@ -26,10 +26,14 @@ mod read_adapter_tests;
 mod references;
 #[cfg(test)]
 mod review_regressions;
+#[cfg(test)]
+mod rollback_tests;
 mod runner;
 mod schema;
 mod search;
 mod short_form;
+#[cfg(test)]
+mod symbol_step_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -43,6 +47,7 @@ mod verification_tests;
 use super::{execute_tool_with, execution::resolve_workspace_root, symbols};
 use crate::protocol::{McpContentItem, McpToolCallResult};
 use anyhow::{Context, Result, bail};
+use mutations::result_text;
 use serde_json::{Value, json};
 use std::{net::SocketAddr, path::Path};
 
@@ -170,9 +175,18 @@ async fn invoke_prepared(
     } else {
         remote
     };
+    // Boxed, because the futures of these steps are nested deeper than rustc computes a layout.
     let mut outcome = match tool {
-        "preview" | "apply" | "verify" => {
-            mutations::invoke(placement, remote, root, tool, args).await
+        "preview" | "apply" | "rollback" | "verify" => {
+            Box::pin(mutations::invoke(placement, remote, root, tool, args)).await
+        }
+        "read" => {
+            let servers = changes::Servers { placement, remote };
+            Box::pin(changes::read(&servers, root, args)).await
+        }
+        "checkpoints" => {
+            let limit = plan::limit(&args, 8)?;
+            Ok(changes::Checkpoints::of(placement, root)?.list(limit))
         }
         "grep" => search::grep(remote, root, args).await,
         "resolve" => {
@@ -255,13 +269,33 @@ async fn run_tool(
     tool: &str,
     args: Value,
 ) -> Result<McpToolCallResult> {
+    on_own_stack(tool_call(placement, remote, root, tool, args)).await?
+}
+
+/// The call of another tool, with its type erased: the dispatch of every tool holds the workflow,
+/// and one future type that holds itself is more than the compiler looks through.
+fn tool_call(
+    placement: &crate::cluster::PlacementStore,
+    remote: SocketAddr,
+    root: &Path,
+    tool: &str,
+    args: Value,
+) -> futures_util::future::BoxFuture<'static, Result<McpToolCallResult>> {
     let (placement, root, tool) = (placement.clone(), root.to_path_buf(), tool.to_owned());
-    let mut call = tokio::task::JoinSet::new();
-    call.spawn(async move { execute_tool_with(placement, remote, &root, &tool, args).await });
-    call.join_next()
+    Box::pin(async move { execute_tool_with(placement, remote, &root, &tool, args).await })
+}
+
+async fn on_own_stack<F>(work: F) -> Result<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    let mut task = tokio::task::JoinSet::new();
+    task.spawn(work);
+    task.join_next()
         .await
         .context("the tool call ended without an answer")?
-        .context("the tool call did not finish")?
+        .context("the tool call did not finish")
 }
 
 fn hit_value(root: &Path, hit: symbols::SymbolHit) -> Result<Value> {

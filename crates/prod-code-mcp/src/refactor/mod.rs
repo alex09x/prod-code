@@ -11,6 +11,7 @@
 //! Applying gateway refactorings (LSP `WorkspaceEdit`) to the local checkout. Rewritten files
 //! are dropped from the sync watermark so the next pre-flight uploads them.
 
+mod capture;
 pub mod edits;
 pub mod engine;
 pub mod execute;
@@ -22,6 +23,7 @@ pub mod ops;
 mod tests;
 pub mod uri;
 
+pub(crate) use capture::capturing;
 pub use edits::{
     apply_scalar_text_edits, apply_text_edits, planned_multi_texts, planned_texts, read_existing,
     text_for_edit,

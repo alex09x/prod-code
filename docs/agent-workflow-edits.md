@@ -59,6 +59,9 @@ starts at the first and ends before the second.
 }
 ```
 
+Edits can also name a declaration, an import, a piece of a file read earlier or a
+refactoring. See [symbol edits, handles and rollback](agent-workflow-symbol-edits.md).
+
 A file can have several edits. All anchors and ranges are looked up in the file
 as it is on disk, so an edit does not see the text of another one and their
 order does not matter, except that insertions at one place keep it. A moved
@@ -116,7 +119,7 @@ In this Cargo example, `crates/demo` is a declared workspace member package.
 
 `apply:true` only permits explicit apply or verification steps; it does not
 schedule them. The whole plan's permission checks run before its first step.
-These steps cannot use iteration or continue after an error. Ordinary read
+This includes `rollback`. These steps cannot use iteration or continue after an error. Ordinary read
 steps keep their existing bounded iteration/recovery behavior.
 
 For a separate preview call, copy its prepared `files` into the later apply
@@ -130,7 +133,8 @@ move, and the SHA-256 of its result. If any file does not match, nothing is
 written.
 The preflight can refuse a stale preview before application starts. Each apply
 batch is independent: earlier batches are not automatically undone if a later
-operation or check fails.
+operation or check fails. Its `checkpoint` takes the batch back with
+[`rollback`](agent-workflow-symbol-edits.md#checkpoints-and-rollback).
 
 The response retains per-step `effects` even when `outputs` hides that step's
 value. Successful application reports an applied status, the effect on each file

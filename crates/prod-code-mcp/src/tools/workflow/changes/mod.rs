@@ -19,23 +19,45 @@
 
 mod build;
 mod change;
+mod checkpoints;
+mod code;
+mod decl;
+mod doc;
+mod engine;
+mod handle;
+mod import_list;
+mod imports;
+mod outline;
 mod patch;
 mod paths;
+mod placed;
+mod placing;
 mod prepared;
+mod read;
 mod request;
+mod rollback;
 mod spans;
+mod symbol;
 
 #[cfg(test)]
 #[path = "block_tests.rs"]
 mod block_tests;
 #[cfg(test)]
+mod import_tests;
+#[cfg(test)]
 mod patch_tests;
+#[cfg(test)]
+mod symbol_tests;
 #[cfg(test)]
 mod tests;
 
 pub(super) use change::Change;
+pub(super) use checkpoints::Checkpoints;
+pub(super) use placed::Servers;
 pub(super) use prepared::PreparedFile;
+pub(super) use read::read;
 pub(super) use request::Request;
+pub(super) use rollback::Rollback;
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -81,10 +103,34 @@ pub(super) struct Preview {
     pub texts: Vec<(String, String)>,
 }
 
-/// The diff and the prepared files of `request`. Nothing is written.
+/// The edits of `request` in one form, and what a refactoring among them warned about. This is
+/// the part that asks language servers.
+pub(super) async fn place(
+    servers: &Servers<'_>,
+    root: &Path,
+    request: &Request,
+) -> Result<(Vec<placed::Placed>, Vec<String>)> {
+    placed::place(Some(servers), root, &request.edits).await
+}
+
+/// The preview of a request that needs no language server.
+#[cfg(test)]
 pub(super) fn preview(root: &Path, request: &Request) -> Result<Preview> {
+    use futures_util::FutureExt as _;
+    let (placed, _) = placed::place(None, root, &request.edits)
+        .now_or_never()
+        .expect("nothing to wait for")?;
+    prepare(root, &placed, request.patch.as_deref())
+}
+
+/// The diff and the prepared files of a change set. Nothing is written.
+pub(super) fn prepare(
+    root: &Path,
+    placed: &[placed::Placed],
+    patch: Option<&str>,
+) -> Result<Preview> {
     let root = paths::resolve_root(root)?;
-    let changes = build::changes(&root, request)?;
+    let changes = build::changes(&root, placed, patch)?;
     let mut preview = Preview {
         diff: String::new(),
         files: changes.iter().map(PreparedFile::of).collect(),
@@ -124,6 +170,18 @@ pub(super) fn recheck(root: &Path, files: &[PreparedFile]) -> Result<Vec<Change>
         .collect::<Result<Vec<_>>>()?;
     separate(&changes)?;
     Ok(changes)
+}
+
+/// What taking the checkpoint back would do. Nothing is written.
+pub(super) fn rollback(
+    root: &Path,
+    checkpoints: &Checkpoints,
+    id: &str,
+    only: &[String],
+) -> Result<Rollback> {
+    let rollback = rollback::plan(root, &checkpoints.load(id)?, only)?;
+    separate(&rollback.changes)?;
+    Ok(rollback)
 }
 
 /// Writes checked changes and returns every path touched, both sides of a move included.

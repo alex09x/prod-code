@@ -16,8 +16,11 @@ pub(super) const TOOLS: &[&str] = &[
     "resolve",
     "symbols",
     "grep",
+    "read",
     "preview",
     "apply",
+    "checkpoints",
+    "rollback",
     "verify",
     "code_definition",
     "code_hover",
@@ -110,11 +113,16 @@ impl Plan {
         if !(4096..=65_536).contains(&plan.max_bytes) {
             bail!("max_bytes must be 4096..=65536");
         }
-        // The analyzers can need a minute for a proposal in a large workspace.
-        let validates = plan
-            .steps
-            .iter()
-            .any(|step| step.tool == "preview" && step.args["validate"] == true);
+        // The analyzers can need a minute for a proposal in a large workspace, and a refactoring
+        // asks them about its own result.
+        let refactors = |step: &Step| {
+            step.args["edits"]
+                .as_array()
+                .is_some_and(|edits| edits.iter().any(|edit| edit["op"] == "refactor"))
+        };
+        let validates = plan.steps.iter().any(|step| {
+            step.tool == "preview" && (step.args["validate"] == true || refactors(step))
+        });
         let max_timeout = if plan.apply || validates {
             120_000
         } else {
@@ -143,12 +151,12 @@ impl Plan {
             if !step.args.is_object() {
                 bail!("step args must be objects");
             }
-            if matches!(step.tool.as_str(), "apply" | "verify") {
+            if is_mutation(&step.tool) {
                 if !plan.apply {
-                    bail!("apply and verify steps require top-level apply:true");
+                    bail!("apply, rollback and verify steps require top-level apply:true");
                 }
                 if step.for_each.is_some() || step.on_error != OnError::Stop {
-                    bail!("apply and verify cannot use for_each or on_error:continue");
+                    bail!("apply, rollback and verify cannot use for_each or on_error:continue");
                 }
             }
             if step.tool == "verify" {
@@ -176,6 +184,12 @@ impl Plan {
         }
         Ok(plan)
     }
+}
+
+/// Steps that write files or run project code: they need `apply: true` and stop the plan when
+/// they fail.
+pub(super) fn is_mutation(tool: &str) -> bool {
+    matches!(tool, "apply" | "rollback" | "verify")
 }
 
 pub(super) fn validate_arguments(value: &Value) -> Result<()> {
@@ -224,13 +238,14 @@ pub(super) fn limit(args: &Value, default: u64) -> Result<usize> {
 }
 
 pub(super) fn validate_adapter_arguments(tool: &str, args: &Value) -> Result<()> {
-    if matches!(tool, "symbols" | "grep") {
-        if args
+    if matches!(tool, "symbols" | "grep" | "checkpoints")
+        && args
             .get("limit")
             .is_some_and(|value| !super::references::is_reference(value))
-        {
-            limit(args, 8)?;
-        }
+    {
+        limit(args, 8)?;
+    }
+    if matches!(tool, "symbols" | "grep") {
         let key = if tool == "symbols" {
             "query"
         } else {

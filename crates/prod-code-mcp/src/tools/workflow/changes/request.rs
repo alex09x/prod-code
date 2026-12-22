@@ -10,6 +10,10 @@
 
 //! What a preview step asks for: a list of edits, a unified diff, or both.
 
+use super::engine::Refactoring;
+use super::handle::HandleEdit;
+use super::imports::ImportEdit;
+use super::symbol::SymbolEdit;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::Value;
@@ -25,13 +29,54 @@ pub(in super::super) struct Request {
     /// Also ask the analyzers about the whole proposal, in memory.
     #[serde(default)]
     pub validate: bool,
+    /// Unchanged files the analyzers check against the proposal as well, such as callers.
+    #[serde(default)]
+    pub also_check: Vec<String>,
+}
+
+/// An entry of `edits`, by what it names its place with.
+#[derive(Debug)]
+pub(super) enum Requested {
+    Text(Edit),
+    Handle(HandleEdit),
+    Symbol(SymbolEdit),
+    Import(ImportEdit),
+    Refactor(Refactoring),
+}
+
+impl Requested {
+    pub fn parse(value: &Value, index: usize) -> Result<Self> {
+        let Some(object) = value.as_object() else {
+            bail!("edits[{index}] must be an object");
+        };
+        let mut object = object.clone();
+        let op = object
+            .entry("op")
+            .or_insert_with(|| Value::String("replace".into()))
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let (handle, symbol) = (object.contains_key("handle"), object.contains_key("symbol"));
+        let value = Value::Object(object);
+        let parsed = match op.as_str() {
+            "refactor" => serde_json::from_value(value).map(Self::Refactor),
+            "add_import" | "remove_import" => serde_json::from_value(value).map(Self::Import),
+            _ if handle => serde_json::from_value(value).map(Self::Handle),
+            "replace_body" | "add_member" | "add_field" | "add_method" | "set_doc" => {
+                serde_json::from_value(value).map(Self::Symbol)
+            }
+            _ if symbol => serde_json::from_value(value).map(Self::Symbol),
+            _ => serde_json::from_value(value).map(Self::Text),
+        };
+        parsed.with_context(|| format!("edits[{index}]"))
+    }
 }
 
 /// One edit. Every anchor and range is of the file as the preview reads it, whatever the other
 /// edits of the same preview do. An edit without `op` replaces `old` with `new`.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Edit {
+pub(in super::super) enum Edit {
     Replace {
         path: String,
         old: String,
@@ -86,7 +131,7 @@ pub(super) enum Edit {
 /// them it starts at `start_character` and ends before `end_character`, 1-based UTF-16 columns.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct LineRange {
+pub(in super::super) struct LineRange {
     pub start_line: usize,
     pub end_line: usize,
     #[serde(default)]
@@ -96,17 +141,6 @@ pub(super) struct LineRange {
 }
 
 impl Edit {
-    pub fn parse(value: &Value, index: usize) -> Result<Self> {
-        let Some(object) = value.as_object() else {
-            bail!("edits[{index}] must be an object");
-        };
-        let mut object = object.clone();
-        object
-            .entry("op")
-            .or_insert_with(|| Value::String("replace".into()));
-        serde_json::from_value(Value::Object(object)).with_context(|| format!("edits[{index}]"))
-    }
-
     pub fn path(&self) -> &str {
         match self {
             Self::Replace { path, .. }
