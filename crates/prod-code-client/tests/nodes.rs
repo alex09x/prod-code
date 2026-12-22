@@ -95,6 +95,30 @@ fn node_missing_registration_never_runs_on_the_default_endpoint() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown registered worker"));
 }
 
+/// A socket's path has a fixed maximum. The command says so before it registers anything; it
+/// named a log file without a reason.
+#[test]
+fn a_home_too_long_for_a_socket_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("h".repeat(100));
+    std::fs::create_dir(&home).unwrap();
+    for args in [vec!["add", "--local"], vec!["start"], vec!["serve"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_prod-code"))
+            .env("HOME", &home)
+            .arg("node")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(
+            error.contains("HOME is too long for a Unix socket"),
+            "{error}"
+        );
+    }
+    assert!(!home.join(".prod-code").exists());
+}
+
 #[test]
 fn node_registration_is_explicit() {
     let dir = tempfile::tempdir().unwrap();

@@ -11,6 +11,7 @@
 mod baseline;
 pub mod batch;
 mod budget;
+mod created_modules;
 mod engine;
 mod progress;
 pub mod single;
