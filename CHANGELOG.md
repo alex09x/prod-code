@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.7.0
+
 ### Added
 - `code_workflow` previews take several edits of one file (replace, delete, insert before or after an anchor, prepend, append, line ranges), create, delete and move files, and accept a unified diff. `apply` checks the content and the free paths again and reports the effect on each file. `validate: true` runs the analyzers over the whole proposal in memory. Earlier `{path, old, new}` calls work as before (#2368).
 - `code_workflow` previews edit declarations by name (`replace_body`, `set_doc`, `add_field`, `add_method` and others), add and remove imports, and take `code_rename`, `code_change_signature`, `code_move` and `code_safe_delete` as part of one proposal. `read` returns a piece of a file with a handle that later edits can name (#2368).
