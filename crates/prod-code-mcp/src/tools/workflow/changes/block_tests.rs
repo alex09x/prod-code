@@ -8,24 +8,36 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::*;
-use std::fs;
+//! The first form of an edit, `{path, old, new}`, and its prepared files.
 
-fn block(path: &str, old: &str, new: &str) -> BlockEdit {
-    BlockEdit {
-        path: path.into(),
-        old: old.into(),
-        new: new.into(),
-    }
+use super::prepared::Block;
+use super::{change::end_position, paths::*, *};
+use serde_json::json;
+use std::{fs, path::PathBuf};
+
+fn block(path: &str, old: &str, new: &str) -> Value {
+    json!({"path":path,"old":old,"new":new})
 }
 
 fn prep(path: &str, base_sha256: &str, old: &str, new: &str) -> PreparedFile {
-    PreparedFile {
+    PreparedFile::Block(Block {
         path: path.into(),
         base_sha256: base_sha256.into(),
         old: old.into(),
         new: new.into(),
-    }
+    })
+}
+
+fn preview(root: &Path, edits: &[Value]) -> Result<Preview> {
+    super::preview(root, &serde_json::from_value(json!({"edits":edits}))?)
+}
+
+fn apply(root: &Path, files: &[PreparedFile]) -> Result<Vec<PathBuf>> {
+    let changes = recheck(root, files)?;
+    Ok(write(root, &changes)?
+        .into_iter()
+        .map(PathBuf::from)
+        .collect())
 }
 
 fn write_tree(root: &Path, files: &[(&str, &[u8])]) {
@@ -50,22 +62,29 @@ fn preview_is_non_mutating_and_serde_round_trips() {
         block("src/a.rs", "    1\n", "    42\n"),
         block("src/nested/b.rs", "\"before\"", "\"after\""),
     ];
-    let decoded: Vec<BlockEdit> =
-        serde_json::from_str(&serde_json::to_string(&edits).unwrap()).unwrap();
-    assert_eq!(decoded, edits);
     assert!(
-        serde_json::from_str::<BlockEdit>(r#"{"path":"a","old":"b","new":"c","x":1}"#).is_err()
+        preview(
+            root,
+            &[json!({"path":"src/a.rs","old":"1","new":"c","x":1})]
+        )
+        .is_err()
     );
 
-    let out = preview(root, &decoded).unwrap();
-    let round_trip: Preview = serde_json::from_str(&serde_json::to_string(&out).unwrap()).unwrap();
-    assert_eq!(round_trip, out);
+    let out = preview(root, &edits).unwrap();
+    let round_trip: Vec<PreparedFile> =
+        serde_json::from_str(&serde_json::to_string(&out.files).unwrap()).unwrap();
+    assert_eq!(round_trip, out.files);
     assert!(out.diff.contains("--- a/src/a.rs") && out.diff.contains("+++ b/src/a.rs"));
     assert!(out.diff.contains("-    1") && out.diff.contains("+    42"));
     assert!(out.diff.contains("-pub const LABEL: &str = \"before\";"));
     assert!(out.diff.contains("+pub const LABEL: &str = \"after\";"));
-    assert_eq!(out.files[0].base_sha256, sha256_hex(orig_a));
-    assert_eq!(out.files[1].base_sha256, sha256_hex(orig_b));
+    assert_eq!(
+        serde_json::to_value(&out.files).unwrap(),
+        json!([
+            {"path":"src/a.rs","base_sha256":sha256_hex(orig_a),"old":"    1\n","new":"    42\n"},
+            {"path":"src/nested/b.rs","base_sha256":sha256_hex(orig_b),"old":"\"before\"","new":"\"after\""}
+        ])
+    );
 
     assert_eq!(fs::read(root.join("src/a.rs")).unwrap(), orig_a);
     assert_eq!(fs::read(root.join("src/nested/b.rs")).unwrap(), orig_b);
@@ -171,7 +190,7 @@ fn refuses_empty_noop_missing_duplicate_overlapping_and_duplicate_paths() {
         vec![block("dup.rs", "let x = 1;", "let x = 9;")],
         vec![block("overlap.rs", "aba", "xyz")],
         vec![
-            block("single.rs", "only", "first"),
+            block("single.rs", "only = true", "first"),
             block("./single.rs", "true", "false"),
         ],
     ] {
@@ -194,17 +213,11 @@ fn refuses_empty_noop_missing_duplicate_overlapping_and_duplicate_paths() {
 }
 
 #[test]
-fn unicode_replacements_use_exact_zero_based_utf16_end_positions() {
+fn unicode_replacements_use_exact_zero_based_end_positions() {
     // Non-BMP astral characters (🦀, 𝄞 = 2 UTF-16 code units each) on the final line without '\n'.
     let no_nl = "const BANNER: &str = \"café 漢字\"\nlet tail = \"🦀𝄞\"; // tail";
-    assert_eq!(utf16_end_position(no_nl), (1, 26));
-    assert_eq!(utf16_end_position("line0\nline1\r\n"), (2, 0));
-
-    let edit_json = build_workspace_edit(&[(PathBuf::from("/tmp/u.rs"), (1, 26), "ok".into())]);
-    assert_eq!(
-        edit_json["documentChanges"][0]["edits"][0]["range"],
-        json!({ "start": { "line": 0, "character": 0 }, "end": { "line": 1, "character": 26 } })
-    );
+    assert_eq!(end_position(no_nl), (1, 26));
+    assert_eq!(end_position("line0\nline1\r\n"), (2, 0));
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -293,15 +306,15 @@ fn enforces_file_count_file_size_snippet_budget_utf8_and_rollback_errors() {
     let root = dir.path();
 
     assert!(preview(root, &[]).is_err() && apply(root, &[]).is_err());
-    let nine: Vec<BlockEdit> = (0..9)
+    let too_many: Vec<Value> = (0..=MAX_FILES)
         .map(|i| {
             let name = format!("f{i}.rs");
             fs::write(root.join(&name), format!("v{i}\n")).unwrap();
             block(&name, &format!("v{i}"), &format!("w{i}"))
         })
         .collect();
-    assert!(preview(root, &nine).is_err());
-    assert!(preview(root, &nine[..8]).is_ok());
+    assert!(preview(root, &too_many).is_err());
+    assert!(preview(root, &too_many[..MAX_FILES]).is_ok());
 
     let mut exact = vec![b'a'; MAX_FILE_BYTES - 4];
     exact.extend_from_slice(b"TAIL");
@@ -330,7 +343,7 @@ fn enforces_file_count_file_size_snippet_budget_utf8_and_rollback_errors() {
     #[cfg(unix)]
     if unsafe { libc::geteuid() } != 0 {
         use std::os::unix::fs::PermissionsExt as _;
-        let p = preview(root, &nine[..2]).unwrap();
+        let p = preview(root, &too_many[..2]).unwrap();
         let second = root.join("f1.rs");
         fs::set_permissions(&second, fs::Permissions::from_mode(0o444)).unwrap();
         let err = apply(root, &p.files).unwrap_err();

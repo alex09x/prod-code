@@ -16,6 +16,20 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, future::Future};
 use tokio::time::{Duration, Instant, timeout_at};
 
+tokio::task_local! { static DEADLINE: Instant; }
+
+/// When an operation of a workflow has to have its answer ready: a little before the plan's own
+/// deadline, so that a part that ran out of time does not take the finished parts with it.
+pub(super) fn answer_by() -> Instant {
+    const MARGIN: Duration = Duration::from_millis(500);
+    DEADLINE
+        .try_with(|deadline| *deadline - MARGIN)
+        .unwrap_or_else(|_| {
+            // Outside a plan there is only the server's own limit for a call.
+            Instant::now() + Duration::from_secs(120)
+        })
+}
+
 #[derive(Debug)]
 struct PartialIteration {
     message: String,
@@ -272,9 +286,12 @@ where
         let result = async {
             let args = prepared?;
             *calls += 1;
-            timeout_at(deadline, call(step.tool.clone(), args))
-                .await
-                .context("workflow deadline reached; earlier steps are preserved")?
+            timeout_at(
+                deadline,
+                DEADLINE.scope(deadline, call(step.tool.clone(), args)),
+            )
+            .await
+            .context("workflow deadline reached; earlier steps are preserved")?
         }
         .await;
         match result {

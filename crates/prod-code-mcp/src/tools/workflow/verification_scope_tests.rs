@@ -36,13 +36,12 @@ async fn virtual_workspace_container_paths_refuse_before_any_earlier_write() {
     );
     write(root, "README.md", "overview\n");
     write(root, "docs/readme.md", "notes\n");
-    let preview = edits::preview(
+    let preview = changes::preview(
         root,
-        &[edits::BlockEdit {
-            path: "crates/member/src/lib.rs".into(),
-            old: "{ 1 }".into(),
-            new: "{ 2 }".into(),
-        }],
+        &serde_json::from_value(
+            json!({"edits":[{"path":"crates/member/src/lib.rs","old":"{ 1 }","new":"{ 2 }"}]}),
+        )
+        .unwrap(),
     )
     .unwrap();
     for kind in ["check", "lint", "test"] {

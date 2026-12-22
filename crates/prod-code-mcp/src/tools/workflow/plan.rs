@@ -110,7 +110,16 @@ impl Plan {
         if !(4096..=65_536).contains(&plan.max_bytes) {
             bail!("max_bytes must be 4096..=65536");
         }
-        let max_timeout = if plan.apply { 120_000 } else { 60_000 };
+        // The analyzers can need a minute for a proposal in a large workspace.
+        let validates = plan
+            .steps
+            .iter()
+            .any(|step| step.tool == "preview" && step.args["validate"] == true);
+        let max_timeout = if plan.apply || validates {
+            120_000
+        } else {
+            60_000
+        };
         if !(1..=max_timeout).contains(&plan.timeout_ms) {
             bail!("timeout_ms exceeds the workflow limit ({max_timeout} ms)");
         }
