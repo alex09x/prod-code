@@ -53,7 +53,12 @@ async fn issue_2266_a_refused_pinned_address_falls_back_to_the_other_pinned_addr
         ),
     )
     .await
-    .unwrap();
+    .unwrap_or_else(|error| {
+        panic!(
+            "run failed; refused pinned address {refused}, other pinned address {}: {error:?}",
+            pinned.addr
+        )
+    });
     assert_eq!(outcome.exit.exit_code, Some(0));
     assert_eq!(outcome.executor.node, pinned.addr.to_string());
     assert_eq!(pinned.exec_argvs(), vec![vec!["true".to_string()]]);

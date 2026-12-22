@@ -91,7 +91,11 @@ async fn disk_refusal_before_start_resyncs_on_a_listed_peer() {
         false,
         |_, _| {},
     );
-    let outcome = with_root_policy(root.path(), policy, run).await.unwrap();
+    let outcome = with_root_policy(root.path(), policy, run)
+        .await
+        .unwrap_or_else(|error| {
+            panic!("resync failed; listed peer {peer}, full gateway {full}: {error:?}")
+        });
     assert_eq!(outcome.exit.exit_code, Some(0), "{:?}", outcome.exit);
     assert_eq!(outcome.executor.node, peer.to_string());
     assert_eq!(first.await.unwrap(), second.await.unwrap());
@@ -121,11 +125,17 @@ async fn disk_refusals_with_and_without_storage_paths_are_actionable() {
         );
         let result = with_root_policy(root.path(), listed(full, full), run)
             .await
-            .unwrap();
-        let error = result.exit.error.unwrap();
+            .unwrap_or_else(|error| {
+                panic!("run failed for gateway {full}, message {message:?}: {error:?}")
+            });
+        let error = result
+            .exit
+            .error
+            .clone()
+            .unwrap_or_else(|| panic!("no refusal error for {message:?}: {:?}", result.exit));
         assert!(
             error.starts_with(message) && error.contains("prod-code cluster"),
-            "{error}"
+            "expected refusal starting with {message:?} and mentioning `prod-code cluster`, got {error:?}"
         );
         first.await.unwrap();
     }

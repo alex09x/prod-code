@@ -289,17 +289,24 @@ async fn os_probe_error(multiple: bool) {
     } else {
         vec![addr]
     };
-    let err = pick_node_with(&nodes, "apple", Some("go"), Some("macos"), None)
+    let result = pick_node_with(&nodes, "apple", Some("go"), Some("macos"), None)
         .await
-        .context("routing nested Go project")
-        .unwrap_err();
+        .context("routing nested Go project");
+    let err = match result {
+        Ok(picked) => panic!("expected an OS probe error from {nodes:?}, got {picked:?}"),
+        Err(err) => err,
+    };
     let chain = format!("{err:#}");
-    assert!(chain.contains("routing nested Go project"), "{chain}");
-    assert!(chain.contains("runs macOS"), "{chain}");
-    assert!(chain.contains("Connection refused"), "{chain}");
+    let detail = format!("nodes={nodes:?} error={err:?}");
+    assert!(
+        chain.contains("routing nested Go project"),
+        "{chain}; {detail}"
+    );
+    assert!(chain.contains("runs macOS"), "{chain}; {detail}");
+    assert!(chain.contains("Connection refused"), "{chain}; {detail}");
     assert!(
         err.root_cause().downcast_ref::<std::io::Error>().is_some(),
-        "{chain}"
+        "{chain}; {detail}"
     );
 }
 
