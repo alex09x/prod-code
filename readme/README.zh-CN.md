@@ -1,4 +1,4 @@
-<!-- translation-source: sha256:187a548149efa11212c85dffa8fa4c4b918a39751b7a65c0b42f3390c0f38819 -->
+<!-- translation-source: sha256:447dae7b4b3c7c370239eb078f7123f5c764071bc44a6d7ab3ebb97eea9b1869 -->
 [English @ 187a5481](../README.md)
 
 <p align="center">
@@ -133,18 +133,18 @@ Go 1.27.1 · gopls 0.23.0 · [复现](../scripts/ci/native_smoke.py) · `python3
 
 ## 引用
 
-引用所有归档版本时，请使用 [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284)。引用 v0.7.1 时，请参阅 [CITATION.cff](../CITATION.cff) 或复制下方的 BibTeX 条目。
+引用所有归档版本时，请使用 [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284)。引用 v0.7.2 时，请参阅 [CITATION.cff](../CITATION.cff) 或复制下方的 BibTeX 条目。
 
 ```bibtex
-@software{panasenko_2026_25528720,
+@software{panasenko_2026_25543224,
   author       = {Panasenko, Alexander},
   title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
   month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {0.7.1},
-  doi          = {10.5281/zenodo.25528720},
-  url          = {https://doi.org/10.5281/zenodo.25528720},
+  version      = {0.7.2},
+  doi          = {10.5281/zenodo.25543224},
+  url          = {https://doi.org/10.5281/zenodo.25543224},
 }
 ```
 

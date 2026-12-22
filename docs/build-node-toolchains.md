@@ -12,7 +12,7 @@ The 0.3.27 release can miss a new file when the parent declaration arrives
 in an earlier sync. The [CI installer](../scripts/ci/install-ridx.sh) uses
 [Rust Intelligence 0.4.2](https://github.com/alex09x/rust-intelligence/releases/tag/v0.4.2).
 Check that `ridx --version` reports commit `d6463b9d` for that release.
-Install the matching `ridx-driver` beside it; 0.4.2 builds both with Rust 1.100.0, so the driver needs that toolchain with `rustc-dev`. The gateway puts the service
+Install the matching `ridx-driver` beside it; 0.5.1 builds both with Rust 1.100.0, so the driver needs that toolchain with `rustc-dev`. The gateway puts the service
 user's tool directories first, so check for an older installation there.
 
 Since 0.4.1 the server waits at least 30 seconds before it indexes a small saved change. The
