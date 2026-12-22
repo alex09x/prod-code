@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- `--pin-node` and `--remote` take the name of a registered worker from `prod-code node list`, or the address shown there. A name was looked up in DNS, and a typed `--remote` never reached the coordinator. `[cluster] pin` in `prod-code.toml` takes a name too (#2357).
 - The Homebrew formula no longer has a post-install step, which failed on every installation. It names `prod-code skill install` instead.
 
 ## v0.6.1

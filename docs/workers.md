@@ -49,13 +49,22 @@ Unset old `PROD_CODE_REMOTE` and `PROD_CODE_PIN_NODE` settings before using
 the registry. Restart long-lived clients after changing the list. The client
 asks the coordinator to choose among the registered endpoints over a private
 Unix socket. The coordinator checks the requested engine and OS, pressure,
-load and which worker already has the project open. Set `PROD_CODE_NODE=build-box` to
-select one. Explicit `--remote` connects independently of registrations.
-Addresses shown beside registered names are routing IDs, not TCP listeners.
+load and which worker already has the project open. To run on one worker, name it:
+
+```sh
+prod-code exec --pin-node build-box -- hostname
+```
+
+`--remote build-box` works too, and `--remote build-box,other-box` limits the choice
+to those workers. `PROD_CODE_NODE=build-box` selects one for a whole session, and
+`pin = "build-box"` under `[cluster]` in `prod-code.toml` does it for a checkout.
+A `--remote` endpoint that is not registered is dialed directly.
+Addresses shown beside registered names are routing IDs. They select a worker in
+the same options, but no process listens on them.
 After `prod-code exec`, run `prod-code pull --list build` in the same checkout
 to list the last executor's files. A pin or worker selection still limits
 which machine can answer. For a specific registered worker, use
-`PROD_CODE_NODE=build-box prod-code pull --list build`.
+`prod-code pull --pin-node build-box --list build`.
 
 Run `prod-code node stop` before upgrading. Run `prod-code node start` after
 login or to restart the registered workers. Use `prod-code node serve` for

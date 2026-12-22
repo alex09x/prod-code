@@ -50,17 +50,18 @@ pub async fn early(cli: &mut Cli, explicit: &mut bool) -> Option<Result<()>> {
         return Some(nodes::run(action).await);
     }
     #[cfg(unix)]
-    if !*explicit
-        && (std::env::var_os("PROD_CODE_REMOTE").is_none()
-            || std::env::var_os("PROD_CODE_NODE").is_some())
-        && !matches!(
-            cli.command,
-            Some(Commands::Ops(
-                OpsCommands::Doctor { .. } | OpsCommands::Setup(_)
-            ))
-        )
-    {
-        match nodes::routes() {
+    if !matches!(
+        cli.command,
+        Some(Commands::Ops(
+            OpsCommands::Doctor { .. } | OpsCommands::Setup(_)
+        ))
+    ) {
+        // PROD_CODE_NODE overrides PROD_CODE_REMOTE, but not a typed --remote.
+        let given = *explicit
+            || (std::env::var_os("PROD_CODE_REMOTE").is_some()
+                && std::env::var_os("PROD_CODE_NODE").is_none());
+        let remote = given.then_some(cli.remote.as_str());
+        match nodes::routes(remote, *explicit, cli.pin_node.as_deref()) {
             Ok(Some(addresses)) => {
                 cli.remote = addresses;
                 *explicit = true;
