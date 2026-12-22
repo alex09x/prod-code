@@ -11,7 +11,7 @@ repository.workspace = true
 [dependencies]
 prod-code-protocol = { path = "../prod-code-protocol" }
 tokio = { workspace = true }
-notify = "8"
+notify = "9"
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
@@ -22,9 +22,9 @@ url = { workspace = true }
 ignore = "0.4.30"
 regex = "1"
 sha2 = { workspace = true }
-similar = "2"
+similar = "3"
 # Reads Cargo manifests for a crate's edition (#441).
-toml = "0.9"
+toml = "1"
 # Cargo workspace members use the same glob syntax as Cargo itself.
 glob = "0.3.3"
 # Rust identifiers use Unicode XID boundaries, including combining marks (#484).
@@ -35,15 +35,15 @@ libc = "0.2"
 # The queue the pre-flight sync reports its steps through, as in the gateway.
 rapidfire = "0.2"
 # Syntax and byte ranges for local refactorings. No server or IDE database.
-ra_ap_syntax = "=0.0.359"
+ra_ap_syntax = "=0.0.373"
 # The lexer that parser already locks: extraction matches copies on Rust's own tokens (#1438).
 ra-ap-rustc_lexer = "=0.185.0"
 # Parse JavaScript/TypeScript with a real parser for delegate initializer boundaries (#1335).
-oxc_allocator = "=0.163.0"
-oxc_ast = "=0.163.0"
-oxc_parser = "=0.163.0"
-oxc_semantic = { version = "=0.163.0", default-features = false }
-oxc_span = "=0.163.0"
+oxc_allocator = "=0.164.0"
+oxc_ast = "=0.164.0"
+oxc_parser = "=0.164.0"
+oxc_semantic = { version = "=0.164.0", default-features = false }
+oxc_span = "=0.164.0"
 
 [dev-dependencies]
 tempfile = { workspace = true }

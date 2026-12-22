@@ -1,5 +1,7 @@
 version: 2
 updates:
+  # One pull request a week for all crates. With several groups Dependabot opened the next one as
+  # soon as another was merged.
   - package-ecosystem: cargo
     directories:
       - "/"
@@ -7,26 +9,25 @@ updates:
     schedule:
       interval: weekly
       day: tuesday
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1
     ignore:
-      # ra_ap_rustc_lexer refuses to compile unless its Unicode version is that of
-      # unicode-properties. Update it together with ra_ap_syntax.
+      # Both refuse to compile unless their Unicode version is that of the compiler or of
+      # unicode-properties. Update them by hand with the Rust toolchain or ra_ap_syntax.
+      - dependency-name: ra-ap-rustc_lexer
       - dependency-name: unicode-ident
+      # Search by meaning loads a model and the ONNX Runtime on the worker, which CI does not.
+      # Update them by hand and compare eval_ranking_on_this_repository on a build node.
+      - dependency-name: ort
+      - dependency-name: tokenizers
     groups:
-      # The parser, its arena and its syntax tree share types, so one version for all.
-      oxc:
-        patterns: ["oxc_*"]
-      cargo-compatible:
-        update-types: [minor, patch]
-        # Updated on their own. ort loads the ONNX Runtime library of the build node at run time,
-        # which CI does not. ignore and globset decide which files reach a node.
-        exclude-patterns: ["ort", "ignore", "globset"]
+      crates:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
       day: tuesday
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 1
     groups:
       actions:
         patterns: ["*"]
