@@ -16,6 +16,9 @@ use std::path::{Path, PathBuf};
 
 use crate::config::types::GenericLspConfig;
 
+/// Makes ridx reindex a saved file at once.
+const REINDEX_ON_SAVE: &str = "RIDX_REINDEX_ON_SAVE";
+
 /// Where `ridx` is: on `PATH`, else under `~/.local/bin` or `~/.cargo/bin`, where
 /// `cargo install --root ~/.local` and a plain `cargo install` put it. A gateway started by a
 /// service manager has neither directory on its `PATH`.
@@ -86,6 +89,12 @@ impl GenericLspConfig {
         if let Ok(joined) = std::env::join_paths(dirs) {
             env.insert("PATH".to_string(), joined.to_string_lossy().into_owned());
         }
+        // Since 0.4.1 ridx waits 30 to 120 s without a save before it reindexes a small change.
+        // A tool that reads references writes a file and asks at once, and refuses to work from
+        // an index that lacks the change. The operator's own setting stays.
+        if std::env::var_os(REINDEX_ON_SAVE).is_none() {
+            env.insert(REINDEX_ON_SAVE.to_string(), "1".to_string());
+        }
         Self {
             command: binary
                 .map(|b| b.to_string_lossy().into_owned())
@@ -132,6 +141,10 @@ mod tests {
         let path = config.env.get("PATH").expect("a PATH for the index build");
         assert!(path.contains(".cargo/bin"), "{path}");
         assert!(matches!(config.ready, ReadySignal::Progress));
+        assert_eq!(
+            config.env.get(REINDEX_ON_SAVE).map(String::as_str),
+            std::env::var_os(REINDEX_ON_SAVE).is_none().then_some("1")
+        );
         assert!(config.is_ridx());
         let mut by_path = config.clone();
         by_path.command = "/opt/ridx-0.3.8/bin/ridx".to_string();

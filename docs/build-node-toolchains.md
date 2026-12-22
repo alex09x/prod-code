@@ -10,10 +10,14 @@ For modules included through `#[path]`, use Rust Intelligence with
 [the external module fix](https://github.com/alex09x/rust-intelligence/pull/33).
 The 0.3.27 release can miss a new file when the parent declaration arrives
 in an earlier sync. The [CI installer](../scripts/ci/install-ridx.sh) uses
-[Rust Intelligence 0.3.30](https://github.com/alex09x/rust-intelligence/releases/tag/v0.3.30).
-Check that `ridx --version` reports commit `2ae7fcb8` for that release.
-Install the matching `ridx-driver` beside it; 0.3.30 builds both with Rust 1.100.0, so the driver needs that toolchain with `rustc-dev`. The gateway puts the service
+[Rust Intelligence 0.4.2](https://github.com/alex09x/rust-intelligence/releases/tag/v0.4.2).
+Check that `ridx --version` reports commit `d6463b9d` for that release.
+Install the matching `ridx-driver` beside it; 0.4.2 builds both with Rust 1.100.0, so the driver needs that toolchain with `rustc-dev`. The gateway puts the service
 user's tool directories first, so check for an older installation there.
+
+Since 0.4.1 the server waits at least 30 seconds before it indexes a small saved change. The
+gateway sets `RIDX_REINDEX_ON_SAVE=1` to index at once. A prod-code 0.6.0 gateway does not: set the
+variable in its service environment before installing 0.4.1 or later.
 
 ## `detected conflict` while installing a component
 

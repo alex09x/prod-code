@@ -231,7 +231,8 @@ impl ReceiverProof<'_> {
                 "textDocument/definition",
                 json!({
                     "textDocument": { "uri": session.uri_for(call.file).ok() },
-                    "position": { "line": cl - 1, "character": cc - 1 }
+                    "position": { "line": cl - 1, "character": cc - 1 },
+                    "minVersion": crate::session::OPENED_VERSION
                 }),
             )
             .await;

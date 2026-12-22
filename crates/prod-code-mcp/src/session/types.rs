@@ -51,6 +51,11 @@ pub(crate) fn timeout_error(stage: &str, budget: std::time::Duration) -> anyhow:
     )
 }
 
+/// The version a session opens a document with. As `minVersion` it makes Rust Intelligence answer
+/// from the opened text once compiled. Without it, 0.4.0 and later answer unsaved text from its
+/// syntax alone and miss a call whose method exists only there.
+pub(crate) const OPENED_VERSION: i64 = 1;
+
 /// A hash of a document's text, to tell whether the file still holds what was sent.
 pub(crate) fn text_hash(text: &str) -> u64 {
     use std::hash::{Hash, Hasher};

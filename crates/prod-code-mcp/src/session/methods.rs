@@ -18,7 +18,7 @@ use url::Url;
 
 use crate::sync::{push_session_sync, workspace_identity};
 
-use super::types::{LspSession, budget_for, record_indexing_note, text_hash};
+use super::types::{LspSession, OPENED_VERSION, budget_for, record_indexing_note, text_hash};
 
 impl LspSession {
     /// Whether the gateway holds this session's index questions until its server is ready
@@ -227,7 +227,7 @@ impl LspSession {
                 serde_json::json!({ "textDocument": {
                     "uri": uri,
                     "languageId": crate::lang::language_id_for_path(&abs),
-                    "version": 1,
+                    "version": OPENED_VERSION,
                     "text": text,
                 }}),
             )
