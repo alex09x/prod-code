@@ -5,11 +5,10 @@
 # Project: https://github.com/alex09x/prod-code
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# The only writer of Actions caches, and only from main: one Mitts entry per OS and architecture,
-# and the tools of the test shards. CI jobs restore and never save. It is separate from CI because
-# CI skips its jobs on main when the merged tree was already tested in the pull request, and
-# because a release waits for CI but not for this.
-name: Caches
+# The only writer of the Mitts cache: one entry per OS and architecture, saved from main.
+# It is separate from CI because CI skips its jobs on main when the merged tree was already
+# tested in the pull request, and because a release waits for CI but not for this.
+name: Mitts cache
 
 on:
   push:
@@ -21,10 +20,8 @@ on:
       - 'Cargo.lock'
       - '.cargo/**'
       - 'scripts/ci/configure-test-profile.sh'
-      - 'scripts/ci/provision-*.sh'
-      - 'scripts/ci/install-ridx.sh'
       - '.github/workflows/cache.yml'
-  # A pull request that edits this file builds everything and saves nothing.
+  # A pull request that edits this file builds the store and saves nothing.
   pull_request:
     paths: ['.github/workflows/cache.yml']
   workflow_dispatch:
@@ -101,72 +98,3 @@ jobs:
       - uses: alex09x/mitts/save@v0
         with:
           delete-superseded: 'true'
-
-  tools:
-    name: Test tools
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      actions: write
-      contents: read
-    env:
-      GOTOOLCHAIN: go1.27.1
-      MITTS_JOBS: '4'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: gopls
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/bin/gopls
-          key: gopls-${{ runner.os }}-${{ runner.arch }}-0.23.0-go1.27.1
-      - id: language
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/test-language-tools
-          key: test-language-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/provision-test-tools.sh', 'scripts/ci/install-ridx.sh') }}
-      - id: ridx
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/test-language-tools/bin/ridx*
-          key: ridx-pair-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-ridx.sh') }}
-      - uses: alex09x/mitts@v0
-        if: steps.gopls.outputs.cache-hit != 'true' || steps.language.outputs.cache-hit != 'true' || steps.ridx.outputs.cache-hit != 'true'
-        with:
-          cache: 'false'
-      - name: Provision the test tools
-        if: steps.gopls.outputs.cache-hit != 'true' || steps.language.outputs.cache-hit != 'true' || steps.ridx.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-          bash scripts/ci/provision-test-tools.sh
-      - if: github.ref == 'refs/heads/main' && steps.gopls.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/bin/gopls
-          key: gopls-${{ runner.os }}-${{ runner.arch }}-0.23.0-go1.27.1
-      - if: github.ref == 'refs/heads/main' && steps.language.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/test-language-tools
-          key: test-language-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/provision-test-tools.sh', 'scripts/ci/install-ridx.sh') }}
-      - if: github.ref == 'refs/heads/main' && steps.ridx.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/test-language-tools/bin/ridx*
-          key: ridx-pair-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-ridx.sh') }}
-      - name: Delete the entries these replace
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          CURRENT: |
-            ${{ steps.gopls.outputs.cache-primary-key }}
-            ${{ steps.language.outputs.cache-primary-key }}
-            ${{ steps.ridx.outputs.cache-primary-key }}
-        run: |
-          for prefix in gopls- test-language-tools- ridx-pair-; do
-            gh cache list --ref "$GITHUB_REF" --key "$prefix" --limit 100 --json id,key \
-              --jq '.[] | select(.key as $k | $ENV.CURRENT | split("\n") | index($k) | not) | .id' |
-              xargs -r -n 1 gh cache delete
-          done

@@ -69,7 +69,7 @@ signing/notarization secrets and does not sign a release.
 
 The [Mitts action](https://github.com/alex09x/mitts/blob/main/docs/github-action.md)
 installs Mitts and restores its store. There is one cache entry per OS and
-architecture, `mitts-Linux-X64-*` and `mitts-macOS-ARM64-*`. The `Caches`
+architecture, `mitts-Linux-X64-*` and `mitts-macOS-ARM64-*`. The `Mitts cache`
 workflow (`cache.yml`) is its only writer. It runs on main when a manifest, the lockfile
 or a Cargo setting changes, builds what the lint job, the test shards and the macOS
 job need, saves the store and deletes the entry it replaces. The store holds
@@ -81,11 +81,10 @@ workflow because CI skips its jobs on main after a reused pull request. Its tool
 on Ubuntu 22.04, and the Linux entry holds C objects compiled on 24.04. `target/`
 directories are never uploaded.
 
-The same workflow writes the other three entries: the Go language server, the Node,
-Python and sccache tools, and the Rust Intelligence pair. No workflow uses
-`actions/cache`, which also saves, and a test checks that. The `warm` job passes the
-Rust Intelligence pair to the shards as an artifact kept for one day. It takes the pair
-from the cache, or builds it when a pull request changes its version.
+Those two entries are the only caches. The `warm` job prepares the language servers and
+other test tools once per run, in about a minute, and passes them to the shards as an
+artifact kept for one day. Rust Intelligence comes from its release archive. A test
+refuses any use of `actions/cache` in the workflows.
 Pull requests scope test shards to affected workspace crates and their reverse
 dependents (including runtime binary consumers), documentation-only edits skip
 compilation jobs, and verified workspace-only version bumps run a fast locked

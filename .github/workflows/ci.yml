@@ -102,41 +102,29 @@ jobs:
       - name: Clippy (existing warnings remain visible)
         run: mitts clippy --workspace --all-targets --locked
 
-  # Hands the Rust Intelligence pair to the shards of this run as an artifact. It comes from the
-  # cache, or is built here when a pull request changes its version.
+  # Prepares the language servers and other test tools once and hands them to the shards of this
+  # run. It takes about a minute beside lint, so nothing is kept between runs.
   warm:
     needs: plan
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_warm == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      MITTS_JOBS: '4'
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore the Rust Intelligence pair
-        id: ridx
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/test-language-tools/bin/ridx*
-          key: ridx-pair-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-ridx.sh') }}
-      - uses: alex09x/mitts@v0
-        if: steps.ridx.outputs.cache-hit != 'true'
-        with:
-          cache: 'false'
-      - name: Build the pinned Rust Intelligence pair once
-        if: steps.ridx.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.100.0 --profile minimal --component rustc-dev --component rust-src
-          bash scripts/ci/install-ridx.sh
+      - name: Provision the test tools
+        run: bash scripts/ci/provision-test-tools.sh
+      - name: Pack the test tools
+        run: tar -czf "$RUNNER_TEMP/test-tools.tgz" -C "$RUNNER_TEMP" test-language-tools -C "$HOME" go/bin/gopls
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ridx-pair
-          path: ${{ runner.temp }}/test-language-tools/bin/ridx*
+          name: test-tools
+          path: ${{ runner.temp }}/test-tools.tgz
           retention-days: 1
           if-no-files-found: error
+          compression-level: 0
           overwrite: true
 
   # Wait for lint so a lint failure stops the test shards before they start.
@@ -161,32 +149,22 @@ jobs:
       - name: Install Rust test prerequisites
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
         run: rustup component add rust-src rustfmt clippy
-      - name: Restore the pinned Go language server
-        if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/bin/gopls
-          key: gopls-${{ runner.os }}-${{ runner.arch }}-0.23.0-go1.27.1
-      - name: Restore pinned Node, Python and sccache test tools
-        if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/test-language-tools
-          key: test-language-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/provision-test-tools.sh', 'scripts/ci/install-ridx.sh') }}
-      - name: Take the Rust Intelligence pair of this run
+      - name: Take the test tools of this run
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ridx-pair
-          path: ${{ runner.temp }}/test-language-tools/bin
-      - name: Make the pair executable again
+          name: test-tools
+          path: ${{ runner.temp }}
+      - name: Unpack the test tools
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
-        run: chmod +x "$RUNNER_TEMP"/test-language-tools/bin/ridx*
+        run: |
+          tar -xzf "$RUNNER_TEMP/test-tools.tgz" -C "$RUNNER_TEMP" test-language-tools
+          tar -xzf "$RUNNER_TEMP/test-tools.tgz" -C "$HOME" go/bin/gopls
       - name: Provision real-server test prerequisites
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
-        # 32–186 s per shard in the v0.3.63 run, longer on a cold cache that builds ridx from
-        # source; a hang fails here instead of holding the shard for the job's whole time limit.
-        timeout-minutes: 40
+        # Installs system packages and the Rust 1.100.0 toolchain, about 40 s per shard. A hang
+        # fails here instead of holding the shard for the job's whole time limit.
+        timeout-minutes: 15
         run: bash scripts/ci/provision-test-tools.sh
       - name: Run existing tests in this shard
         env:

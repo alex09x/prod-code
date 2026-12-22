@@ -5,7 +5,7 @@
 # Author: https://prod.codes/about/
 # Project: https://github.com/alex09x/prod-code
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""cache.yml alone writes caches, only from main, and its entries match what CI looks up."""
+"""cache.yml alone writes the Mitts cache, and its units match the ones CI looks up."""
 
 import re
 import unittest
@@ -30,28 +30,11 @@ class MittsCacheTest(unittest.TestCase):
         writers = [p.name for p in WORKFLOWS.glob("*.yml") if "mitts/save@" in p.read_text()]
         self.assertEqual(writers, ["cache.yml"])
 
-    def test_only_main_writes_the_other_entries(self):
-        # actions/cache saves after every miss, so each pull request left its own copies.
+    def test_mitts_entries_are_the_only_caches(self):
+        # actions/cache saves after every miss, so each pull request left its own copies. The
+        # test tools take a minute to prepare and pass between jobs as an artifact.
         for path in WORKFLOWS.glob("*.yml"):
-            text = path.read_text()
-            self.assertNotIn("actions/cache@", text, path.name)
-            if path.name != "cache.yml":
-                self.assertNotIn("actions/cache/save@", text, path.name)
-        steps = re.split(r"\n      - ", workflow("cache.yml"))
-        saves = [step for step in steps if "actions/cache/save@" in step]
-        self.assertEqual(len(saves), 3)
-        for step in saves:
-            self.assertIn("github.ref == 'refs/heads/main'", step)
-
-    def test_ci_looks_up_the_keys_that_main_saves(self):
-        def keys(name, action):
-            steps = re.split(r"\n      - ", workflow(name))
-            return {re.search(r"\n +key: (.+)", step)[1] for step in steps if action in step}
-
-        saved = keys("cache.yml", "actions/cache/save@")
-        self.assertEqual(len(saved), 3)
-        self.assertEqual(keys("ci.yml", "actions/cache/restore@"), saved)
-        self.assertEqual(keys("cache.yml", "actions/cache/restore@"), saved)
+            self.assertNotIn("actions/cache", path.read_text(), path.name)
 
     def test_no_workflow_lists_the_inside_of_the_store(self):
         # A list of store directories stopped matching when Mitts changed its layout, and every
