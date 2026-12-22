@@ -53,6 +53,8 @@ async fn validate_case(count: usize, missing: Option<usize>, baseline: bool) -> 
     let proposals = tempfile::tempdir()?;
     let home = tempfile::tempdir()?;
     let opened = Arc::new(Mutex::new(std::collections::HashSet::new()));
+    // The text before a Rust proposal is checked only when the proposal has findings.
+    let ext = if baseline { "py" } else { "rs" };
     let gateway = ScriptedGateway::start(move |method, params| {
         let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
         if method == "textDocument/didOpen"
@@ -63,7 +65,7 @@ async fn validate_case(count: usize, missing: Option<usize>, baseline: bool) -> 
             opened.lock().unwrap().insert(uri.to_string());
         }
         if method == "textDocument/diagnostic" {
-            if missing.is_some_and(|i| uri.ends_with(&format!("/file{i}.rs")))
+            if missing.is_some_and(|i| uri.ends_with(&format!("/file{i}.{ext}")))
                 && (baseline || opened.lock().unwrap().contains(uri))
             {
                 return json!({"prod-code/no-response": true});
@@ -73,9 +75,13 @@ async fn validate_case(count: usize, missing: Option<usize>, baseline: bool) -> 
         json!([])
     })
     .await;
-    let mut args = vec!["validate".to_string(), "file0.rs".into(), "--from".into()];
+    let mut args = vec![
+        "validate".to_string(),
+        format!("file0.{ext}"),
+        "--from".into(),
+    ];
     for i in 0..count {
-        let name = format!("file{i}.rs");
+        let name = format!("file{i}.{ext}");
         ws.write(&name, "pub fn original() {}\n");
         let proposal = proposals.path().join(&name);
         std::fs::write(&proposal, "pub fn proposed() {}\n")?;
@@ -138,7 +144,7 @@ async fn validate_case(count: usize, missing: Option<usize>, baseline: bool) -> 
     let reports: Vec<Value> = serde_json::from_slice(&output.stdout)?;
     assert_eq!(reports.len(), count);
     for (i, report) in reports.iter().enumerate() {
-        assert_eq!(report["file"], format!("file{i}.rs"));
+        assert_eq!(report["file"], format!("file{i}.{ext}"));
         if Some(i) == missing {
             assert_eq!(
                 report["items"][0]["code"],
@@ -146,7 +152,7 @@ async fn validate_case(count: usize, missing: Option<usize>, baseline: bool) -> 
             );
             let message = report["items"][0]["message"].as_str().unwrap();
             assert!(
-                message.contains(&format!("file{i}.rs was not validated")),
+                message.contains(&format!("file{i}.{ext} was not validated")),
                 "{message}"
             );
             assert!(message.contains("retry this file"), "{message}");
@@ -156,10 +162,10 @@ async fn validate_case(count: usize, missing: Option<usize>, baseline: bool) -> 
     }
     let progress = format!("{first}{rest}");
     if missing.is_some() {
-        let expected = if baseline { 6 } else { 4 };
+        // A Rust proposal gets 95 s, a Python one 60 s after the 30 s of its baseline.
         assert_eq!(
             progress.lines().count(),
-            expected,
+            6,
             "expected reports at 10s then every 15s: {progress}"
         );
     } else {

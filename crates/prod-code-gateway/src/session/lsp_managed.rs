@@ -219,7 +219,9 @@ pub async fn handle_generic_lsp(
                 .and_then(|u| u.as_str())
                 .unwrap_or("")
                 .to_string();
-            let resp = match ManagedLsp::Generic(&engine).diagnostics_for(&uri).await {
+            let wait = params["prodCodeTimeoutMs"].as_u64().map(diagnostics_wait);
+            let managed = ManagedLsp::Generic(&engine);
+            let resp = match managed.diagnostics_within(&uri, wait).await {
                 Ok(items) => {
                     serde_json::json!({ "jsonrpc": "2.0", "id": r_id, "result": { "kind": "full", "items": items } })
                 }
@@ -352,6 +354,12 @@ pub async fn handle_generic_lsp(
     }
 
     None
+}
+
+/// How long a diagnostic pull may take for a client that waits `ms` for it: a little less, so
+/// that the reason for missing diagnostics arrives before the client gives up.
+fn diagnostics_wait(ms: u64) -> std::time::Duration {
+    std::time::Duration::from_millis(ms.saturating_sub(1500).clamp(1000, 180_000))
 }
 
 pub async fn forward_to_backend(server_lsp: &str, view: &SessionView) {

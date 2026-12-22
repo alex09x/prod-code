@@ -2783,15 +2783,15 @@ async fn cli_migrates_a_declared_type_and_reports_what_no_longer_fits() {
         ),
     ]);
 
-    // Each run pulls twice: the file on disk, which has no error, then the proposed text,
-    // where the mismatch is the migration's.
+    // Each run pulls twice: the proposed text, where the mismatch is the migration's, then the
+    // file on disk, which has no error.
     let pulls = std::sync::atomic::AtomicUsize::new(0);
     let gw = MockGateway::start(move |method, _| match method {
         "textDocument/references" => serde_json::json!([]),
         "textDocument/diagnostic"
             if pulls
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                .is_multiple_of(2) =>
+                % 2 == 1 =>
         {
             serde_json::json!({ "kind": "full", "items": [] })
         }

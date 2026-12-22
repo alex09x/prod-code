@@ -1867,16 +1867,16 @@ async fn a_migration_reports_the_work_and_refuses_to_write_half_of_it() {
     );
     commit(&ws);
 
-    // Each run pulls diagnostics twice: first for the file as it is on disk, where the derive
-    // the analyzer cannot type is already there once and is not the migration's (#79), then
-    // for the proposed text, where it is there twice and the second copy is.
+    // Each run pulls diagnostics twice: first for the proposed text, where the derive the
+    // analyzer cannot type is there twice, then for the file as it is on disk, where it is there
+    // once, so that only the second copy is the migration's (#79).
     let pulls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let remote = scripted_gateway(Arc::new(move |method, _params| match method {
         "textDocument/references" => serde_json::json!([]),
         "textDocument/diagnostic"
             if pulls
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                .is_multiple_of(2) =>
+                % 2 == 1 =>
         {
             serde_json::json!({ "kind": "full", "items": [
                 { "severity": 1, "code": "E0282", "message": "type annotations needed",
@@ -2912,7 +2912,7 @@ async fn a_generic_parameter_keeps_its_reference_and_every_caller_is_checked() {
         "textDocument/references" => answers::locations(&c, &[(2, 12)]),
         "textDocument/diagnostic"
             if params.to_string().contains("caller.rs")
-                && !pulls
+                && pulls
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
                     .is_multiple_of(2) =>
         {
@@ -3487,7 +3487,7 @@ async fn a_return_type_and_visibility_change_checks_every_caller() {
         "textDocument/references" => answers::locations(&u, &[(2, 25)]),
         "textDocument/diagnostic"
             if params.to_string().contains("util.rs")
-                && !pulls
+                && pulls
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
                     .is_multiple_of(2) =>
         {
@@ -3840,7 +3840,7 @@ async fn a_variable_is_introduced_for_every_occurrence() {
         "textDocument/diagnostic"
             if pulls
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                .is_multiple_of(2) =>
+                % 2 == 1 =>
         {
             answers::no_diagnostics()
         }
@@ -3901,7 +3901,7 @@ async fn a_trait_is_extracted_from_the_methods_named_with_its_callers_imports() 
                     let mut seen = pulls.lock().unwrap();
                     let n = seen.entry(uri_of(params)).or_insert(0);
                     *n += 1;
-                    *n == 1
+                    *n == 2
                 } =>
             {
                 answers::no_diagnostics()
@@ -4263,9 +4263,7 @@ async fn orphans_are_pruned_in_one_checked_edit() {
                 },
                 "textDocument/diagnostic"
                     if !rejects
-                        || pulls
-                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                            .is_multiple_of(2) =>
+                        || pulls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 == 1 =>
                 {
                     answers::no_diagnostics()
                 }
@@ -4321,7 +4319,7 @@ async fn an_accumulator_loop_becomes_an_iterator_chain() {
             }
             "textDocument/diagnostic" => {
                 let n = pulls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                if n.is_multiple_of(2) {
+                if n % 2 == 1 {
                     answers::no_diagnostics()
                 } else {
                     proposals
@@ -4420,7 +4418,7 @@ async fn fields_and_their_methods_move_into_a_delegate() {
                     let mut seen = pulls.lock().unwrap();
                     let n = seen.entry(uri_of(params)).or_insert(0);
                     *n += 1;
-                    *n == 1
+                    *n == 2
                 } =>
             {
                 answers::no_diagnostics()

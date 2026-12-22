@@ -69,7 +69,62 @@ fn folder(root: &str) -> Option<Value> {
     Some(json!({ "uri": uri.to_string(), "name": name }))
 }
 
+/// The roots of a `ridx/status` result whose index was loaded from disk and which nothing is
+/// checking.
+fn idle_loaded_roots(status: &Value) -> Vec<&str> {
+    let roots = status.get("roots").and_then(Value::as_array);
+    roots
+        .into_iter()
+        .flatten()
+        .filter(|root| {
+            root["indexed"] == true && root["building"] != true && root["pendingChanges"] != true
+        })
+        .filter_map(|root| root["root"].as_str())
+        .collect()
+}
+
+/// How long [`GenericLspEngine::check_loaded_indexes`] waits for ridx to take up the check. A
+/// check that finds nothing to do can be over before it is seen.
+const CHECK_SEEN_WITHIN: std::time::Duration = std::time::Duration::from_millis(300);
+
 impl GenericLspEngine {
+    /// Has a Rust Intelligence that has just started compare the indexes it loaded with the disk.
+    /// It takes an index as current until it is told of a change, and files synced while no
+    /// server ran were never told: references to new code came back empty, and after an upgrade
+    /// of ridx the diagnostics failed on metadata of the older compiler (#2373). A changed
+    /// manifest starts a run, which ends in milliseconds when nothing differs.
+    pub async fn check_loaded_indexes(&self) -> Result<()> {
+        if !self.config.is_ridx() {
+            return Ok(());
+        }
+        let limit = std::time::Duration::from_secs(5);
+        let status = self.ridx_status(limit).await?;
+        let changes: Vec<Value> = idle_loaded_roots(&status)
+            .into_iter()
+            .map(|root| Path::new(root).join("Cargo.toml"))
+            .filter(|manifest| manifest.is_file())
+            .filter_map(|manifest| Url::from_file_path(manifest).ok())
+            .map(|uri| json!({ "uri": uri.to_string(), "type": 2 }))
+            .collect();
+        if changes.is_empty() {
+            return Ok(());
+        }
+        self.send_notification(
+            "workspace/didChangeWatchedFiles",
+            json!({ "changes": changes }),
+        )
+        .await?;
+        // ridx reads the files of an event on another thread. Until then its status shows
+        // nothing pending, and the first question would be answered from the old index.
+        let started = tokio::time::Instant::now();
+        while started.elapsed() < CHECK_SEEN_WITHIN
+            && super::index_building(&self.ridx_status(limit).await?).is_none()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        Ok(())
+    }
+
     /// Starts the index build of every idle unbuilt root in `status` by removing the root as a
     /// workspace folder and adding it again. Returns the roots it did this for; a root whose
     /// path is no folder is skipped. A failed notification is an error: the caller says the

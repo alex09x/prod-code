@@ -121,6 +121,53 @@ async fn a_root_building_indexed_or_failed_is_not_restarted() {
     }
 }
 
+/// A ridx that has just started takes the index on disk as current. It is told of the manifest,
+/// which makes it compare the index with the files (#2373), unless it is at work already or has
+/// no index to compare.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_loaded_index_is_checked_when_the_server_starts() {
+    for (name, current, told) in [
+        ("loaded", r#"{"indexed": true, "building": false}"#, true),
+        (
+            "rebuilding",
+            r#"{"indexed": true, "building": true}"#,
+            false,
+        ),
+        (
+            "pending",
+            r#"{"indexed": true, "pendingChanges": true}"#,
+            false,
+        ),
+        (
+            "first build",
+            r#"{"indexed": false, "building": true}"#,
+            false,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Cargo.toml"), "[workspace]\n").unwrap();
+        let engine = engine(&dir, state(current), state(current)).await;
+        engine.check_loaded_indexes().await.unwrap();
+        let events = engine.send_request("test/events", json!({})).await.unwrap();
+        let events: Vec<&Value> = events["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["method"] == "workspace/didChangeWatchedFiles")
+            .collect();
+        assert_eq!(events.len(), usize::from(told), "{name}: {events:?}");
+        for event in events {
+            let change = &event["params"]["changes"][0];
+            assert!(
+                change["uri"].as_str().unwrap().ends_with("/Cargo.toml"),
+                "{change}"
+            );
+            assert_eq!(change["type"], 2);
+        }
+    }
+}
+
 /// A safe delete is refused for the idle root, with its build started and said so.
 #[cfg(unix)]
 #[tokio::test]

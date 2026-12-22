@@ -52,6 +52,16 @@ pub fn index_behind(status: &Value, started: &[String]) -> Option<String> {
     })
 }
 
+/// Whether ridx is compiling the open documents' text of any root (`sessionIndex.building`).
+pub fn compiling_buffers(status: &Value) -> bool {
+    let roots = status.get("roots").and_then(Value::as_array);
+    roots.into_iter().flatten().any(|root| {
+        root.pointer("/sessionIndex/building")
+            .and_then(Value::as_bool)
+            == Some(true)
+    })
+}
+
 /// How a root is named in a message: its last path component, never the full path, so a root
 /// under a home directory does not put that path into an error a caller may publish.
 pub fn root_label(root: &str) -> String {

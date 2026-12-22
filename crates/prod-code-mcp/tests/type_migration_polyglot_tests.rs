@@ -440,7 +440,7 @@ pub fn use_it(r: &Limiter) -> u64 {
         "textDocument/diagnostic"
             if pulls
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                .is_multiple_of(2) =>
+                % 2 == 1 =>
         {
             serde_json::json!({ "kind": "full", "items": [] })
         }

@@ -18,10 +18,13 @@ mod hierarchy;
 
 async fn gateway(reject: bool) -> ScriptedGateway {
     let calls = std::sync::atomic::AtomicUsize::new(0);
-    ScriptedGateway::start(move |method, _| match method {
+    ScriptedGateway::start(move |method, params| match method {
         "textDocument/diagnostic" => {
-            // Each validation checks the baseline before the proposed edit.
-            let proposal = calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 2 == 1;
+            // Each validation checks the baseline before the proposed edit, and of a Rust file
+            // the edit first.
+            let second = calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 2 == 1;
+            let uri = params["textDocument"]["uri"].as_str().unwrap();
+            let proposal = second != uri.ends_with(".rs");
             if reject && proposal {
                 answers::error_at(1, 1, "E1", "invalid edit")
             } else {
