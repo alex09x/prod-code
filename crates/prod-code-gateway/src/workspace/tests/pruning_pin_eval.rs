@@ -8,8 +8,9 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! The copy of a checkout pinned to this node carries a marker, and no automatic removal takes a
-//! marked copy, however long it has been idle.
+//! The copy of a checkout pinned to this node carries a marker. No automatic removal takes the
+//! marked copy of a main checkout, however long it has been idle, and that of a worktree goes
+//! later than an unmarked one.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -22,10 +23,15 @@ use crate::workspace::prune::{
 };
 use crate::workspace::usage::claim_for_removal;
 
+const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(86_400);
 
 /// A copy with a source file whose last use was `days` ago.
 fn copy(storage: &Path, name: &str, days: u64) -> PathBuf {
+    copy_idle(storage, name, DAY * days as u32)
+}
+
+fn copy_idle(storage: &Path, name: &str, idle: Duration) -> PathBuf {
     let dir = storage.join(name);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/lib.rs"), "x").unwrap();
@@ -34,7 +40,7 @@ fn copy(storage: &Path, name: &str, days: u64) -> PathBuf {
         .write(true)
         .open(dir.join(LAST_USED_MARKER))
         .unwrap()
-        .set_modified(SystemTime::now() - DAY * days as u32)
+        .set_modified(SystemTime::now() - idle)
         .unwrap();
     dir
 }
@@ -81,35 +87,70 @@ async fn a_pinned_main_copy_is_kept_while_an_identical_unmarked_one_is_removed()
 }
 
 #[tokio::test]
-async fn a_pinned_worktree_copy_is_kept_by_the_age_prune() {
+async fn a_pinned_worktree_copy_outlives_an_unpinned_one_by_days() {
     let temp = tempfile::tempdir().unwrap();
     let storage = temp.path();
     let manager = WorkspaceManager::new();
-    let pinned = copy(storage, "repo--wt-00000001", 30);
-    let plain = copy(storage, "repo--wt-00000002", 30);
+    let pinned = copy(storage, "repo--wt-00000001", 2);
+    let deleted = copy(storage, "repo--wt-00000002", 4);
+    let plain = copy(storage, "repo--wt-00000003", 2);
     record_pin(&pinned, true);
+    record_pin(&deleted, true);
 
-    let removed = prune_stale_worktree_dirs(storage, 7 * DAY, &manager).await;
-
-    assert_eq!(removed, [plain.clone()]);
-    assert!(!plain.exists());
+    let mut removed = prune_stale_worktree_dirs(storage, 24 * HOUR, &manager).await;
+    removed.sort();
+    assert_eq!(removed, [deleted, plain]);
     assert!(pinned.join("src/lib.rs").is_file());
+
+    // A node told to keep unpinned copies longer than that keeps the pinned ones as long.
+    let old = copy(storage, "repo--wt-00000004", 5);
+    record_pin(&old, true);
+    let removed = prune_stale_worktree_dirs(storage, 7 * DAY, &manager).await;
+    assert_eq!(removed, [] as [PathBuf; 0]);
+    assert!(old.is_dir());
 }
 
 #[tokio::test]
-async fn a_pinned_worktree_copy_is_kept_by_the_free_space_prune() {
+async fn pinned_worktree_copies_go_last_when_space_runs_low() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = temp.path();
+    let manager = WorkspaceManager::new();
+    let copies = [
+        ("repo--wt-00000001", 2 * HOUR, false),
+        ("repo--wt-00000002", 30 * DAY, true),
+        ("repo--wt-00000003", 2 * DAY, true),
+        ("repo--wt-00000004", 2 * HOUR, true),
+        ("repo--wt-00000005", HOUR / 2, true),
+    ]
+    .map(|(name, idle, pinned)| {
+        let dir = copy_idle(storage, name, idle);
+        record_pin(&dir, pinned);
+        dir
+    });
+
+    // Low, whatever is removed: the unpinned copy first, then pinned ones idle for a day.
+    let removed = prune_worktree_dirs_for_space(storage, 0.2, &manager, |_| Some(0.1)).await;
+    assert_eq!(removed, copies[..3]);
+
+    // So full that the node refuses commands: an hour is enough, and one in use stays.
+    let removed = prune_worktree_dirs_for_space(storage, 0.2, &manager, |_| Some(0.03)).await;
+    assert_eq!(removed, copies[3..4]);
+    assert!(copies[4].join("src/lib.rs").is_file());
+}
+
+#[tokio::test]
+async fn a_pinned_copy_stays_when_an_unpinned_one_frees_enough() {
     let temp = tempfile::tempdir().unwrap();
     let storage = temp.path();
     let manager = WorkspaceManager::new();
     let pinned = copy(storage, "repo--wt-00000001", 30);
-    let plain = copy(storage, "repo--wt-00000002", 30);
+    let plain = copy(storage, "repo--wt-00000002", 2);
     record_pin(&pinned, true);
+    let free = |_: &Path| Some(if plain.exists() { 0.03 } else { 0.3 });
 
-    // The disk stays full whatever is removed: every candidate is tried.
-    let removed = prune_worktree_dirs_for_space(storage, 0.2, &manager, |_| Some(0.0)).await;
+    let removed = prune_worktree_dirs_for_space(storage, 0.2, &manager, free).await;
 
     assert_eq!(removed, [plain.clone()]);
-    assert!(!plain.exists());
     assert!(pinned.join("src/lib.rs").is_file());
 }
 
@@ -119,15 +160,16 @@ async fn a_pinned_worktree_copy_is_kept_by_the_free_space_prune() {
 fn a_marker_written_between_the_idle_check_and_the_claim_keeps_the_copy() {
     let temp = tempfile::tempdir().unwrap();
     let dir = copy(temp.path(), "alpha--00000001", 365);
-    assert!(removable(&dir, DAY), "the pruner finds the copy idle");
+    assert!(removable(&dir, DAY, None), "the pruner finds the copy idle");
     assert!(idle_for(&dir, SystemTime::now()) >= DAY);
 
     record_pin(&dir, true);
 
-    assert!(claim_for_removal(&dir, |p| removable(p, DAY)).is_none());
+    assert!(claim_for_removal(&dir, |p| removable(p, DAY, None)).is_none());
     assert!(dir.join("src/lib.rs").is_file(), "the copy is still there");
 
     record_pin(&dir, false);
-    let tombstone = claim_for_removal(&dir, |p| removable(p, DAY)).expect("unmarked, it goes");
+    let tombstone =
+        claim_for_removal(&dir, |p| removable(p, DAY, None)).expect("unmarked, it goes");
     assert!(!dir.exists() && tombstone.is_dir());
 }
