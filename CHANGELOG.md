@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.7.1
+
+### Fixed
+- `verify_changed` reports a check as `not_started` when the node refuses it for lack of disk space. It said that the tool was missing, after asking another node (#2368).
+- `code_lint` and `verify_changed` say that clang-tidy has no check enabled. They showed the end of its usage text (#2368).
+
 ## v0.7.0
 
 ### Added

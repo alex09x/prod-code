@@ -191,6 +191,10 @@ async fn ask(node: SocketAddr, root: &Path, specs: &[String]) -> Option<(Vec<Str
     )
     .await
     .ok()?;
+    // Another node answered, which says nothing about this one.
+    if outcome.executor.node != node.to_string() {
+        return None;
+    }
     let answers: Vec<String> = String::from_utf8_lossy(&output)
         .lines()
         .map(str::to_string)

@@ -126,18 +126,41 @@ async fn run_one(remote: SocketAddr, root: &Path, check: &Check, limits: &Limits
         Ok(Ok(report)) => Outcome::of(check, &report),
         Ok(Err(error)) => {
             let text = format!("{error:#}");
-            // The node could not start the program.
-            let status = if text.contains("failed to start") {
-                Status::ToolUnavailable
-            } else {
-                Status::NotConfirmed
-            };
-            Outcome::without_run(check, status, text)
+            Outcome::without_run(check, status_of_error(&text), text)
         }
         Err(_) => Outcome::without_run(
             check,
             Status::NotConfirmed,
             "the workflow's timeout_ms ended first; the command may still be running".to_string(),
         ),
+    }
+}
+
+/// What an answer without a result means.
+fn status_of_error(text: &str) -> Status {
+    if text.contains("The command did not start") {
+        // The node refused it, for example because its disk is nearly full.
+        Status::NotStarted
+    } else if text.contains("failed to start") {
+        Status::ToolUnavailable
+    } else {
+        Status::NotConfirmed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusing_node_is_no_missing_tool() {
+        let refused = "remote test failed to start: refused: node mac has only 4% free on /w. The command did not start. No other eligible node was available.: command: swift test";
+        assert_eq!(status_of_error(refused), Status::NotStarted);
+        let missing =
+            "remote test failed to start: failed to start swift: No such file or directory";
+        assert_eq!(status_of_error(missing), Status::ToolUnavailable);
+        let lost =
+            "lost the connection to the gateway during exec; the command's result is unknown";
+        assert_eq!(status_of_error(lost), Status::NotConfirmed);
     }
 }
