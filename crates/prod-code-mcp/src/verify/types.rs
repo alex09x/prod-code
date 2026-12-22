@@ -19,11 +19,14 @@ pub enum VerifyKind {
     Lint,
     Test,
     Bench,
+    /// Whether the sources are formatted. It never writes a file.
+    Format,
 }
 
 impl VerifyKind {
     pub fn label(&self) -> &'static str {
         match self {
+            VerifyKind::Format => "format",
             VerifyKind::Check => "check",
             VerifyKind::Lint => "lint",
             VerifyKind::Test => "test",
@@ -112,9 +115,20 @@ pub struct VerifyReport {
     pub executor: Option<crate::exec::Executor>,
 }
 
+/// The code of the diagnostic that says a filtered test run selected no test.
+pub const NO_TESTS_MATCHED: &str = "no-tests-matched";
+
 impl VerifyReport {
+    /// The command succeeded and, for a filtered test run, ran something.
     pub fn ok(&self) -> bool {
-        self.exit_code == Some(0) && !self.timed_out
+        self.exit_code == Some(0) && !self.timed_out && !self.matched_no_tests()
+    }
+
+    /// The test filter selected nothing, whatever the runner's exit code was (#2369).
+    pub fn matched_no_tests(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|d| d.code.as_deref() == Some(NO_TESTS_MATCHED))
     }
 
     pub fn is_toolchain_msrv_rejection(&self) -> bool {
@@ -147,6 +161,7 @@ impl VerifyReport {
     pub fn summary(&self) -> String {
         let status = match (self.timed_out, self.exit_code) {
             (true, _) => "TIMED OUT".to_string(),
+            _ if self.matched_no_tests() => "NO TESTS MATCHED".to_string(),
             (false, Some(0)) => "OK".to_string(),
             (false, Some(code)) => format!("FAILED (exit {code})"),
             (false, None) => "KILLED".to_string(),

@@ -48,6 +48,12 @@ fn narrow_scope_picks_cargo_member_go_dir_and_pytest_path() {
     narrow_scope(&mut cmd, "go", root, &root.join("crates/gw"));
     assert_eq!(cmd, strs(&["go", "test", "-json", "./crates/gw/..."]));
 
+    // A file is its own package, without the packages below it.
+    let mut cmd = strs(&["go", "test", "-json", "./..."]);
+    std::fs::write(root.join("crates/gw/gw.go"), "package gw\n").unwrap();
+    narrow_scope(&mut cmd, "go", root, &root.join("crates/gw/gw.go"));
+    assert_eq!(cmd, strs(&["go", "test", "-json", "./crates/gw"]));
+
     // Go's lint script takes its packages as an argument, which narrows the same way.
     let mut cmd = plan_command("go", VerifyKind::Lint, None).unwrap();
     narrow_scope(&mut cmd, "go", root, &root.join("crates/gw"));
@@ -127,6 +133,16 @@ fn parses_js_and_python_test_runners() {
     assert_eq!((p, f), (1, 1));
     assert_eq!(fails[0].name, "subtracts");
     assert!(fails[0].output.contains("expect(received)"));
+
+    // Bun 1.4 prints the error first, under the name of its file (#2370).
+    let bun = "bun test v1.4.5 (a7733435c)\n\nsrc/other.test.ts:\nhello\nerror: expect(received).toBe(expected)\n\nExpected: 2\nReceived: 1\n\n      at <anonymous> (/w/src/other.test.ts:2:74)\n(fail) grp > sameTitle [3.70ms]\nerror: second\n(fail) next [1ms]\n\nsrc/page.test.ts:\n(pass) sameTitle [0.03ms]\n\n 1 pass\n 1 filtered out\n 2 fail\n 2 expect() calls\nRan 3 tests across 2 files. [21.00ms]\n";
+    let (p, f, fails) = parse_bun_test_text(bun);
+    assert_eq!((p, f, fails.len()), (1, 2, 2));
+    assert_eq!(fails[0].name, "grp > sameTitle");
+    assert!(fails[0].output.starts_with("src/other.test.ts\nhello\n"));
+    assert!(fails[0].output.contains("Received: 1"));
+    assert!(!fails[0].output.contains("page.test.ts"));
+    assert_eq!(fails[1].output, "src/other.test.ts\nerror: second");
 
     let unittest = "test_adds (tests.test_a.T.test_adds) ... ok\ntest_subs (tests.test_a.T.test_subs) ... FAIL\n\n======================================================================\nFAIL: test_subs (tests.test_a.T.test_subs)\n----------------------------------------------------------------------\nTraceback (most recent call last):\nAssertionError: 2 != 3\n\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nFAILED (failures=1)\n";
     let (p, f, fails) = parse_unittest_text(unittest);
@@ -224,7 +240,7 @@ fn each_linter_has_its_fix_mode_and_cpp_lints_with_clang_tidy() {
             .unwrap()
             .unwrap()
             .join(" ")
-            .ends_with("eslint . --fix -f unix")
+            .ends_with("eslint . --fix -f json")
     );
     tools.js_linter = Some("biome");
     assert!(

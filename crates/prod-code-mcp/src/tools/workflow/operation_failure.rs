@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 pub(super) fn before(tool: &str, error: anyhow::Error) -> anyhow::Error {
     let effects = match tool {
         "apply" | "rollback" => json!({"operation":tool,"status":"refused","writes":0}),
-        "verify" => json!({"operation":"verify","status":"refused","started":false}),
+        "verify" | "verify_changed" => {
+            json!({"operation":tool,"status":"refused","started":false})
+        }
         _ => return error,
     };
     OperationFailure { error, effects }.into()
@@ -36,3 +38,19 @@ impl std::error::Error for OperationFailure {
         Some(self.error.as_ref())
     }
 }
+
+/// `verify_changed` with a check that did not pass. The other results stay with it.
+#[derive(Debug)]
+pub(super) struct ChecksFailed {
+    pub message: String,
+    pub effects: Value,
+    pub value: Value,
+}
+
+impl std::fmt::Display for ChecksFailed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ChecksFailed {}

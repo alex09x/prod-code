@@ -14,6 +14,7 @@ use std::path::Path;
 use anyhow::{Result, anyhow};
 
 use crate::exec::{TailBuffer, run_remote_rooted};
+use crate::verify::parse::selection::FilteredRun;
 use crate::verify::parse::{event_of_line, parse_verification_output, relativize_diagnostics};
 use crate::verify::plan::scoped::{ScopedVerification, plan_scoped};
 use crate::verify::types::{RunEvent, VerifyKind, VerifyReport};
@@ -50,6 +51,32 @@ pub async fn run_verify_with(
     filter: Option<&str>,
     timeout_secs: u64,
     extra_env: &[(String, String)],
+    on_event: impl FnMut(RunEvent),
+) -> Result<VerifyReport> {
+    let planned = plan_scoped(root, project_hint, kind, filter)?;
+    run_planned(
+        remote,
+        root,
+        planned,
+        kind,
+        filter,
+        timeout_secs,
+        extra_env,
+        on_event,
+    )
+    .await
+}
+
+/// Runs a command that was planned already; `filter` is the test filter it carries.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_planned(
+    remote: SocketAddr,
+    root: &Path,
+    planned: ScopedVerification,
+    kind: VerifyKind,
+    filter: Option<&str>,
+    timeout_secs: u64,
+    extra_env: &[(String, String)],
     mut on_event: impl FnMut(RunEvent),
 ) -> Result<VerifyReport> {
     let ScopedVerification {
@@ -57,7 +84,7 @@ pub async fn run_verify_with(
         language,
         tools,
         command,
-    } = plan_scoped(root, project_hint, kind, filter)?;
+    } = planned;
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
     let mut tail = TailBuffer::new(8 * 1024);
@@ -128,6 +155,23 @@ pub async fn run_verify_with(
     // `go test` reports `[setup failed]` for an embed pattern the omitted files matched, and the
     // streamed warning was not in the report (#2048).
     let failed = outcome.exit.timed_out || outcome.exit.exit_code != Some(0);
+    if let Some(filter) = filter.filter(|filter| !filter.trim().is_empty())
+        && kind == VerifyKind::Test
+        && !outcome.exit.timed_out
+    {
+        let run = FilteredRun {
+            language,
+            tools: &tools,
+            filter,
+            succeeded: !failed,
+            counted: tests_passed + tests_failed,
+            stdout: &stdout,
+            stderr: &stderr,
+        };
+        if let Some(no_match) = run.no_match() {
+            diagnostics.insert(0, no_match);
+        }
+    }
     if failed && let Some(warning) = outcome.sync_warning() {
         diagnostics.insert(0, sync_diagnostic(warning));
     }

@@ -76,7 +76,7 @@ fn wave2_javascript_plans() {
         }
     }
     for (linter, suffix) in [
-        ("eslint", vec!["eslint", ".", "-f", "unix"]),
+        ("eslint", vec!["eslint", ".", "-f", "json"]),
         ("biome", vec!["biome", "lint", "."]),
     ] {
         let tools = ProjectTools {
@@ -96,4 +96,37 @@ fn wave2_javascript_plans() {
             .to_string(),
         "no linter configured (eslint or biome) in this project"
     );
+}
+
+/// ESLint 9 has no `unix` format any more, only `json` among those meant for a program.
+#[test]
+fn an_eslint_report_is_read_between_the_lines_of_the_package_manager() {
+    let report = concat!(
+        r#"[{"filePath":"/w/src/a.js","messages":[{"ruleId":"no-unused-vars","severity":2,"#,
+        r#""message":"'a' is unused.","line":1,"column":5},{"ruleId":null,"fatal":true,"#,
+        r#""severity":1,"message":"Odd","line":2,"column":1}],"source":"var a;\\n"},"#,
+        r#"{"filePath":"/w/b.js","messages":[]}]"#
+    );
+    let tools = ProjectTools::default();
+    let lint = |stdout: &str| {
+        let parsed = crate::verify::parse::parse_verification_output(
+            "typescript",
+            VerifyKind::Lint,
+            stdout,
+            "",
+            &tools,
+        );
+        parsed
+            .0
+            .iter()
+            .map(|found| found.render())
+            .collect::<Vec<_>>()
+    };
+    let found = lint(&format!(
+        "yarn run v1\n[1/2] eslint\n{report}\nDone in 1s.\n"
+    ));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].contains("no-unused-vars") && found[0].contains("/w/src/a.js:1:5"));
+    assert!(found[1].starts_with("warning"), "{found:?}");
+    assert!(lint("[]").is_empty());
 }

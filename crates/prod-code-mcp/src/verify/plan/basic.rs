@@ -56,7 +56,7 @@ pub fn fix_command(tools: &ProjectTools, language: &str) -> Result<Option<Vec<St
         "typescript" => match tools.js_linter {
             Some("eslint") => {
                 let mut c = strs(&pm.exec());
-                c.extend(strs(&["eslint", ".", "--fix", "-f", "unix"]));
+                c.extend(strs(&["eslint", ".", "--fix", "-f", "json"]));
                 c
             }
             Some("biome") => {

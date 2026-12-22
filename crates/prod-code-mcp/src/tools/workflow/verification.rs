@@ -57,6 +57,7 @@ pub(super) fn validate(args: &Value) -> Result<()> {
                     .is_some_and(|value| !value.trim().is_empty()),
                 "test filter must be a non-empty string or reference"
             );
+            is_name(filter.as_str().unwrap_or_default())?;
         }
     } else {
         ensure!(
@@ -74,6 +75,15 @@ pub(super) fn validate(args: &Value) -> Result<()> {
             "verification timeout_secs must be 1..=120"
         );
     }
+    Ok(())
+}
+
+/// A runner would take a filter that starts with a dash for an option of its own.
+pub(super) fn is_name(filter: &str) -> Result<()> {
+    ensure!(
+        !filter.trim_start().starts_with('-'),
+        "a test filter is part of a test's name and cannot start with a dash"
+    );
     Ok(())
 }
 

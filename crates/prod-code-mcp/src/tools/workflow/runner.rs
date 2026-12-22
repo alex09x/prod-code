@@ -123,6 +123,12 @@ where
                     error.downcast_ref::<super::operation_failure::OperationFailure>()
                 {
                     result["effects"] = operation.effects.clone();
+                } else if let Some(checks) =
+                    error.downcast_ref::<super::operation_failure::ChecksFailed>()
+                {
+                    // What passed is as much a result as what did not.
+                    result["effects"] = checks.effects.clone();
+                    result["value"] = checks.value.clone();
                 } else if super::plan::is_mutation(&step.tool) {
                     result["effects"] = json!({"operation":step.tool,"status":"not_confirmed","may_be_running_or_changed":true});
                 }

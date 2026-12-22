@@ -9,6 +9,8 @@
  */
 
 pub mod basic;
+mod format;
+pub(crate) mod js_scope;
 pub(crate) mod rust_test_file;
 pub mod scope;
 pub(crate) mod scoped;
@@ -47,6 +49,9 @@ pub fn plan_command_with(
         return Err(anyhow!(
             "Zig build test steps do not support the generic test-name filter; rerun without a filter"
         ));
+    }
+    if kind == VerifyKind::Format {
+        return format::plan(tools, language);
     }
     let pm = tools.package_manager;
     let py: Vec<String> = match &tools.python {
@@ -88,7 +93,7 @@ pub fn plan_command_with(
         ("typescript", VerifyKind::Lint) => match tools.js_linter {
             Some("eslint") => {
                 let mut c = strs(&pm.exec());
-                c.extend(strs(&["eslint", ".", "-f", "unix"]));
+                c.extend(strs(&["eslint", ".", "-f", "json"]));
                 c
             }
             Some("biome") => {
@@ -172,6 +177,9 @@ pub fn plan_command_with(
             return Err(anyhow!(
                 "Zig test planning needs a build.zig test step or an explicit source target"
             ));
+        }
+        ("swift", VerifyKind::Lint) if tools.style.swiftlint => {
+            strs(&["swiftlint", "lint", "--quiet"])
         }
         ("go", VerifyKind::Lint) => strs(&["sh", "-c", GO_LINT_SCRIPT, "sh", "./..."]),
         ("cpp", VerifyKind::Lint) => strs(&["sh", "-c", &clang_tidy_script(tools.cpp, false)?]),

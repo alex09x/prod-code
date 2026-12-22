@@ -234,17 +234,7 @@ async fn a_linked_worktree_is_edited_without_touching_the_original_checkout() {
     let temp = tempfile::tempdir().unwrap();
     let (main, linked) = (temp.path().join("main"), temp.path().join("linked"));
     std::fs::create_dir(&main).unwrap();
-    let git = |args: &[&str]| {
-        let output = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&main)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{args:?}: {output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
+    let git = |args: &[&str]| super::test_support::git(&main, args);
     git(&["init", "-q"]);
     for path in ["a.txt", "b.txt", "staged.txt"] {
         std::fs::write(main.join(path), "one\n").unwrap();

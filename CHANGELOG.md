@@ -6,11 +6,18 @@
 - `code_workflow` previews take several edits of one file (replace, delete, insert before or after an anchor, prepend, append, line ranges), create, delete and move files, and accept a unified diff. `apply` checks the content and the free paths again and reports the effect on each file. `validate: true` runs the analyzers over the whole proposal in memory. Earlier `{path, old, new}` calls work as before (#2368).
 - `code_workflow` previews edit declarations by name (`replace_body`, `set_doc`, `add_field`, `add_method` and others), add and remove imports, and take `code_rename`, `code_change_signature`, `code_move` and `code_safe_delete` as part of one proposal. `read` returns a piece of a file with a handle that later edits can name (#2368).
 - `code_workflow` `apply` returns a checkpoint, and `rollback` takes the change set back while keeping edits made since. A conflict stops it before the first write (#2368).
+- `code_workflow` checks the projects a change touched. `verify_changed` takes the changed files and any of `format`, `check`, `lint` and `test`, finds the project of each file (Rust, Go, Python, JavaScript/TypeScript, C/C++, Swift) and reports every project on its own. `plan_checks` shows the commands and the reasons without running them (#2368).
+- `[commands.<language>]` in `prod-code.toml` takes `format` (#2368).
 
 ### Fixed
 - `--pin-node` and `--remote` take the name of a registered worker from `prod-code node list`, or the address shown there. A name was looked up in DNS, and a typed `--remote` never reached the coordinator. `[cluster] pin` in `prod-code.toml` takes a name too (#2357).
 - The Homebrew formula no longer has a post-install step, which failed on every installation. It names `prod-code skill install` instead.
 - `code_symbols` no longer takes up to 30 seconds for a name the checkout does not have. The client worked out the project of every source file from scratch, reading every directory above it. It now looks once per directory (#2363).
+- A test filter that matches nothing is an error in every language. `go test` reported it as passed (#2369).
+- A named JavaScript test file is the only one that runs. With Bun the name was dropped, so a test of the same name in another file ran too, and its failure was put under the wrong file (#2370).
+- `path` with a Go file selects its package. The packages below it ran as well; name the directory for those (#2368).
+- `verify` of a TypeScript file in `code_workflow` was refused as an unsupported argument unless `timeout_secs` was given (#2368).
+- `code_lint` works with ESLint 9, which no longer has the output format prod-code asked for (#2368).
 
 ### Changed
 - Updated `rcgen` to 0.14, `notify` to 9, `toml` to 1, `similar` to 3, `oxc` to 0.164.0 and `ra_ap_syntax` to 0.0.373.

@@ -85,7 +85,7 @@ pub fn execution_tools() -> Vec<McpTool> {
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Environment variables for the command, e.g. {\"RUST_BACKTRACE\": \"1\"}" },
                     "timeout_secs": { "type": "integer", "description": "Kill after this many seconds (default 3600)" },
                     "fix": { "type": "boolean", "description": "Rust: apply the compiler's machine-applicable fixes, then check again (default false)" },
-                    "path": { "type": "string", "description": "Narrow the run: a file or directory inside the project (runs only its Cargo crate / Go package tree / pytest path), a crate name (`prod-code-gateway`), or a nested project of another language (a SwiftPM package in a Rust repo)" }
+                    "path": { "type": "string", "description": "Narrow the run: a file or directory inside the project (runs only its Cargo crate / a Go file's package or a directory's tree / pytest path), a crate name (`prod-code-gateway`), or a nested project of another language (a SwiftPM package in a Rust repo)" }
                 }
             }),
         },
@@ -99,7 +99,7 @@ pub fn execution_tools() -> Vec<McpTool> {
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Environment variables for the command, e.g. {\"RUST_BACKTRACE\": \"1\"}" },
                     "timeout_secs": { "type": "integer", "description": "Kill after this many seconds (default 3600)" },
                     "fix": { "type": "boolean", "description": "Apply the fixes, then lint again (default false): Rust takes clippy's machine-applicable suggestions; Python, TypeScript and C++ run the linter's own fix mode (`ruff check --fix`, `eslint --fix` / `biome lint --write`, `clang-tidy -fix`) on the node and bring the rewritten files back; Go runs `golangci-lint run --fix` when the project has a golangci config, and has no fix mode otherwise" },
-                    "path": { "type": "string", "description": "Narrow the run: a file or directory inside the project (runs only its Cargo crate / Go package tree / pytest path), a crate name (`prod-code-gateway`), or a nested project of another language (a SwiftPM package in a Rust repo)" }
+                    "path": { "type": "string", "description": "Narrow the run: a file or directory inside the project (runs only its Cargo crate / a Go file's package or a directory's tree / pytest path), a crate name (`prod-code-gateway`), or a nested project of another language (a SwiftPM package in a Rust repo)" }
                 }
             }),
         },
@@ -119,7 +119,7 @@ pub fn execution_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_test".to_string(),
-            description: "Run tests on the remote gateway (Rust: `mitts test` by default, `cargo test` with `[rust] runner = \"cargo\"`; go test -json / pytest / vitest / …), optionally filtered by test name, and return pass/fail counts plus the output of each failed test. `path` narrows the run to the Cargo crate, Go package tree or pytest directory/file containing it. A filtered Rust run matching zero tests returns an error. Pass `workspace` to target another Git worktree of this repository. The project's `prod-code.toml` decides the command: Rust runs with Mitts unless `[rust] runner = \"cargo\"` selects Cargo (a missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback), `[rust] toolchain` pins the toolchain, and `[commands.<language>] test = [\"argv\", \"{filter}\"]` replaces the planned command."
+            description: "Run tests on the remote gateway (Rust: `mitts test` by default, `cargo test` with `[rust] runner = \"cargo\"`; go test -json / pytest / vitest / …), optionally filtered by test name, and return pass/fail counts plus the output of each failed test. `path` narrows the run to the Cargo crate, a Go file's package or a directory's tree, a pytest directory/file, or a JavaScript test file. A filtered run that matches no test returns an error. Pass `workspace` to target another Git worktree of this repository. The project's `prod-code.toml` decides the command: Rust runs with Mitts unless `[rust] runner = \"cargo\"` selects Cargo (a missing `mitts` or an argument Mitts cannot take is an error with a hint, not a fallback), `[rust] toolchain` pins the toolchain, and `[commands.<language>] test = [\"argv\", \"{filter}\"]` replaces the planned command."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
@@ -127,7 +127,7 @@ pub fn execution_tools() -> Vec<McpTool> {
                     "filter": { "type": "string", "description": "Test name filter (`mitts test NAME` / `cargo test TESTNAME` / go test -run)" },
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Environment variables for the command, e.g. {\"RUST_BACKTRACE\": \"1\"}" },
                     "timeout_secs": { "type": "integer", "description": "Kill after this many seconds (default 3600)" },
-                    "path": { "type": "string", "description": "Narrow the run: a file or directory inside the project (runs only its Cargo crate / Go package tree / pytest path), a crate name (`prod-code-gateway`), or a nested project. A Rust integration-test file selects its target; another Rust file selects its Cargo package. Unsupported or ambiguous integration-test files are refused rather than widened to the workspace." },
+                    "path": { "type": "string", "description": "Narrow the run: a file or directory inside the project (runs only its Cargo crate / a Go file's package or a directory's tree / pytest path / JavaScript test file), a crate name (`prod-code-gateway`), or a nested project. A Rust integration-test file selects its target; another Rust file selects its Cargo package. Unsupported or ambiguous integration-test files are refused rather than widened to the workspace." },
                     "workspace": { "type": "string", "description": "Absolute path to another Git worktree of this repository; runs and syncs tests from that checkout. Defaults to the MCP server's configured workspace." }
                 }
             }),

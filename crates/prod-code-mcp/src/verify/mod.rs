@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+pub(crate) mod changed;
 pub mod detect;
 pub mod execute;
 pub mod go_shadow;
@@ -15,6 +16,7 @@ pub mod parse;
 pub mod plan;
 mod render;
 pub mod run_config;
+mod style;
 mod tooling;
 pub mod types;
 

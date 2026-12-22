@@ -6,7 +6,8 @@ tools. Existing tools remain available for a single lookup. The prototype does
 not introduce a shell, JavaScript runtime or a new network protocol.
 
 This documents the investigation slice of #1795. Explicit preview/apply and
-verification are described in [guarded edits](agent-workflow-edits.md). A single
+verification are described in [guarded edits](agent-workflow-edits.md), and checks of the
+projects a change touched in [verify_changed](agent-workflow-verify-changed.md). A single
 call is not a multi-file transaction, and the prototype does not claim that an
 index or a series of reads is a consistent filesystem snapshot.
 

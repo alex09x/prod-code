@@ -101,11 +101,24 @@ pub fn narrow_scope(command: &mut Vec<String>, language: &str, project_dir: &Pat
         if !rel.is_empty() {
             if command.iter().any(|a| a == "pytest" || a == "basedpyright") {
                 command.push(rel);
-            } else if command.iter().any(|a| a == "ruff")
+            } else if command.iter().any(|a| a == "ruff" || a == "black")
                 && let Some(dot) = command.iter_mut().find(|a| a.as_str() == ".")
             {
                 *dot = rel;
             }
+        }
+        return;
+    }
+    if language == "typescript" {
+        super::js_scope::narrow(command, &rel_of(&target), target.is_dir());
+        return;
+    }
+    // A Go file names its own package. A directory names the packages below it too.
+    if language == "go" && target.is_file() && target.extension().is_some_and(|e| e == "go") {
+        if let (Some(all), Some(package)) =
+            (command.iter_mut().find(|a| *a == "./..."), target.parent())
+        {
+            *all = format!("./{}", rel_of(package));
         }
         return;
     }
@@ -256,6 +269,7 @@ fn xcode_script(kind: VerifyKind, scheme: Option<&str>, project: &str) -> Result
         VerifyKind::Test => "test",
         VerifyKind::Lint => return Err(anyhow!("no lint command for Xcode projects")),
         VerifyKind::Bench => return Err(anyhow!("no bench command for Xcode projects")),
+        VerifyKind::Format => return Err(anyhow!("no format command for Xcode projects")),
     };
     let scheme_expr = match scheme.filter(|s| !s.is_empty()) {
         Some(s) => format!("'{}'", s.replace('\'', "'\\''")),

@@ -11,10 +11,12 @@
 pub mod bench;
 pub mod common;
 pub mod cpp;
+mod format;
 pub mod go;
 pub mod js_ts;
 pub mod python;
 pub mod rust;
+pub(super) mod selection;
 pub mod swift;
 pub mod toolchain;
 
@@ -87,6 +89,9 @@ pub fn parse_verification_output(
     let mut benches = Vec::new();
     let (mut tests_passed, mut tests_failed, mut failures) = (0, 0, Vec::new());
     match (language, kind) {
+        (_, VerifyKind::Format) => {
+            diagnostics.extend(format::parse_format_text(language, stdout, stderr));
+        }
         ("rust", VerifyKind::Check) | ("rust", VerifyKind::Lint) => {
             diagnostics.extend(stdout.lines().filter_map(parse_cargo_json_line));
             fixes.extend(stdout.lines().flat_map(crate::fixit::parse_fixes));
@@ -125,6 +130,13 @@ pub fn parse_verification_output(
             diagnostics.extend(parse_tsc_text(stdout));
             diagnostics.extend(parse_tsc_text(stderr));
         }
+        ("typescript", VerifyKind::Lint) => match parse_eslint_json(stdout) {
+            Some(found) => diagnostics.extend(found),
+            None => {
+                diagnostics.extend(parse_colon_diagnostics(stderr));
+                diagnostics.extend(parse_colon_diagnostics(stdout));
+            }
+        },
         ("python", VerifyKind::Check) => {
             diagnostics.extend(parse_pyright_json(stdout));
         }

@@ -19,7 +19,7 @@
 //! test = ["python3", "-m", "pytest", "-q", "{filter}"]
 //! ```
 //!
-//! A `[commands.<language>]` entry (`test`, `check`, `lint` or `bench`) is the argv to run: it
+//! A `[commands.<language>]` entry (`test`, `check`, `lint`, `format` or `bench`) is the argv to run: it
 //! replaces the planned command and the planner's scope narrowing is not applied to it.
 //! `{filter}` stands for the test filter. Without the file, or without these keys, the planner
 //! behaves as it did.
@@ -34,7 +34,7 @@ use serde::Deserialize;
 use super::types::VerifyKind;
 
 const FILE_NAME: &str = "prod-code.toml";
-const KINDS: [&str; 4] = ["test", "check", "lint", "bench"];
+const KINDS: [&str; 5] = ["test", "check", "lint", "bench", "format"];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -56,6 +56,7 @@ fn kind_key(kind: VerifyKind) -> &'static str {
         VerifyKind::Check => "check",
         VerifyKind::Lint => "lint",
         VerifyKind::Bench => "bench",
+        VerifyKind::Format => "format",
     }
 }
 
@@ -66,7 +67,12 @@ impl RunConfig {
         let Ok(text) = std::fs::read_to_string(root.join(FILE_NAME)) else {
             return Self::default();
         };
-        match toml::from_str::<Self>(&text) {
+        Self::parse(&text)
+    }
+
+    /// The settings a `prod-code.toml` with this text gives.
+    pub(crate) fn parse(text: &str) -> Self {
+        match toml::from_str::<Self>(text) {
             Ok(config) => {
                 for (language, kinds) in &config.commands {
                     for kind in kinds.keys().filter(|kind| !KINDS.contains(&kind.as_str())) {
@@ -74,7 +80,7 @@ impl RunConfig {
                             language,
                             kind,
                             "prod-code.toml: [commands.{language}] names no such command; \
-                             use test, check, lint or bench"
+                             use test, check, lint, format or bench"
                         );
                     }
                 }
@@ -95,6 +101,11 @@ impl RunConfig {
         } else {
             Self::load(workspace)
         }
+    }
+
+    /// Whether the project chooses the Rust runner or toolchain.
+    pub(crate) fn sets_rust(&self) -> bool {
+        self.rust.runner.is_some() || self.rust.toolchain.is_some()
     }
 
     /// Whether the project names the command for `kind` in `language`.
@@ -154,7 +165,8 @@ impl RunConfig {
         if language != "rust" {
             return Ok(command);
         }
-        if !custom {
+        // Formatting compiles nothing, and `mitts fmt` takes one package at a time.
+        if !custom && command.get(1).is_none_or(|sub| sub != "fmt") {
             command = RustRunner::from_key(self.rust.runner.as_deref())?.argv(command)?;
         }
         if let Some(toolchain) = self.rust.toolchain.as_deref() {

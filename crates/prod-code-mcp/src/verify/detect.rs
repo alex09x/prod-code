@@ -149,6 +149,7 @@ pub fn detect_tools_under(project: &Path, workspace: &Path) -> ProjectTools {
     let mut tools = detect_tools(project);
     if project != workspace {
         tools.run = super::run_config::RunConfig::load_within(project, workspace);
+        tools.style = super::style::StyleTools::detect(project, workspace);
     }
     tools
 }
@@ -158,6 +159,7 @@ pub fn detect_tools(root: &Path) -> ProjectTools {
     let mut tools = ProjectTools {
         zig_test_step: has_zig_test_step(root),
         run: super::run_config::RunConfig::load(root),
+        style: super::style::StyleTools::detect(root, root),
         ..ProjectTools::default()
     };
     tools.java_gradle_wrapper = root.join("gradlew").is_file();

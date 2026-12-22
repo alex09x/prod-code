@@ -1,0 +1,112 @@
+# Checking the projects a change touched
+
+`plan_checks` and `verify_changed` are steps of `code_workflow`. They take changed
+files and the kinds of checks you want. prod-code finds the project of every file,
+chooses the commands and runs them on the build node. The caller cannot pass a
+command.
+
+```json
+{
+  "apply": true,
+  "timeout_ms": 300000,
+  "steps": [
+    {"id": "proposal", "tool": "preview", "args": {"edits": [
+      {"path": "crates/core/src/lib.rs", "old": "{ 1 }", "new": "{ 2 }"},
+      {"path": "svc-a/internal/calc/calc.go", "old": "return 1", "new": "return 2"}
+    ]}},
+    {"id": "write", "tool": "apply", "args": {"files": {"$ref": "proposal#/files"}}},
+    {"id": "checks", "tool": "verify_changed", "args": {
+      "files": {"$ref": "write#/touched"},
+      "checks": ["format", "check", "lint", "test"]
+    }}
+  ]
+}
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `files` | Up to 200 paths, or items of `changes` from a preview or an apply. A deleted or moved file is named by its old path and still goes to the project that had it |
+| `checks` | Any of `format`, `check`, `lint`, `test`. `plan_checks` takes all four when it is left out |
+| `scope` | `affected` (default), or `project` for everything in the projects that own the files |
+| `dependents` | `true` adds the Rust packages and Go packages that use the changed ones directly |
+| `filter` | A test name, passed to every selected test run |
+| `timeout_secs` | Limit of each command, 100 by default and at most 600 |
+
+`timeout_ms` limits the whole call. A plan with a `verify` or `verify_changed` step can
+set it up to 600000. Checks that have no time left are reported as `not_started`.
+
+## Seeing the plan first
+
+`plan_checks` takes the same arguments, needs no `apply` and runs nothing of the
+project. It only asks the node which tools it has.
+
+```json
+{"steps": [{"id": "plan", "tool": "plan_checks", "args": {
+  "files": ["svc-a/internal/calc/calc.go", "spec/api.proto"], "checks": ["test"]
+}}]}
+```
+
+- `paths`: the language and project of each file, and the checks that cover it.
+- `checks`: the project, the command, its `extent`, the selected `targets` and `tests`,
+  where the command comes from, the reason for it, and whether the node has the tool.
+- `skipped`: checks that are left out, with the reason.
+- `uncertain`: what the change may reach and these checks do not cover.
+
+## What runs
+
+A check covers the smallest part its tool can take. `extent` in the plan and in the
+results names it.
+
+| | `format` | `check` | `lint` | `test` |
+| --- | --- | --- | --- | --- |
+| Rust | `cargo fmt --check`, packages | `check`, packages | `clippy`, packages | packages, or one integration test target |
+| Go | `gofmt -l`, files | `go build`, packages | `golangci-lint` or `go vet`, packages | `go test`, packages |
+| Python | `ruff format` or `black`, files | `basedpyright`, files | `ruff check`, files | `pytest` or `unittest`, test files |
+| JavaScript, TypeScript | `prettier` or `biome`, files | `tsc --noEmit`, project | `eslint` or `biome`, files | Vitest and Jest: tests related to the files. Bun and Mocha: test files. `test` script: project |
+| C, C++ | `clang-format`, files | CMake, Meson or Make build, project | `clang-tidy`, source files | CTest or Meson, project |
+| Swift | `swiftformat` or `swift format`, files | `swift build` or Xcode, project | `swiftlint`, files | `swift test` of the target, or Xcode |
+
+Rust commands run with Mitts, or with Cargo when `prod-code.toml` says so. Python uses
+`uv run` in a uv project, and JavaScript the package manager of the lockfile. A format
+check changes no file. For languages with several formatters or linters it runs the one
+the project's files name. Without one, the check is `unsupported`.
+
+`[commands.<language>]` in `prod-code.toml` replaces a command as it does for
+`code_test`. It takes `format` besides `test`, `check`, `lint` and `bench`.
+
+A changed manifest or lockfile selects its whole nested project. At the root of the
+checkout that would be everything, so the plan reports it in `skipped` or `uncertain`
+and `scope: "project"` runs it. A changed Protobuf, OpenAPI, GraphQL or JSON Schema
+file selects the files in any language that name it, and the schemas that import it.
+Code that uses the contract without naming the file is not found. The plan says so,
+and generated code is not generated again.
+
+## Commands a change brings along
+
+A `prod-code.toml` that was edited through `code_workflow` or is in `files` does not
+choose commands. The version of the last commit is used. A test script that an edit
+put into `package.json` is not run and is reported as `refused`.
+
+Test code, build scripts and tool configuration still run as part of the checks, as
+they do for `code_test`.
+
+## Results
+
+Up to three projects are checked at a time. A failure in one does not stop the
+others. In Rust, Go, C, C++ and Swift, `lint` and `test` wait for `check` and are
+`not_started` when it fails.
+
+| `status` | Meaning |
+| --- | --- |
+| `passed`, `failed` | The tool ran to its end |
+| `no_tests_matched` | The filter or the named test file selected no test |
+| `no_tests` | The run succeeded and the code has no tests |
+| `tool_unavailable` | The node lacks the tool or its module, for example `pytest` |
+| `timed_out` | The command was stopped at `timeout_secs` |
+| `not_confirmed` | No answer came back. The command may still run |
+| `not_started` | An earlier check failed, or the time was over |
+
+Each result has the command, the platform of the node, the duration, test counts, up
+to 10 diagnostics and up to 5 failed tests with their output. The step is `ok` when
+every check that ran passed and none was `refused`. `no_tests` alone does not fail it.
+Otherwise the step is an error and still carries all results in `value`.

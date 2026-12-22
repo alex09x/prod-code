@@ -8,6 +8,9 @@
  */
 
 //! Bounded composition of investigation, guarded text edits and explicit verification.
+mod changed_checks;
+#[cfg(test)]
+mod changed_checks_tests;
 mod changes;
 mod metadata;
 #[cfg(test)]
@@ -143,12 +146,16 @@ fn prepare_arguments(root: &Path, tool: &str, args: &mut Value) -> Result<()> {
     {
         args_obj.insert("path".into(), json!(alias_path));
     }
+    let has_budget = args_obj.contains_key("budget_ms");
     // Always confine explicitly, including when the workflow selected its default root.
     args["workspace"] = json!(root);
     resolve_workspace_root(root, "code_definition", args)?;
-    args.as_object_mut()
-        .context("args must be an object")?
-        .remove("workspace");
+    let args_obj = args.as_object_mut().context("args must be an object")?;
+    args_obj.remove("workspace");
+    // The default budget of a lookup is no argument of the workflow's own steps.
+    if !has_budget && !tool.starts_with("code_") {
+        args_obj.remove("budget_ms");
+    }
     Ok(())
 }
 
@@ -180,6 +187,8 @@ async fn invoke_prepared(
         "preview" | "apply" | "rollback" | "verify" => {
             Box::pin(mutations::invoke(placement, remote, root, tool, args)).await
         }
+        "plan_checks" => Box::pin(changed_checks::plan(placement, remote, root, args)).await,
+        "verify_changed" => Box::pin(changed_checks::verify(placement, remote, root, args)).await,
         "read" => {
             let servers = changes::Servers { placement, remote };
             Box::pin(changes::read(&servers, root, args)).await

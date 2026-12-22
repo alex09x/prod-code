@@ -17,6 +17,7 @@ use crate::cluster::PlacementStore;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -125,6 +126,16 @@ impl Checkpoints {
             .collect();
         ids.sort_unstable_by(|a, b| b.cmp(a));
         ids
+    }
+
+    /// Every path the kept change sets wrote.
+    pub fn edited_paths(&self) -> BTreeSet<String> {
+        self.ids()
+            .iter()
+            .filter_map(|id| self.load(id).ok())
+            .flat_map(|checkpoint| checkpoint.files)
+            .flat_map(|file| std::iter::once(file.path).chain(file.to))
+            .collect()
     }
 
     pub fn list(&self, limit: usize) -> Value {
