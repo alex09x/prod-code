@@ -2,18 +2,22 @@
 
 ## Unreleased
 
+## v0.6.1
+
 ### Fixed
 - Gemini CLI registers the tools again. The argument `constructor` of `code_wrap_return` is now called `factory`, because its schema check rejects an object with a `constructor` key. The old name is still accepted (#2327).
 - A lookup by name answers at the current line when a merge moved the declaration and the index has not been rebuilt yet (#2343).
 - `search::search` finds the Rust function in a checkout that also has a Python method `search` (#2325).
 - A worker that has just restarted is used as soon as it answers. When none can serve a request, the error says whether they do not answer or lack the engine (#2326).
+- Rust refactorings work with Rust Intelligence 0.4.1 and later. That server waits at least 30 seconds before it indexes a small change, so tools that need references refused to run. The gateway now starts it with `RIDX_REINDEX_ON_SAVE=1` (#2346).
+- `code_convert_to_method` rewrites calls again with Rust Intelligence 0.4.0 and later. It had left them in the qualified form (#2346).
 
 ### Changed
 - CI restores one Mitts cache entry per OS and architecture, written only from main. The previous entries missed the current store layout, so every job compiled all its units (#2344).
-- CI tests with Rust Intelligence 0.4.2 instead of 0.3.30.
-- Updated tokio, rustls, serde, clap and other dependencies, the JavaScript parser `oxc` to 0.163.0 and `ra_ap_syntax` to 0.0.359.
-- The gateway starts Rust Intelligence with `RIDX_REINDEX_ON_SAVE=1`. Since 0.4.1 it otherwise waits at least 30 seconds before it indexes a small change, and refactorings that need references refused to run meanwhile.
-- `code_convert_to_method` rewrites calls with Rust Intelligence 0.4.0 and later. It left them in the qualified form, because those versions resolve a method that exists only in unsaved text after `minVersion` alone.
+- CI tests with Rust Intelligence 0.4.2 instead of 0.3.30 (#2346).
+- Updated tokio, rustls, serde, clap and other dependencies, the JavaScript parser `oxc` to 0.163.0 and `ra_ap_syntax` to 0.0.359 (#2349).
+
+Upgrade the workers before installing Rust Intelligence 0.4.1 or later on them.
 
 ## v0.6.0
 
