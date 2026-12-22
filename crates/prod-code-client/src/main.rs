@@ -53,7 +53,6 @@ async fn run_cli() -> Result<()> {
     if let Some(Commands::Ops(OpsCommands::Skill { action })) = &cli.command {
         return skill::run(*action);
     }
-    let explicit_remote = remote_typed;
     if let Some(result) = setup::early(&mut cli, &mut remote_typed).await {
         return result;
     }
@@ -227,7 +226,7 @@ async fn run_cli() -> Result<()> {
         _ => None,
     };
     startup.mark("macos_only_cgo");
-    let artifact_node = pin::artifact_node(&cli, &policy, cwd_root.as_deref(), explicit_remote)?;
+    let artifact_node = pin::artifact_node(&cli, &policy, cwd_root.as_deref());
     // Pinned status and shell commands need a live gateway, not the checkout's language server.
     let engine_for_pick = match cli.command.as_ref() {
         // An explicit Go command needs a Go worker even when the coordinator

@@ -49,7 +49,7 @@ pub use parse::{discover_auto_nodes_sync, parse_remotes, resolve_auto_remotes};
 pub use pick::{pick_node, pick_node_with, pick_pinned_node};
 pub use pin::{
     Endpoint, NodePolicy, PIN_ENV, PIN_RESUMED_ENV, PinMode, PinRequest, WORKSPACE_PIN_SOURCE,
-    resolve_policy, resolve_policy_with, workspace_pin,
+    name_workers, resolve_policy, resolve_policy_with, workspace_pin,
 };
 pub use pin_connect::{
     GatedConnection, confirm_gate, connect_gated, connect_gated_with, connect_gated_within,

@@ -247,7 +247,16 @@ async fn pull_uses_the_registered_executor_and_respects_overrides() {
             .args(["--list", "evidence/run"]);
         cmd
     };
-    for args in [&[][..], &["--remote", id], &["--pin-node", id]] {
+    for args in [
+        &[][..],
+        &["--remote", id],
+        &["--pin-node", id],
+        &["--remote", "builder"],
+        &["--pin-node", "builder"],
+        &["--remote", "builder", "--pin-node", "builder"],
+        &["--remote", id, "--pin-node", id],
+        &["--remote", "other,builder"],
+    ] {
         let output = run(args).output().await.unwrap();
         assert!(output.status.success(), "{args:?}: {output:?}");
         assert!(String::from_utf8_lossy(&output.stdout).contains("result.json"));
@@ -258,6 +267,28 @@ async fn pull_uses_the_registered_executor_and_respects_overrides() {
         .await
         .unwrap();
     assert!(single.status.success(), "{single:?}");
+    // An endpoint in the environment is a default: a pin that names a worker still selects it.
+    for (remote, args) in [
+        ("builder", &[][..]),
+        ("127.0.0.1:9", &["--pin-node", "builder"]),
+    ] {
+        let out = run(args)
+            .env("PROD_CODE_REMOTE", remote)
+            .output()
+            .await
+            .unwrap();
+        assert!(out.status.success(), "{remote} {args:?}: {out:?}");
+    }
+    let unknown = run(&["--pin-node", "biulder.invalid"])
+        .output()
+        .await
+        .unwrap();
+    assert!(!unknown.status.success());
+    let text = String::from_utf8_lossy(&unknown.stderr);
+    assert!(
+        text.contains("Registered workers: other, builder"),
+        "{text}"
+    );
     for flag in ["--remote", "--pin-node"] {
         let out = run(&[flag, "127.0.0.1:20001"]).output().await.unwrap();
         assert!(!out.status.success(), "{flag}: {out:?}");

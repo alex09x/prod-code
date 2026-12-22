@@ -129,31 +129,56 @@ fn valid_socket(path: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"/-._".contains(&b))
 }
 
-/// An explicit --remote bypasses coordinator discovery. A matching last
-/// executor can still be a worker ID whose transport is a private socket.
-pub(crate) fn route_artifact(addr: SocketAddr) -> Result<()> {
-    if std::env::var_os("HOME").is_none() {
-        return Ok(());
-    }
-    let dir = root()?;
-    if let Some(worker) = read(&dir)?.into_iter().find(|w| w.address() == addr) {
-        prod_code_protocol::transport::install_worker_routes(BTreeMap::from([(
-            addr,
-            worker.socket(&dir),
-        )]));
-    }
-    Ok(())
+/// The registered workers that a comma-separated `--remote` names, by name or by the address
+/// `node list` shows. `None` when an item is anything else: those endpoints are dialed directly.
+fn named(workers: &[Worker], spec: &str) -> Option<Vec<Worker>> {
+    let items = spec.split(',').map(str::trim).filter(|s| !s.is_empty());
+    let found: Vec<Worker> = items
+        .map(|item| {
+            workers
+                .iter()
+                .find(|w| w.name == item || w.address().to_string() == item)
+                .cloned()
+        })
+        .collect::<Option<_>>()?;
+    (!found.is_empty()).then_some(found)
 }
 
-pub(super) fn routes() -> Result<Option<String>> {
+/// Routes this process through the coordinator and returns the workers it may use. `remote` is
+/// an endpoint list given by the user: it is routed when every item names a registered worker,
+/// or when `pin` names one and `remote_typed` is false, as the environment is only a default.
+pub(super) fn routes(
+    remote: Option<&str>,
+    remote_typed: bool,
+    pin: Option<&str>,
+) -> Result<Option<String>> {
     if std::env::var_os("HOME").is_none() {
         return Ok(None);
     }
     let dir = root()?;
-    let mut workers = read(&dir)?;
-    if let Ok(name) = std::env::var("PROD_CODE_NODE") {
-        workers.retain(|w| w.name == name);
-        ensure!(!workers.is_empty(), "unknown registered worker {name}");
+    let mut workers = match read(&dir) {
+        // A direct endpoint does not need the registry.
+        Err(_) if remote.is_some() => return Ok(None),
+        other => other?,
+    };
+    prod_code_mcp::cluster::name_workers(
+        workers
+            .iter()
+            .map(|w| (w.name.clone(), w.address()))
+            .collect(),
+    );
+    match remote.map(|spec| named(&workers, spec)) {
+        Some(Some(chosen)) => workers = chosen,
+        Some(None) if remote_typed || pin.and_then(|p| named(&workers, p)).is_none() => {
+            return Ok(None);
+        }
+        Some(None) => {}
+        None => {
+            if let Ok(name) = std::env::var("PROD_CODE_NODE") {
+                workers.retain(|w| w.name == name);
+                ensure!(!workers.is_empty(), "unknown registered worker {name}");
+            }
+        }
     }
     if workers.is_empty() {
         return Ok(None);
@@ -281,6 +306,7 @@ pub async fn run(action: &Action) -> Result<()> {
                 return Ok(());
             }
             let online = supervisor::running(&dir).await;
+            let example = workers[0].name.clone();
             for worker in workers {
                 let status = if online {
                     let path = dir.join(format!("{}.status", worker.id));
@@ -311,9 +337,47 @@ pub async fn run(action: &Action) -> Result<()> {
                     status
                 );
             }
+            // On stderr: scripts read the list. The addresses look like endpoints but no
+            // process listens on them (#2357).
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "Select one by name or address: prod-code exec --pin-node {example} -- hostname\nThe addresses are routing IDs inside prod-code, not open ports."
+            );
         }
         Action::Serve => bail!("already serving"),
         Action::Config { .. } => unreachable!("preview returned before registry edits"),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remote_names_workers_only_when_every_item_is_one() {
+        let worker = |id, name: &str| Worker {
+            id,
+            name: name.into(),
+            ssh: Some(name.into()),
+            port: 9400,
+            engines: vec![],
+            remote_socket: None,
+        };
+        let all = [worker(20000, "alpha"), worker(20001, "beta")];
+        let ids = |spec| named(&all, spec).map(|w| w.iter().map(|w| w.id).collect::<Vec<_>>());
+        assert_eq!(ids("beta"), Some(vec![20001]));
+        assert_eq!(ids("127.0.0.1:20000"), Some(vec![20000]));
+        assert_eq!(ids(" beta , 127.0.0.1:20000,"), Some(vec![20001, 20000]));
+        for direct in [
+            "",
+            "gamma",
+            "beta:9400",
+            "127.0.0.1:9400",
+            "beta,127.0.0.1:9400",
+        ] {
+            assert_eq!(ids(direct), None, "{direct}");
+        }
+    }
 }

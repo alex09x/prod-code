@@ -16,6 +16,7 @@
 //! would run elsewhere fails with the reason instead.
 
 use std::net::{SocketAddr, ToSocketAddrs};
+use std::sync::OnceLock;
 
 use anyhow::{Result, anyhow, bail};
 
@@ -169,12 +170,38 @@ impl NodePolicy {
     }
 }
 
-/// The node policy for `req`, resolving names with the system resolver.
+/// The registered workers by name, set once at startup.
+static WORKERS: OnceLock<Vec<(String, SocketAddr)>> = OnceLock::new();
+
+/// Lets a pin name a registered worker, also one in a checkout's `prod-code.toml` (#2357).
+pub fn name_workers(workers: Vec<(String, SocketAddr)>) {
+    let _ = WORKERS.set(workers);
+}
+
+/// The node policy for `req`. A name is a registered worker's, or else one for the system
+/// resolver.
 pub fn resolve_policy(req: PinRequest<'_>) -> Result<NodePolicy> {
+    resolve_policy_among(req, WORKERS.get().map(Vec::as_slice).unwrap_or_default())
+}
+
+fn resolve_policy_among(
+    req: PinRequest<'_>,
+    workers: &[(String, SocketAddr)],
+) -> Result<NodePolicy> {
     resolve_policy_with(req, |item| {
+        if let Some((_, addr)) = workers.iter().find(|(name, _)| name == item) {
+            return Ok(vec![*addr]);
+        }
         item.to_socket_addrs()
             .or_else(|_| (item, 9400).to_socket_addrs())
             .map(Iterator::collect)
+    })
+    .map_err(|err| {
+        if workers.is_empty() {
+            return err;
+        }
+        let names: Vec<&str> = workers.iter().map(|(name, _)| name.as_str()).collect();
+        anyhow!("{err:#}. Registered workers: {}", names.join(", "))
     })
 }
 
