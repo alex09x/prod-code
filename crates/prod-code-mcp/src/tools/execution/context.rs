@@ -63,7 +63,7 @@ pub fn resolve_workspace_root(
     } else if let Some((_, raw)) = &hint {
         infer_workspace_from_hint(&configured, raw)?
     } else {
-        configured.clone()
+        super::nested::select(&configured, tool_name, args)?.unwrap_or_else(|| configured.clone())
     };
     let rewritten_hint = if !has_explicit_workspace
         && selected != configured

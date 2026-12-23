@@ -24,8 +24,7 @@ async fn navigation_and_grep_tools_select_divergent_sibling_worktrees_and_preser
     }
 
     let trees = DivergentWorktrees::create();
-    let (remote, seen_roots) =
-        dual_worktree_gateway(trees.primary.clone(), trees.sibling.clone()).await;
+    let (remote, seen_roots) = dual_worktree_gateway(trees.primary.clone()).await;
     let primary_str = trees.primary.to_string_lossy().into_owned();
     let sibling_str = trees.sibling.to_string_lossy().into_owned();
 

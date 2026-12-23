@@ -48,13 +48,14 @@ where
     } else {
         tool_name
     };
+    let chosen = arguments.get("workspace").is_some_and(|w| !w.is_null());
     let selected = crate::tools::resolve_workspace_root(workspace_root, selector, &mut arguments)?;
     let selected_policy = crate::cluster::pin_scope::effective_policy(&selected, policy)?;
     let home =
         std::fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
     let is_home = selected == home;
     let mut call_remote = crate::cluster::pin_scope::place_within(&selected_policy, *remote)?;
-    let outcome = crate::cluster::with_root_policy(
+    let mut outcome = crate::cluster::with_root_policy(
         &selected,
         selected_policy.clone(),
         call_under_policy(
@@ -71,6 +72,11 @@ where
     .await;
     if is_home {
         *remote = call_remote;
+    }
+    if let Ok(result) = &mut outcome
+        && let Some(note) = crate::tools::worktree_note(&home, &selected, tool_name, chosen)
+    {
+        result.content.push(McpContentItem::Text { text: note });
     }
     outcome
 }

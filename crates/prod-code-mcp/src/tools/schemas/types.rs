@@ -120,8 +120,8 @@ pub fn is_workspace_selectable(tool_name: &str) -> bool {
 }
 
 pub const WORKSPACE_SELECTOR_DESCRIPTION: &str = "Absolute path to the configured Git checkout \
-     or a sibling Git worktree of this repository; defaults to the MCP server's configured \
-     workspace.";
+     or a sibling Git worktree of this repository; defaults to the worktree inside the checkout \
+     that the call's path is in, else to the MCP server's configured workspace.";
 
 /// Symbol-addressable tools accept `symbol` instead of a position: advertise the property and
 /// stop requiring path/line/character, otherwise a schema-validating client cannot use the

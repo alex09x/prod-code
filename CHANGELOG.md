@@ -5,6 +5,9 @@
 ### Changed
 - `prod-code exec` exits with 125 when it has no exit code of the command to pass on: the command did not start, or the connection was lost while it ran. It exited with 1, like a command that failed. `prod-code exec --help` names the exit codes (#2398).
 
+### Fixed
+- A call about a file of a Git worktree inside the opened checkout, such as `.claude/worktrees/task`, runs in that worktree. Without `workspace`, the opened checkout's analyzer answered: `code_references`, `code_callers` and `code_callees` found nothing, `code_definition` stopped at the import, and `code_rename` renamed the declaration but not its uses. Absolute paths and paths relative to the opened checkout both work, in the MCP server and the CLI (#2402).
+
 ## v0.7.4
 
 ### Fixed

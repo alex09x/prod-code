@@ -29,7 +29,9 @@ mod issue_1811_tests;
 #[cfg(test)]
 mod issue_1814_tests;
 mod locks;
+mod nested;
 pub(crate) use self::budgets::navigation_deadline;
+pub use self::nested::worktree_note;
 mod positions;
 mod symbol_resolution;
 use self::budgets::{

@@ -15,6 +15,7 @@ pub mod filter_path;
 pub mod git;
 pub(crate) mod git_symlink;
 pub mod include;
+mod nested_worktree;
 pub mod participation;
 pub mod plan;
 pub mod pull;
@@ -44,6 +45,7 @@ pub use filter_path::{
     is_filesystem_root, is_fixture_path, is_synced_git_path, is_synced_git_path_with,
 };
 pub use include::SyncInclude;
+pub use nested_worktree::nested_worktree;
 pub use participation::{
     UploadExclusion, UploadExclusionReason, classify_upload_exclusions, stale_mirror_warning,
     sync_omission_warning, upload_exclusion_warning,
