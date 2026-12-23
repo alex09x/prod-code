@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:14e48bb2e5cd0ab9d7563e737977eb4207fa1db31a90706b075c1d7056553936 -->
-[English @ 14e48bb2](../README.md)
+<!-- translation-source: sha256:a6409b1925921d0b086973a479597300f2a05d43ddc41b81ac57986ba4c670ca -->
+[English @ a6409b19](../README.md)
 
 <p align="center">
   <picture>
@@ -133,18 +133,18 @@ MCP를 사용하려면 프로젝트 디렉터리에서 `PROD_CODE_REMOTE`를 설
 
 ## 인용 방법
 
-보관된 모든 버전을 함께 인용하려면 [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284)를 사용하세요. v0.7.4를 인용하려면 [CITATION.cff](../CITATION.cff)를 참조하거나 아래 BibTeX 항목을 복사하세요.
+보관된 모든 버전을 함께 인용하려면 [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284)를 사용하세요. v0.7.5를 인용하려면 [CITATION.cff](../CITATION.cff)를 참조하거나 아래 BibTeX 항목을 복사하세요.
 
 ```bibtex
-@software{panasenko_2026_25552500,
+@software{panasenko_2026_25557462,
   author       = {Panasenko, Alexander},
   title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
   month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {0.7.4},
-  doi          = {10.5281/zenodo.25552500},
-  url          = {https://doi.org/10.5281/zenodo.25552500},
+  version      = {0.7.5},
+  doi          = {10.5281/zenodo.25557462},
+  url          = {https://doi.org/10.5281/zenodo.25557462},
 }
 ```
 
