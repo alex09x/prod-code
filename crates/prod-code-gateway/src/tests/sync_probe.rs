@@ -333,6 +333,51 @@ async fn test_typescript_type_roots_survive_manifest_reconciliation_and_upload()
     );
 }
 
+/// A new client's probe leaves a config file nobody edited alone: with a new modification time it
+/// reads as a changed project, and the next session restarted the TypeScript server under every
+/// client that was using it (#2403).
+#[tokio::test]
+async fn a_probe_does_not_touch_an_unchanged_typescript_config() {
+    let storage = tempfile::tempdir().unwrap();
+    let workspace = storage.path().join("typescript-repo");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let written = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    for (name, text) in [
+        ("tsconfig.json", r#"{"include":["src"]}"#),
+        (
+            "jsconfig.json",
+            r#"{"compilerOptions":{"typeRoots":["types","node_modules/@types"]}}"#,
+        ),
+    ] {
+        let config = workspace.join(name);
+        std::fs::write(&config, text).unwrap();
+        let file = std::fs::File::options().write(true).open(&config).unwrap();
+        file.set_modified(written).unwrap();
+        let before = config.metadata().unwrap().modified().unwrap();
+        for _ in 0..2 {
+            let response = apply_sync_probe(
+                storage.path(),
+                &WorkspaceManager::new(),
+                SyncProbeRequest {
+                    client_workspace_root: "/tmp/typescript-repo".to_string(),
+                    base_workspace_name: Some("typescript-repo".to_string()),
+                    seed_from: None,
+                    files: vec![FileStamp {
+                        relative_path: name.to_string(),
+                        size: text.len() as u64,
+                        hash: content_hash(text.as_bytes()),
+                        is_executable: None,
+                    }],
+                },
+            )
+            .await;
+            assert!(response.missing.is_empty(), "{name}: {response:?}");
+        }
+        assert_eq!(config.metadata().unwrap().modified().unwrap(), before);
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
+    }
+}
+
 #[tokio::test]
 async fn test_typescript_config_remains_complete_when_stamp_write_fails() {
     let storage = tempfile::tempdir().unwrap();

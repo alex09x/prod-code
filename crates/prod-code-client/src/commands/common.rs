@@ -123,14 +123,9 @@ where
     let timeout = call_budget(tool, &args);
     let deadline = tokio::time::Instant::now() + timeout;
     let mut args = args;
-    let selector = if tool == "code_workflow" {
-        "code_definition"
-    } else {
-        tool
-    };
     let opened = root;
     let chosen = args.get("workspace").is_some_and(|w| !w.is_null());
-    let root = prod_code_mcp::tools::resolve_workspace_root(opened, selector, &mut args)?;
+    let root = prod_code_mcp::tools::select_checkout(opened, tool, &mut args)?;
     if let Some(note) = prod_code_mcp::tools::worktree_note(opened, &root, tool, chosen) {
         eprintln!("{note}");
     }

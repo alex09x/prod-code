@@ -43,13 +43,8 @@ where
         // limits where a copy is handed back.
         return crate::drop_copy::tool::handle_drop(*remote, workspace_root, &arguments).await;
     }
-    let selector = if tool_name == "code_workflow" {
-        "code_definition"
-    } else {
-        tool_name
-    };
     let chosen = arguments.get("workspace").is_some_and(|w| !w.is_null());
-    let selected = crate::tools::resolve_workspace_root(workspace_root, selector, &mut arguments)?;
+    let selected = crate::tools::select_checkout(workspace_root, tool_name, &mut arguments)?;
     let selected_policy = crate::cluster::pin_scope::effective_policy(&selected, policy)?;
     let home =
         std::fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
