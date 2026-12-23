@@ -323,14 +323,16 @@ async fn verification_falls_back_to_compatible_node() {
 #[tokio::test]
 async fn exec_errors_and_termination_are_reported() {
     let ws = workspace();
-    for (code, error, timed_out, expected) in [
-        (None, None, false, "killed"),
-        (None, None, true, "timed out"),
+    for (code, error, timed_out, expected, exits) in [
+        (Some(1), None, false, "exit 1", 1),
+        (None, None, false, "killed", 1),
+        (None, None, true, "timed out", 1),
         (
             Some(1),
             Some("cannot start sample"),
             false,
             "Error: remote exec failed: cannot start sample",
+            125,
         ),
     ] {
         let node = Node::start("", code, error, timed_out).await;
@@ -341,7 +343,7 @@ async fn exec_errors_and_termination_are_reported() {
             false,
         )
         .await;
-        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.status.code(), Some(exits), "{}", err(&output));
         assert_eq!(out(&output), "");
         assert!(err(&output).contains(expected), "{}", err(&output));
         if error.is_none() {
@@ -349,6 +351,24 @@ async fn exec_errors_and_termination_are_reported() {
             assert!(err(&output).contains("(sample-platform)"));
         }
         assert_eq!(node.calls.lock().unwrap()[0].command, ["sample"]);
+    }
+}
+
+/// No node answers, so the command never ran; other commands keep exit code 1 (#2398).
+#[tokio::test]
+async fn exec_without_a_node_exits_125() {
+    let ws = workspace();
+    let closed = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().to_string()
+    };
+    let pinned = ["exec", "--pin-node", &closed, "--", "sample"];
+    let (unpinned, check) = (["exec", "--", "sample"], ["check"]);
+    for (args, exits) in [(&pinned[..], 125), (&unpinned[..], 125), (&check[..], 1)] {
+        let output = cli(&ws, &closed, args, false).await;
+        assert_eq!(output.status.code(), Some(exits), "{}", err(&output));
+        assert_eq!(out(&output), "");
+        assert!(err(&output).starts_with("Error: "), "{}", err(&output));
     }
 }
 
@@ -400,26 +420,30 @@ async fn malformed_environment_and_shadow_input_refuse_before_exec() {
     let ws = workspace();
     ws.write("bad.json", "{");
     let node = Node::start("", Some(0), None, false).await;
-    for (args, expected) in [
+    for (args, expected, exits) in [
         (
             vec!["exec", "--env", "BROKEN", "--", "sample"],
             "--env takes KEY=VALUE, got `BROKEN`",
+            125,
         ),
         (
             vec!["check", "--env", "BROKEN"],
             "--env takes KEY=VALUE, got `BROKEN`",
+            1,
         ),
         (
             vec!["check", "--fix", "--path", "absent"],
             "/absent does not exist",
+            1,
         ),
         (
             vec!["shadow-run", "bad.json", "--", "sample"],
             "bad.json is not JSON",
+            1,
         ),
     ] {
         let output = cli(&ws, &node.addr.to_string(), &args, false).await;
-        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.status.code(), Some(exits));
         assert!(err(&output).contains(expected), "{}", err(&output));
         assert_eq!(out(&output), "");
     }

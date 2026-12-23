@@ -1813,7 +1813,7 @@ async fn cli_exec_accepts_env_flag_and_passes_to_remote() {
         &["exec", "--env", "NOEQUALS", "--", "cargo", "test"],
     )
     .await;
-    assert_eq!(bad.status.code(), Some(1));
+    assert_eq!(bad.status.code(), Some(125));
     assert!(
         stderr_of(&bad).contains("--env takes KEY=VALUE"),
         "{}",

@@ -147,6 +147,10 @@ pub enum RunCommands {
     },
     /// Run a build/test/lint command on the remote gateway inside this checkout's server copy:
     /// prod-code exec -- mitts test -p my-crate
+    ///
+    /// Exit code: the command's own, or 1 when it was killed or timed out. 125 when prod-code
+    /// has no exit code to pass on, because the command did not start or the connection was
+    /// lost while it ran.
     Exec {
         /// Kill the command after this many seconds (0 = server default, 1 hour).
         #[arg(long, default_value_t = 0)]

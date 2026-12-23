@@ -35,7 +35,8 @@ use workspace::*;
 
 #[tokio::main]
 async fn main() {
-    if let Err(e) = run_cli().await {
+    let mut failure_code = 1;
+    if let Err(e) = run_cli(&mut failure_code).await {
         eprintln!("Error: {e:#}");
         eprintln!(
             "\n💡 If this is an unexpected error or a bug in prod-code, please report it:\n\
@@ -43,13 +44,15 @@ async fn main() {
              - On GitHub: https://github.com/alex09x/prod-code/issues (manually remove hostnames, LAN addresses, home paths, and credentials before posting)\n\
              - A Rust answer that misses or gets wrong what is in the code comes from Rust Intelligence: also report it at https://github.com/alex09x/rust-intelligence/issues with the command, what came back, what you expected and a minimal reproduction"
         );
-        std::process::exit(1);
+        std::process::exit(failure_code);
     }
 }
 
-async fn run_cli() -> Result<()> {
+/// Runs the command line; `failure_code` becomes what the process exits with on an error.
+async fn run_cli(failure_code: &mut i32) -> Result<()> {
     let mut startup = QueryTiming::labelled("startup");
     let (mut cli, mut remote_typed, drop) = cli::argv::parse_any(env::args().collect());
+    *failure_code = cli::failure_code(cli.command.as_ref());
     if let Some(Commands::Ops(OpsCommands::Skill { action })) = &cli.command {
         return skill::run(*action);
     }

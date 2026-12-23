@@ -43,3 +43,15 @@ pub enum Commands {
     #[command(flatten)]
     Members(MemberCommands),
 }
+
+/// What `prod-code exec` exits with when it has no exit code of the command to pass on. GNU
+/// `env` and `docker run` use the same code when they fail themselves (#2398).
+const EXEC_WITHOUT_RESULT: i32 = 125;
+
+/// What the client exits with when it fails before `command` gave a result.
+pub fn failure_code(command: Option<&Commands>) -> i32 {
+    match command {
+        Some(Commands::Run(RunCommands::Exec { .. })) => EXEC_WITHOUT_RESULT,
+        _ => 1,
+    }
+}

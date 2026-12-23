@@ -73,3 +73,13 @@ fn exec_help_example_uses_the_default_rust_runner() {
     assert!(help.contains("mitts test -p my-crate"), "{help}");
     assert!(!help.contains("cargo test"), "{help}");
 }
+
+#[test]
+fn exec_help_names_the_exit_code_of_a_command_without_a_result() {
+    let help = long_help(&["exec"]);
+    assert!(help.contains("Exit code: the command's own"), "{help}");
+    assert!(
+        help.contains("125 when prod-code has no exit code"),
+        "{help}"
+    );
+}

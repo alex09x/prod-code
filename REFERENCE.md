@@ -482,6 +482,11 @@ workspace view. Isolation from primary analyzer caches is therefore not universa
 **Builds and tests run on the node**, in the workspace's own `target/`, which stays warm
 between runs. Files a command changes are written back into your checkout.
 
+`prod-code exec` exits with the command's own exit code, or with 1 when the command was killed or
+timed out. It exits with 125 when it has no exit code to pass on: the command did not start (no
+node answered, or the node refused it), or the connection was lost while it ran. The message on
+`stderr` says which.
+
 Remote exec mirrors source inputs, not the local `.git` database. Git-history commands such as
 `git log` and `git shortlog` therefore cannot inspect the originating checkout remotely; run
 those commands in the local checkout. Use Mitts for supported remote Rust builds and tests.
