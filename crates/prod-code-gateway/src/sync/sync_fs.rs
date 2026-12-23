@@ -296,6 +296,11 @@ pub async fn apply_sync_probe(
         if content.len() as u64 != stamp.size || content_hash(&content) != stamp.hash {
             continue;
         }
+        // Writing the same text again would change the file's time, and the next session would
+        // take that for an edited project and restart the language server (#2403).
+        if crate::ts_cache::seed::coordinate_tsconfig_content(&content).is_none() {
+            continue;
+        }
         if let Err(error) = crate::sync::file_write::write_synced_file_for_workspace(
             &target,
             &config_path,
