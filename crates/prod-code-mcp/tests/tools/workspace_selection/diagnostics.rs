@@ -30,9 +30,7 @@ pub(super) fn diagnostics_from_file_content(params: &serde_json::Value) -> serde
 }
 
 async fn sibling_only_error_gateway(trees: &DivergentWorktrees) -> SocketAddr {
-    dual_worktree_gateway(trees.primary.clone(), trees.sibling.clone())
-        .await
-        .0
+    dual_worktree_gateway(trees.primary.clone()).await.0
 }
 
 #[test]

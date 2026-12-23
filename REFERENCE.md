@@ -288,6 +288,13 @@ resolve against that worktree. Omitting `workspace` uses the MCP session's confi
 workspace. For these calls, use filesystem paths without `..` components; file URIs are
 not accepted.
 
+A worktree inside the opened checkout, such as `.claude/worktrees/task`, needs no `workspace`:
+a call that names one of its files, by an absolute path or a path relative to the opened
+checkout, runs in that worktree. Navigation, refactoring, diagnostics, tests and commands do
+this. The answer names the worktree when its paths are relative to it. A call that names only a
+symbol still searches the opened checkout. The `steps` of `code_workflow` run in one checkout, so
+for a nested worktree they need its `workspace`.
+
 `code_source` and `prod-code source <path> --line N --context K` read checkout files
 directly with the existing byte limit and line window; their language server is not
 required. External library and SDK paths retain gateway routing and access checks.

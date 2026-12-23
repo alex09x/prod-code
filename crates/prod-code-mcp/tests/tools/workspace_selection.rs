@@ -386,3 +386,5 @@ mod diagnostics;
 mod fixture;
 #[path = "workspace_selection/navigation.rs"]
 mod navigation;
+#[path = "workspace_selection/nested.rs"]
+mod nested;

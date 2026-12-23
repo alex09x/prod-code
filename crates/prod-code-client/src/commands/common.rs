@@ -128,7 +128,12 @@ where
     } else {
         tool
     };
-    let root = prod_code_mcp::tools::resolve_workspace_root(root, selector, &mut args)?;
+    let opened = root;
+    let chosen = args.get("workspace").is_some_and(|w| !w.is_null());
+    let root = prod_code_mcp::tools::resolve_workspace_root(opened, selector, &mut args)?;
+    if let Some(note) = prod_code_mcp::tools::worktree_note(opened, &root, tool, chosen) {
+        eprintln!("{note}");
+    }
     let policy = prod_code_mcp::cluster::policy_for_root(&root)?;
     let remote = prod_code_mcp::cluster::place_within(&policy, remote)?;
     prod_code_mcp::cluster::with_root_policy(&root, policy.clone(), async {

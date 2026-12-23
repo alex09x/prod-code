@@ -11,7 +11,7 @@
 use super::*;
 use std::path::{Path, PathBuf};
 
-const PRIMARY_LIB: &str = "\
+pub(super) const PRIMARY_LIB: &str = "\
 pub trait PrimarySuper {}
 pub trait TargetTrait: PrimarySuper {}
 pub struct PrimaryImpl;
@@ -28,7 +28,7 @@ pub fn caller_primary() -> i32 {
 }
 ";
 
-const SIBLING_LIB: &str = "\
+pub(super) const SIBLING_LIB: &str = "\
 pub trait SiblingSuper {}
 pub trait TargetTrait: SiblingSuper {}
 pub struct SiblingImpl;
@@ -82,10 +82,9 @@ impl DivergentWorktrees {
     }
 }
 
-pub(super) async fn dual_worktree_gateway(
-    primary: PathBuf,
-    sibling: PathBuf,
-) -> (SocketAddr, WorkspaceRootLog) {
+/// A gateway that answers every checkout other than `primary` with [`SIBLING_LIB`]'s symbols,
+/// at that checkout's own path.
+pub(super) async fn dual_worktree_gateway(primary: PathBuf) -> (SocketAddr, WorkspaceRootLog) {
     let roots: WorkspaceRootLog = Arc::default();
     let recorded = Arc::clone(&roots);
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -96,10 +95,9 @@ pub(super) async fn dual_worktree_gateway(
                 return;
             };
             let primary = primary.clone();
-            let sibling = sibling.clone();
             let recorded = Arc::clone(&recorded);
             tokio::spawn(async move {
-                let _ = serve_dual_worktree(socket, primary, sibling, recorded).await;
+                let _ = serve_dual_worktree(socket, primary, recorded).await;
             });
         }
     });
@@ -109,7 +107,6 @@ pub(super) async fn dual_worktree_gateway(
 async fn serve_dual_worktree(
     socket: TcpStream,
     primary: PathBuf,
-    sibling: PathBuf,
     recorded: WorkspaceRootLog,
 ) -> anyhow::Result<()> {
     let mut framed = Framed::new(socket, ProdCodeCodec::new());
@@ -209,12 +206,11 @@ async fn serve_dual_worktree(
                     .get("params")
                     .cloned()
                     .unwrap_or(serde_json::Value::Null);
-                let is_sibling = active_root == sibling;
-                let root = if is_sibling { &sibling } else { &primary };
+                let is_sibling = active_root != primary;
                 let result = if method == "textDocument/diagnostic" {
                     super::diagnostics::diagnostics_from_file_content(&params)
                 } else {
-                    lsp_answer_for_worktree(root, is_sibling, method, &params)
+                    lsp_answer_for_worktree(&active_root, is_sibling, method, &params)
                 };
                 let reply = serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result });
                 framed

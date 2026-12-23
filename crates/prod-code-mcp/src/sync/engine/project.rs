@@ -196,7 +196,8 @@ impl<'a> EngineProjects<'a> {
 /// The checkout a local file outside `root` belongs to: the nearest ancestor that is a git
 /// checkout, or else the nearest with a manifest the gateway keys on (as the command line picks
 /// a file's checkout). `None` for a file under `root`, one that does not exist here (a path only
-/// the node has), or one no checkout holds.
+/// the node has), or one no checkout holds. A call about a file of a worktree inside `root` has
+/// that worktree as its root already ([`crate::sync::nested_worktree`], #2402).
 pub fn other_checkout(root: &Path, file: &Path) -> Option<PathBuf> {
     let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let file = std::fs::canonicalize(file).ok()?;
