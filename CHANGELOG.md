@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- A new client no longer restarts the TypeScript server for everyone on the same checkout. The gateway rewrote an unchanged `tsconfig.json` or `jsconfig.json` at every sync check, and the next session read the new file time as a changed project (#2403).
+- The short forms of `code_workflow` (`symbol` and `grep`) work in a TypeScript project. The server added a `budget_ms` of its own to the call and then refused it as unknown (#2404).
+
 ## v0.7.5
 
 ### Changed
