@@ -110,6 +110,29 @@ A released dependency bump remains a version/lockfile change followed by the con
 existing checks. Do not add tests of the dependency's own algorithms or an extra audit unless
 the requested work includes that scope.
 
+## Release pull requests
+
+A release pull request carries the label `release` and changes four files:
+
+- `Cargo.toml`: the workspace version.
+- `Cargo.lock`: the versions of the workspace's own packages.
+- `server.json`: the version for the MCP Registry. The release check refuses one that differs
+  from the tag.
+- `CHANGELOG.md`: a `## vX.Y.Z` heading between `## Unreleased` and the entries below it.
+
+Take the list of changes from the history of `main` since the newest version tag. Entries under
+`## Unreleased` stay as they are. Add one only for a merged change that a user notices and that
+has no entry yet. A release with fixes alone raises the patch number; a new tool, command or
+option raises the minor number.
+
+`CITATION.cff` and the citation in the READMEs name the archive of a published version, so they
+stay unchanged here. A new version gets its DOI after its release is archived. A separate pull
+request then changes the version, the date and the DOI together.
+
+The tag publishes the release, as [GitHub Actions](docs/github-actions.md#tag-releases-and-dry-runs)
+describes. Publishing `server.json` to the MCP Registry is a step of its own and needs the
+maintainer's approval for each version.
+
 ## Labels
 
 Every issue and every pull request is labelled when it is opened, not later:
