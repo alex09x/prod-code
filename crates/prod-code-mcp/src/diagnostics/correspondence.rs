@@ -77,6 +77,102 @@ pub(super) fn whole_snapshot_embedding(before: &str, after: &str, file: &str) ->
         .eq(after.lines().filter(significant))
 }
 
+/// Bracket depth ignoring comments and single-line strings; `None` when a line has an
+/// unterminated string (a regex literal or other construct we cannot lex).
+fn lexical_depth(text: &str, hash_comments: bool, reject_slash: bool) -> Option<i64> {
+    let mut stack: Vec<char> = Vec::new();
+    for line in text.lines() {
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '{' | '(' | '[' => stack.push(c),
+                '}' | ')' | ']' => {
+                    let open = match c {
+                        '}' => '{',
+                        ')' => '(',
+                        _ => '[',
+                    };
+                    if stack.pop() != Some(open) {
+                        return None;
+                    }
+                }
+                '#' if hash_comments => break,
+                '/' if !hash_comments && chars.peek() == Some(&'/') => break,
+                // A lone slash may start a regex literal we cannot lex.
+                '/' if reject_slash => return None,
+                '"' | '\'' => loop {
+                    match chars.next()? {
+                        '\\' => {
+                            chars.next();
+                        }
+                        q if q == c => break,
+                        _ => {}
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+    Some(stack.len() as i64)
+}
+
+/// An edit that only appends whole lines after a lexically closed old text: every old line
+/// keeps its number and no old line can fall into a new scope. `None` when it is not one.
+pub(super) fn appended_lines(before: &str, after: &str, file: &str) -> Option<Vec<Option<u32>>> {
+    let language = language_id_for_path(Path::new(file));
+    let python = language == "python";
+    // Only languages whose scopes end with a bracket or a dedent; `end`-terminated ones
+    // (Ruby, Lua, ...) can be completed by appended lines.
+    if !python
+        && !matches!(
+            language,
+            "typescript"
+                | "typescriptreact"
+                | "javascript"
+                | "javascriptreact"
+                | "go"
+                | "c"
+                | "cpp"
+                | "java"
+                | "kotlin"
+                | "csharp"
+                | "swift"
+        )
+    {
+        return None;
+    }
+    let reject_slash = matches!(
+        language,
+        "typescript" | "typescriptreact" | "javascript" | "javascriptreact"
+    );
+    let closed = before.ends_with('\n')
+        && after.len() > before.len()
+        && after.starts_with(before)
+        && !before.contains("\\\n")
+        && !before.contains("\\\r\n")
+        && !["`", "\"\"\"", "'''", "/*"]
+            .iter()
+            .any(|marker| before.contains(marker));
+    if !closed || lexical_depth(before, python, reject_slash)? != 0 {
+        return None;
+    }
+    // Indentation scopes close only when the appended code starts at column 0.
+    if python {
+        let first = after[before.len()..]
+            .lines()
+            .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))?;
+        if first.starts_with([' ', '\t']) {
+            return None;
+        }
+    }
+    let old = before.lines().count();
+    Some(
+        (0..after.lines().count())
+            .map(|i| (i < old).then_some(i as u32 + 1))
+            .collect(),
+    )
+}
+
 /// Whether `after` differs from `before` only inside lines, without touching their lexical
 /// shape, as a rename's edits do (#1491). There are as many lines, no line continuation, and
 /// each changed line keeps its sequence of brackets, quotes and comment markers. No scope can

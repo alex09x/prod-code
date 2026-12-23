@@ -11,7 +11,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use crate::diagnostics::correspondence::{
-    in_line_token_edit, old_range, same_lines, unchanged_lines, whole_snapshot_embedding,
+    appended_lines, in_line_token_edit, old_range, same_lines, unchanged_lines,
+    whole_snapshot_embedding,
 };
 pub use crate::diagnostics::ident::mentions_identifier;
 use crate::diagnostics::parse::{INVALID_DIAGNOSTICS, classify_hallucination};
@@ -59,6 +60,9 @@ pub fn set_aside_preexisting(
         || whole_snapshot_embedding(before_text, text, &report.file)
     {
         unchanged_lines(before_text, text)
+    } else if let Some(lines) = appended_lines(before_text, text, &report.file) {
+        // Whole lines appended after a closed text: old lines keep their numbers and scopes.
+        lines
     } else if in_line_token_edit(before_text, text) {
         // Edits inside lines that keep every line's shape, as a rename's: an untouched line is
         // the same line, so its unchanged error is the file's own (#1491).
