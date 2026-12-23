@@ -287,12 +287,16 @@ fn a_workflow_call_lasts_as_long_as_its_timeout_ms_and_a_margin() {
         budget("code_workflow", json!({"timeout_ms": u64::MAX})),
         MAX_TOOL_CALL_TIMEOUT
     );
-    for absent in [
+    for absent_or_short in [
         json!({}),
         json!({"timeout_ms": 0}),
         json!({"timeout_ms": "9"}),
+        json!({"timeout_ms": 30_000}),
     ] {
-        assert_eq!(budget("code_workflow", absent), MCP_TOOL_CALL_TIMEOUT);
+        assert_eq!(
+            budget("code_workflow", absent_or_short),
+            MCP_TOOL_CALL_TIMEOUT
+        );
     }
     assert_eq!(MCP_TOOL_CALL_TIMEOUT, secs(150));
 }

@@ -71,7 +71,7 @@ pub(super) fn tool() -> McpTool {
                 "workspace":{"type":"string","description":"Configured workspace or a sibling Git worktree; selected once for all steps."},
                 "outputs":{"type":"array","maxItems":16,"items":{"type":"string"},"description":"Step IDs whose values should reach the agent; defaults to the last step."},
                 "max_bytes":{"type":"integer","minimum":4096,"maximum":65536,"default":24000,"description":"JSON report budget; structured:true opts into an additional full structuredContent representation."},
-                "timeout_ms":{"type":"integer","minimum":1,"maximum":600000,"default":30000,"description":"Overall response budget: at most 60000 for investigations, 120000 with apply:true or a preview with validate:true or a refactoring, 600000 with a verify or verify_changed step; remote checks may need explicit timeouts and can outlive cancelled waiting."},
+                "timeout_ms":{"type":"integer","minimum":1,"maximum":600000,"default":30000,"description":"Overall response budget: at most 60000 for investigations, 120000 with apply:true or a preview with validate:true or a refactoring, 600000 with a verify or verify_changed step. A plan with more than 240000 that is still running after 240 s answers with a run ID, and code_run_result returns its report; remote checks may need explicit timeouts and can outlive cancelled waiting."},
                 "steps": steps
             }
         }),

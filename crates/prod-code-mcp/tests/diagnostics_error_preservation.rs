@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+#[path = "diagnostics_error_preservation/added_code.rs"]
+mod added_code;
 #[path = "diagnostics_error_preservation/aliases.rs"]
 mod aliases;
 #[path = "diagnostics_error_preservation/compiler.rs"]

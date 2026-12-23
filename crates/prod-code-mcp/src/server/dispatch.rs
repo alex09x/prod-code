@@ -105,7 +105,8 @@ pub(crate) fn tool_error_text(error: &anyhow::Error) -> String {
 /// When caller provides `timeout_secs` (> 0), that timeout governs execution with a small margin,
 /// clamped to `MAX_TOOL_CALL_TIMEOUT` (24h).
 /// Otherwise falls back to `MCP_TOOL_CALL_TIMEOUT` (150s).
-/// A `code_workflow` call is bounded by its plan's top-level `timeout_ms` plus the same margin.
+/// A `code_workflow` call is bounded by its plan's top-level `timeout_ms` plus the same margin. It
+/// gets no less than the default: a plan's own time starts after its workspace and node are chosen.
 pub fn resolve_tool_call_timeout(tool: &str, arguments: &serde_json::Value) -> std::time::Duration {
     if tool == "code_workflow" {
         return arguments
@@ -113,7 +114,8 @@ pub fn resolve_tool_call_timeout(tool: &str, arguments: &serde_json::Value) -> s
             .and_then(|v| v.as_u64())
             .filter(|&m| m > 0)
             .map(|ms| {
-                std::time::Duration::from_millis(ms.saturating_add(5000)).min(MAX_TOOL_CALL_TIMEOUT)
+                std::time::Duration::from_millis(ms.saturating_add(5000))
+                    .clamp(MCP_TOOL_CALL_TIMEOUT, MAX_TOOL_CALL_TIMEOUT)
             })
             .unwrap_or(MCP_TOOL_CALL_TIMEOUT);
     }
