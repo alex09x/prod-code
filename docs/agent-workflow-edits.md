@@ -88,6 +88,12 @@ to 120000 for such a preview. When the analyzers do not answer in time, the prev
 is returned with `accepted: null` and the reason. The analyzers still see deleted
 and moved files at their old paths, and `still_visible` names those.
 
+Errors that a file had before the edit do not count against it. Outside Rust, an
+error is an old one when the same code gives the same message in the same function,
+class or other named block, wherever the edit moved it. An error about a module that
+is not installed is also an old one when the edit changed its import line. A second
+copy of an old error is new, and so is an old message on a changed line.
+
 Review the preview in one call if a decision depends on seeing its diff. An
 explicit combined call can preview and apply an already-authorized change, but
 the internal preview is not a human approval checkpoint.

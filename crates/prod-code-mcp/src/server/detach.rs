@@ -13,7 +13,8 @@
 //! A host gives one tool call a few minutes (300 s is common) whatever `timeout_secs` says, then
 //! cancels it, and the run's result was lost with it. A command tool (`code_exec`, `code_test`,
 //! …) that is still running when its detach window ends is answered with a run ID instead; the
-//! run goes on in this process, and `code_run_result` returns its result once it has one.
+//! run goes on in this process, and `code_run_result` returns its result once it has one. So is
+//! a `code_workflow` with a `verify` or `verify_changed` step.
 
 use std::collections::HashMap;
 use std::future::Future;

@@ -14,7 +14,7 @@ use prod_code_mcp::replace_constructor::{
 };
 use prod_code_testkit::{ScriptedGateway, Workspace};
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
+use std::{collections::BTreeMap, fs, path::Path, process::Command, sync::Mutex};
 
 pub fn run(root: &Path, argv: &[&str]) -> Value {
     let output = Command::new(argv[0])
@@ -110,6 +110,35 @@ pub fn bytes(root: &Path, text: &str) -> Value {
     json!({"utf8": text, "sha256": hash["stdout"].as_str().unwrap().split_whitespace().next().unwrap()})
 }
 
+/// An error that names the size of the text it is about, so that after an edit it is a new one.
+/// It does NOT certify generated code: compiler and runtime results do that separately.
+#[derive(Default)]
+pub struct Sentinel(Mutex<BTreeMap<String, usize>>);
+
+impl Sentinel {
+    /// A gateway's answer to what opens or changes a document and to a pull of its diagnostics.
+    pub fn answer(&self, method: &str, params: &Value) -> Value {
+        let document = &params["textDocument"];
+        let uri = document["uri"].as_str().unwrap_or_default();
+        let mut sizes = self.0.lock().unwrap();
+        let text = match method {
+            "textDocument/didOpen" => &document["text"],
+            "textDocument/didChange" => &params["contentChanges"][0]["text"],
+            "textDocument/diagnostic" => {
+                let size = sizes.get(uri).copied().unwrap_or_default();
+                return json!({"kind":"full", "items":[{
+                    "range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},
+                    "severity":1,"message":format!("scripted transport sentinel for {size} bytes")}]});
+            }
+            _ => return Value::Null,
+        };
+        if let Some(text) = text.as_str() {
+            sizes.insert(uri.into(), text.len());
+        }
+        Value::Null
+    }
+}
+
 pub async fn transform(
     ws: &Workspace,
     ext: &str,
@@ -129,28 +158,11 @@ pub async fn transform(
         .count();
     let target_len = target.len();
     let reference_uri = uri.clone();
-    let texts = std::sync::Mutex::new(std::collections::BTreeMap::<String, String>::new());
-    // Exact fixture reference, plus an explicit diagnostic sentinel. This script does NOT
-    // certify generated code: before/after compiler and runtime results do that separately.
+    let sentinel = Sentinel::default();
     let gateway = ScriptedGateway::start(move |method, params| match method {
-        "textDocument/didOpen" => {
-            texts.lock().unwrap().insert(params["textDocument"]["uri"].as_str().unwrap().into(),
-                params["textDocument"]["text"].as_str().unwrap().into());
-            Value::Null
-        },
-        "textDocument/didChange" => {
-            if let Some(text) = params["contentChanges"][0]["text"].as_str() {
-                texts.lock().unwrap().insert(params["textDocument"]["uri"].as_str().unwrap().into(), text.into());
-            }
-            Value::Null
-        },
         "textDocument/references" => json!([{"uri": reference_uri,
             "range": {"start": {"line": line, "character": character}, "end": {"line": line, "character": character + target_len}}}]),
-        "textDocument/diagnostic" => json!({"kind":"full", "items":[{
-            "range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},
-            "severity":1,"message":format!("scripted transport only, {} bytes; execute compiler separately",
-                texts.lock().unwrap().get(params["textDocument"]["uri"].as_str().unwrap()).map_or(0, String::len))}]}),
-        _ => Value::Null,
+        _ => sentinel.answer(method, params),
     }).await;
     let file = ws.root().join(format!("main.{ext}"));
     match mode {

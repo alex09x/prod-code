@@ -48,7 +48,7 @@ pub fn execution_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_run_result".to_string(),
-            description: "The result of a long command run (code_exec, code_test, code_check, code_lint, code_benchmarks, code_coverage) that answered with a run ID because it was still running after its detach window. Returns the run's result once it has finished, as the original call would have; otherwise says it is still running. Each call waits up to `wait_secs`."
+            description: "The result of a long command run (code_exec, code_test, code_check, code_lint, code_benchmarks, code_coverage, or code_workflow with a longer `timeout_ms`) that answered with a run ID because it was still running after its detach window. Returns the run's result once it has finished, as the original call would have; otherwise says it is still running. Each call waits up to `wait_secs`."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",

@@ -35,6 +35,11 @@ command.
 `timeout_ms` limits the whole call. A plan with a `verify` or `verify_changed` step can
 set it up to 600000. Checks that have no time left are reported as `not_started`.
 
+MCP clients end a call after a few minutes. When `timeout_ms` is above 240000 and the
+plan is still running after 240 seconds, the call answers with a run ID. The plan goes
+on, and `code_run_result` with this ID returns its report. The server setting
+`PROD_CODE_DETACH_SECS` changes the 240 seconds.
+
 ## Seeing the plan first
 
 `plan_checks` takes the same arguments, needs no `apply` and runs nothing of the

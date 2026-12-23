@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use crate::diagnostics::blocks::{Side, pair_same_errors};
 use crate::diagnostics::correspondence::{
     in_line_token_edit, old_range, same_lines, unchanged_lines, whole_snapshot_embedding,
 };
@@ -38,6 +39,13 @@ pub fn refresh_hallucinations(report: &mut DiagnosticsReport) {
         .collect();
 }
 
+pub(super) fn recount(report: &mut DiagnosticsReport) {
+    let severities = || report.items.iter().map(|d| d.severity.as_str());
+    report.errors = severities().filter(|s| *s == "error").count();
+    report.warnings = severities().filter(|s| *s == "warning").count();
+    refresh_hallucinations(report);
+}
+
 pub(crate) fn unchecked(d: &DocDiagnostic) -> bool {
     matches!(d.code.as_deref(), Some(code) if code == prod_code_protocol::ANALYZER_PANIC_CODE
         || code == UNLINKED_FILE || code == INVALID_DIAGNOSTICS)
@@ -46,7 +54,8 @@ pub(crate) fn unchecked(d: &DocDiagnostic) -> bool {
 /// Moves from `report.items` to `report.preexisting` every diagnostic that `before` — the same
 /// file's diagnostics against `before_text`, the text on disk — already had. Each diagnostic
 /// before the edit accounts for at most one after it, at a proven unchanged occurrence.
-/// Ambiguous line correspondence and changed ranges remain in the blocking report.
+/// Ambiguous line correspondence and changed ranges remain in the blocking report. In a language
+/// other than Rust, the same code in the same block is the same occurrence too (#2390).
 pub fn set_aside_preexisting(
     report: &mut DiagnosticsReport,
     text: &str,
@@ -71,54 +80,63 @@ pub fn set_aside_preexisting(
         .ends_with(".rs")
         .then(|| (RustContexts::new(before_text), RustContexts::new(text)));
     let mut old = HashMap::new();
-    for d in &before.items {
-        *old.entry((
+    for (i, d) in before.items.iter().enumerate() {
+        old.entry((
             identity(d, before_text),
             d.line,
             d.col,
             d.end,
             d.source.clone(),
         ))
-        .or_insert(0usize) += 1;
+        .or_insert_with(Vec::new)
+        .push(i);
     }
-    let items = std::mem::take(&mut report.items);
-    for d in items {
+    let mut before_paired = vec![false; before.items.len()];
+    let mut had = |d: &DocDiagnostic| {
         // A file the analyzer panicked on, or that no crate includes, was not checked; that it
         // was not checked before the edit either does not make it checked now (#94, #467).
-        if unchecked(&d) {
-            report.items.push(d);
-            continue;
+        if unchecked(d) {
+            return None;
         }
-        let range = old_range(&lines, d.line, d.end);
-        let count = range.and_then(|(line, end)| {
-            if let Some((before, after)) = &rust_contexts {
-                match (before, after) {
-                    (Some(before), Some(after))
-                        if after.corresponds(before, &lines, (d.line, d.col), (line, d.col)) => {}
-                    _ => return None,
-                }
+        let (line, end) = old_range(&lines, d.line, d.end)?;
+        if let Some((before, after)) = &rust_contexts {
+            match (before, after) {
+                (Some(before), Some(after))
+                    if after.corresponds(before, &lines, (d.line, d.col), (line, d.col)) => {}
+                _ => return None,
             }
-            old.get_mut(&(identity(&d, text), line, d.col, end, d.source.clone()))
-        });
-        match count {
-            Some(n) if *n > 0 => {
-                *n -= 1;
-                report.preexisting.push(d);
-            }
-            _ => report.items.push(d),
+        }
+        let from = old
+            .get_mut(&(identity(d, text), line, d.col, end, d.source.clone()))?
+            .pop()?;
+        before_paired[from] = true;
+        Some(())
+    };
+    let items = std::mem::take(&mut report.items);
+    let mut paired: Vec<bool> = items.iter().map(|d| had(d).is_some()).collect();
+    if rust_contexts.is_none() {
+        pair_same_errors(
+            &report.file,
+            Side {
+                text: before_text,
+                items: &before.items,
+                paired: &mut before_paired,
+            },
+            Side {
+                text,
+                items: &items,
+                paired: &mut paired,
+            },
+        );
+    }
+    for (d, had) in items.into_iter().zip(paired) {
+        if had {
+            report.preexisting.push(d);
+        } else {
+            report.items.push(d);
         }
     }
-    report.errors = report
-        .items
-        .iter()
-        .filter(|d| d.severity == "error")
-        .count();
-    report.warnings = report
-        .items
-        .iter()
-        .filter(|d| d.severity == "warning")
-        .count();
-    refresh_hallucinations(report);
+    recount(report);
 }
 
 /// Explain possible derive/auto-trait analyzer limitations without discarding error authority:
@@ -185,17 +203,7 @@ pub fn set_aside_derive_expansions(report: &mut DiagnosticsReport, text: &str) {
             report.preexisting.push(d);
         }
     }
-    report.errors = report
-        .items
-        .iter()
-        .filter(|d| d.severity == "error")
-        .count();
-    report.warnings = report
-        .items
-        .iter()
-        .filter(|d| d.severity == "warning")
-        .count();
-    refresh_hallucinations(report);
+    recount(report);
 }
 
 /// Whether an E0277 message is about an auto trait: "the trait bound `NonNull<()>: Send` is
@@ -290,16 +298,7 @@ pub fn refuse_unchecked(report: &mut DiagnosticsReport) {
         }
     }
     if refused {
-        report.errors = report
-            .items
-            .iter()
-            .filter(|d| d.severity == "error")
-            .count();
-        report.warnings = report
-            .items
-            .iter()
-            .filter(|d| d.severity == "warning")
-            .count();
+        recount(report);
     }
 }
 

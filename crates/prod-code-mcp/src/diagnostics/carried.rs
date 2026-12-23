@@ -27,7 +27,7 @@
 
 use std::collections::HashMap;
 
-use crate::diagnostics::filter::{identity, refresh_hallucinations, unchecked};
+use crate::diagnostics::filter::{identity, recount, unchecked};
 use crate::diagnostics::types::{DiagnosticsReport, DocDiagnostic};
 
 /// Content, trimmed line text, column from the first non-blank character, and source.
@@ -126,20 +126,6 @@ fn landings(
         }
     }
     placed
-}
-
-fn recount(report: &mut DiagnosticsReport) {
-    report.errors = report
-        .items
-        .iter()
-        .filter(|d| d.severity == "error")
-        .count();
-    report.warnings = report
-        .items
-        .iter()
-        .filter(|d| d.severity == "warning")
-        .count();
-    refresh_hallucinations(report);
 }
 
 /// Sets aside, in the non-Rust files of a move, the errors the analyzer already reported before

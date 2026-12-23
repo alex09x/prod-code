@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- `code_workflow` runs as long as its `timeout_ms` allows and returns the results it has. The MCP server ended every call after 150 seconds, and the results of longer checks were lost. A plan with more than 240 seconds that is still running then answers with a run ID, and `code_run_result` returns its report (#2389).
+- `code_validate_edits` and `code_workflow` previews no longer report old errors as new when an edit adds code to a TypeScript, JavaScript, Python, Go, C, C++, Java, Kotlin, C# or Swift file. An error stays old when the same code gives the same message in the same function or class. A missing package stays an old error when its import line changes (#2390).
+
 ## v0.7.3
 
 ### Fixed

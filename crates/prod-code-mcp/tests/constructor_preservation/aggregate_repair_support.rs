@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::support::{bytes, record, run};
+use super::support::{Sentinel, bytes, record, run};
 use prod_code_mcp::replace_constructor::{ReplaceMode, replace_constructor_impl};
 use prod_code_testkit::{ScriptedGateway, Workspace};
 use serde_json::{Value, json};
@@ -87,16 +87,15 @@ pub async fn check(case: Case<'_>) {
                 .collect::<Vec<_>>();
             let requests = Arc::new(Mutex::new(Vec::new()));
             let captured = requests.clone();
+            let sentinel = Sentinel::default();
             let gateway = ScriptedGateway::start(move |method, params| match method {
                 "textDocument/references" => {
                     captured.lock().unwrap().push(params["position"].clone());
                     json!(response)
-                },
-                "textDocument/diagnostic" => json!({"kind":"full","items":[{
-                    "range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},
-                    "severity":1,"message":"scripted transport sentinel; native compilation is recorded separately"}]}),
-                _ => Value::Null,
-            }).await;
+                }
+                _ => sentinel.answer(method, params),
+            })
+            .await;
             let result = replace_constructor_impl(
                 gateway.addr(),
                 &root,

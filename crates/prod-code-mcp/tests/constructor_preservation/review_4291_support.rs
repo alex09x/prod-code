@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::support::{bytes, record, run};
+use super::support::{Sentinel, bytes, record, run};
 use futures_util::FutureExt;
 use prod_code_mcp::replace_constructor::{
     ReplaceMode, replace_constructor_with_builder, replace_constructor_with_factory,
@@ -95,13 +95,14 @@ async fn check_modes(
         ] {
             let ws = Workspace::new(&[(&file, source)]);
             let root = ws.root();
-            let gateway = ScriptedGateway::start(|method, _| match method {
+            let (sentinel, rust) = (Sentinel::default(), ext == "rs");
+            let gateway = ScriptedGateway::start(move |method, params| match method {
                 "textDocument/references" => json!([]),
-                "textDocument/diagnostic" => json!({"kind":"full","items":[{
-                    "range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},
-                    "severity":1,"message":"scripted transport sentinel; real compilers recorded separately"}]}),
-                _ => Value::Null,
-            }).await;
+                // Rust cases apply without force, so theirs is an error the file already had.
+                "textDocument/didOpen" | "textDocument/didChange" if rust => Value::Null,
+                _ => sentinel.answer(method, params),
+            })
+            .await;
             let path = root.join(&file);
             let operation = async {
                 match mode {
