@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.7.5
+
 ### Changed
 - `prod-code exec` exits with 125 when it has no exit code of the command to pass on: the command did not start, or the connection was lost while it ran. It exited with 1, like a command that failed. `prod-code exec --help` names the exit codes (#2398).
 
