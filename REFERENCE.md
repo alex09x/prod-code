@@ -911,24 +911,25 @@ hosted CI).
 
 ## Citation
 
-If you used `prod-code` v0.7.2 in your research, cite the following Zenodo archive.
+If you used `prod-code` v0.7.3 in your research, cite the following Zenodo archive.
 
 ```bibtex
-@software{panasenko_2026_25543224,
+@software{panasenko_2026_25547843,
   author       = {Panasenko, Alexander},
   title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
   month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {0.7.2},
-  doi          = {10.5281/zenodo.25543224},
-  url          = {https://doi.org/10.5281/zenodo.25543224},
+  version      = {0.7.3},
+  doi          = {10.5281/zenodo.25547843},
+  url          = {https://doi.org/10.5281/zenodo.25547843},
 }
 ```
 
 See [CITATION.cff](CITATION.cff) for complete citation metadata. The
 [concept DOI](https://doi.org/10.5281/zenodo.23028284) represents all archived versions.
-Earlier archives include [v0.7.1](https://doi.org/10.5281/zenodo.25528720) (also covers v0.7.0),
+Earlier archives include [v0.7.2](https://doi.org/10.5281/zenodo.25543224),
+[v0.7.1](https://doi.org/10.5281/zenodo.25528720) (also covers v0.7.0),
 [v0.6.1](https://doi.org/10.5281/zenodo.25512887) (also covers v0.4.7, v0.5.0 and v0.6.0),
 [v0.4.6](https://doi.org/10.5281/zenodo.25458970) (also covers v0.4.5),
 [v0.4.4](https://doi.org/10.5281/zenodo.25429739),
