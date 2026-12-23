@@ -264,3 +264,31 @@ async fn search_short_form_deduplicates_enclosing_hints_and_keeps_unexpanded_hit
     assert_eq!(plan.steps[1].tool, "code_definition");
     assert!(plan.steps[1].for_each.is_some());
 }
+
+#[test]
+fn a_build_plan_over_the_limit_is_refused_and_its_call_budget_is_capped() {
+    let args = json!({"timeout_ms":600_001,"apply":true,"steps":[
+        {"id":"v","tool":"verify_changed","args":{"files":["a.rs"],"checks":["test"]}}
+    ]});
+    let budget = crate::server::dispatch::resolve_tool_call_timeout("code_workflow", &args);
+    assert!(budget <= crate::server::dispatch::MAX_TOOL_CALL_TIMEOUT);
+    let error = plan::Plan::parse(args).unwrap_err().to_string();
+    assert_eq!(error, "timeout_ms exceeds the workflow limit (600000 ms)");
+}
+
+/// The server consumes `detach_after_secs`; the plan refuses fields it does not know.
+#[tokio::test]
+async fn a_detach_window_is_not_an_unknown_field_of_the_plan() {
+    let checkout = prod_code_testkit::Workspace::new(&[("a.txt", "x\n")]);
+    let remote: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let plan = |key: &str| json!({"steps":[{"id":"c","tool":"checkpoints"}], key: 30});
+    let ok = execute(remote, &checkout.root(), plan("detach_after_secs"))
+        .await
+        .unwrap();
+    assert_eq!(super::test_support::report(&ok)["status"], "complete");
+    assert!(
+        execute(remote, &checkout.root(), plan("bogus"))
+            .await
+            .is_err()
+    );
+}

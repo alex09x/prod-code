@@ -103,6 +103,12 @@ pub(super) async fn run_tool_result_in(
     .await
 }
 
+/// How long the CLI waits for `tool`: the server's call budget, so a `code_workflow` with
+/// `timeout_ms` waits that long and a margin.
+pub(crate) fn call_budget(tool: &str, args: &serde_json::Value) -> std::time::Duration {
+    prod_code_mcp::resolve_tool_call_timeout(tool, args)
+}
+
 async fn run_tool_in_with<D, F>(
     remote: SocketAddr,
     root: &Path,
@@ -114,7 +120,7 @@ where
     D: Fn(SocketAddr, PathBuf) -> F,
     F: std::future::Future<Output = Option<SocketAddr>>,
 {
-    let timeout = prod_code_mcp::resolve_tool_call_timeout(&args);
+    let timeout = call_budget(tool, &args);
     let deadline = tokio::time::Instant::now() + timeout;
     let mut args = args;
     let selector = if tool == "code_workflow" {
