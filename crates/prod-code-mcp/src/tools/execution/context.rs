@@ -22,6 +22,25 @@ pub(crate) const PATH_HINT_KEYS: &[&str] = &["path", "file_path", "file", "packa
 #[cfg(test)]
 mod navigation_tests;
 
+/// The checkout an MCP or CLI call runs in, selected before it is dispatched. `code_workflow`
+/// selects as `code_definition` does, but the default time limit of such a lookup is no field of
+/// its plan, which refused every short form in a TypeScript project for it (#2404).
+pub fn select_checkout(
+    configured_root: &Path,
+    tool_name: &str,
+    args: &mut serde_json::Value,
+) -> Result<PathBuf> {
+    if tool_name != "code_workflow" {
+        return resolve_workspace_root(configured_root, tool_name, args);
+    }
+    let limited = args.get("budget_ms").is_some();
+    let selected = resolve_workspace_root(configured_root, "code_definition", args)?;
+    if !limited && let Some(plan) = args.as_object_mut() {
+        plan.remove("budget_ms");
+    }
+    Ok(selected)
+}
+
 pub fn resolve_workspace_root(
     configured_root: &Path,
     tool_name: &str,

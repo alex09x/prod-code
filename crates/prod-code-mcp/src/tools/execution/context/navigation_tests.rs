@@ -8,9 +8,42 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::resolve_workspace_root;
+use super::{resolve_workspace_root, select_checkout};
 use prod_code_testkit::Workspace;
 use serde_json::json;
+
+/// The short forms of `code_workflow` refuse a field they do not know, and the default limit of
+/// a TypeScript lookup was added to them by the server itself (#2404).
+#[tokio::test]
+async fn a_workflow_gets_no_time_limit_the_caller_did_not_set() {
+    let ts = Workspace::new(&[("package.json", "{}"), ("app.ts", "export function f() {}")]);
+    for form in [
+        json!({"symbol": "f", "path": "app.ts", "include": ["callers"]}),
+        json!({"grep": "f", "path": "app.ts"}),
+        json!({"grep": "f"}),
+    ] {
+        let mut args = form.clone();
+        select_checkout(&ts.root(), "code_workflow", &mut args).unwrap();
+        assert_eq!(args, form);
+
+        // Nothing listens at the address, so the plan's own steps fail; the form is accepted.
+        let call = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "code_workflow", "arguments": form}
+        });
+        let mut nowhere = "127.0.0.1:1".parse().unwrap();
+        let root = ts.root();
+        let reply = crate::server::dispatch::handle_mcp_request(&mut nowhere, &root, call)
+            .await
+            .unwrap()
+            .unwrap()
+            .to_string();
+        assert!(!reply.contains("is not supported in the"), "{reply}");
+    }
+    let mut limited = json!({"symbol": "f", "include": ["callers"], "budget_ms": 50});
+    select_checkout(&ts.root(), "code_workflow", &mut limited).unwrap();
+    assert_eq!(limited["budget_ms"], 50, "a field the caller sent is kept");
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn concurrent_typescript_definitions_expire_while_queued() {

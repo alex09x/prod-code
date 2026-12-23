@@ -39,8 +39,8 @@ use self::budgets::{
     definition_subrequest_timeout_message, is_timeout_error, references_budget,
     references_busy_message, references_subrequest_timeout_message,
 };
-pub use self::context::resolve_workspace_root;
 pub(crate) use self::context::{PATH_HINT_KEYS, routed_path};
+pub use self::context::{resolve_workspace_root, select_checkout};
 use positions::validate_position_arguments;
 use symbol_resolution::{
     SymbolResolution, is_multi_candidate_navigation_tool, resolve_symbol_args,
