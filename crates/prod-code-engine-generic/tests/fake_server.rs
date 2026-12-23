@@ -2387,6 +2387,12 @@ async fn a_closed_or_reopened_document_is_not_answered_from_before() {
         .expect("the fake server starts");
     let uri = format!("file://{}/a.c", dir.path().display());
     open(&engine, &uri, "int a;\n").await;
+    // The server publishes for the opened text without a version. Arriving after the change was
+    // sent, it would answer for the changed text.
+    engine
+        .current_diagnostics_for(&uri, Duration::from_secs(10))
+        .await
+        .expect("the publication after the didOpen");
     engine
         .send_notification(
             "textDocument/didChange",
