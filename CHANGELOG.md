@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.8.0
+
+### Added
+- `code_workflow` honours `timeout_ms` for the budget of the call, and a `verify` or `verify_changed` step that runs longer than the call budget detaches and answers with a run ID instead of failing when the wait ends (#2392).
+
+### Fixed
+- The walk of a directory that is not a Git repository and the exclusion report agree on `.gitignore` files in the root, under `ignore` 0.4.35. They listed different files (#2355).
+
 ## v0.7.3
 
 ### Fixed

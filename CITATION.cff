@@ -8,7 +8,7 @@ authors:
     email: alex@prod.codes
 repository-code: "https://github.com/alex09x/prod-code"
 url: "https://prod.codes"
-version: 0.7.3
+version: 0.8.0
 date-released: "2026-12-22"
 doi: 10.5281/zenodo.25547843
 license:
@@ -62,7 +62,7 @@ preferred-citation:
       given-names: Alexander
       orcid: "https://orcid.org/0009-0003-3569-6490"
       email: alex@prod.codes
-  version: 0.7.3
+  version: 0.8.0
   date-released: "2026-12-22"
   doi: 10.5281/zenodo.25547843
   url: "https://doi.org/10.5281/zenodo.25547843"
