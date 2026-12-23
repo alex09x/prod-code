@@ -67,3 +67,23 @@ fn line_col_and_unicode_truncation_table() {
         assert_eq!(truncate(input, n), expected);
     }
 }
+
+#[test]
+fn a_workflow_waits_for_its_timeout_ms_and_a_margin() {
+    use std::time::Duration;
+    let secs = Duration::from_secs;
+    let wait = |tool: &str, args: serde_json::Value| call_budget(tool, &args);
+    assert_eq!(
+        wait("code_workflow", serde_json::json!({"timeout_ms": 200000})),
+        secs(205)
+    );
+    assert_eq!(wait("code_workflow", serde_json::json!({})), secs(150));
+    assert_eq!(
+        wait("code_definition", serde_json::json!({"timeout_ms": 200000})),
+        secs(150)
+    );
+    assert_eq!(
+        wait("code_exec", serde_json::json!({"timeout_secs": 10})),
+        secs(15)
+    );
+}

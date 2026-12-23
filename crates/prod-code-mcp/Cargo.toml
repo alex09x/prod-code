@@ -47,4 +47,5 @@ oxc_span = "=0.164.0"
 
 [dev-dependencies]
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 prod-code-testkit = { path = "../prod-code-testkit" }

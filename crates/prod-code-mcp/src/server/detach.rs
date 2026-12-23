@@ -51,6 +51,10 @@ pub(crate) const DETACHED_RUN_BUDGET: Duration = Duration::from_secs(3605);
 /// meant to outlive one call failed as a timed-out call instead (#2089). `timeout_millis` sets
 /// only the call's budget; the command keeps its own timeout.
 pub(crate) fn give_run_its_budget(request: &mut Value) {
+    // A workflow plan refuses unknown fields, and its call budget comes from `timeout_ms`.
+    if request.pointer("/params/name").and_then(Value::as_str) == Some("code_workflow") {
+        return;
+    }
     let Some(arguments) = request
         .get_mut("params")
         .and_then(|params| params.get_mut("arguments"))
@@ -97,7 +101,7 @@ fn runs() -> std::sync::MutexGuard<'static, Runs> {
 /// The detach window for a call of `tool` with `args`, or `None` when it is not detached: not a
 /// command tool, `detach_after_secs: 0`, or `PROD_CODE_DETACH_SECS=0`.
 pub(crate) fn detach_after(tool: &str, args: &Value) -> Option<Duration> {
-    if !DETACHABLE.contains(&tool) {
+    if !DETACHABLE.contains(&tool) && !(tool == "code_workflow" && runs_a_build(args)) {
         return None;
     }
     let secs = args
@@ -113,6 +117,20 @@ pub(crate) fn detach_after(tool: &str, args: &Value) -> Option<Duration> {
         Some(secs) => Some(Duration::from_secs(secs)),
         None => Some(DEFAULT_DETACH_AFTER),
     }
+}
+
+/// Whether a workflow plan has a `verify` or `verify_changed` step: only those run for minutes.
+fn runs_a_build(args: &Value) -> bool {
+    args.get("steps")
+        .and_then(Value::as_array)
+        .is_some_and(|steps| {
+            steps.iter().any(|step| {
+                matches!(
+                    step.get("tool").and_then(Value::as_str),
+                    Some("verify" | "verify_changed")
+                )
+            })
+        })
 }
 
 /// Runs `call` (which yields the `tools/call` result object) and waits `after` for it. Its

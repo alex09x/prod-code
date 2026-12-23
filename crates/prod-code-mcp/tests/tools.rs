@@ -977,41 +977,47 @@ fn resolve_tool_call_timeout_honors_caller_override_or_defaults_to_mcp_ceiling()
 
     // Default when omitted
     assert_eq!(
-        resolve_tool_call_timeout(&serde_json::json!({})),
+        resolve_tool_call_timeout("code_exec", &serde_json::json!({})),
         MCP_TOOL_CALL_TIMEOUT
     );
 
     // Short valid timeouts are preserved (with +5s margin)
     assert_eq!(
-        resolve_tool_call_timeout(&serde_json::json!({ "timeout_secs": 10 })),
+        resolve_tool_call_timeout("code_exec", &serde_json::json!({ "timeout_secs": 10 })),
         std::time::Duration::from_secs(15)
     );
 
     // Zero timeout safely falls back to default
     assert_eq!(
-        resolve_tool_call_timeout(&serde_json::json!({ "timeout_secs": 0 })),
+        resolve_tool_call_timeout("code_exec", &serde_json::json!({ "timeout_secs": 0 })),
         MCP_TOOL_CALL_TIMEOUT
     );
 
     // Long background timeouts are preserved
     assert_eq!(
-        resolve_tool_call_timeout(&serde_json::json!({ "timeout_secs": 180 })),
+        resolve_tool_call_timeout("code_exec", &serde_json::json!({ "timeout_secs": 180 })),
         std::time::Duration::from_secs(185)
     );
     assert_eq!(
-        resolve_tool_call_timeout(&serde_json::json!({ "timeout_secs": 2400 })),
+        resolve_tool_call_timeout("code_exec", &serde_json::json!({ "timeout_secs": 2400 })),
         std::time::Duration::from_secs(2405)
     );
 
     // Extreme timeouts are safely clamped to MAX_TOOL_CALL_TIMEOUT (24 hours)
     assert_eq!(
-        resolve_tool_call_timeout(&serde_json::json!({ "timeout_secs": u64::MAX })),
+        resolve_tool_call_timeout(
+            "code_exec",
+            &serde_json::json!({ "timeout_secs": u64::MAX })
+        ),
         MAX_TOOL_CALL_TIMEOUT
     );
 
     // Invalid non-integer types safely fall back to default
     assert_eq!(
-        resolve_tool_call_timeout(&serde_json::json!({ "timeout_secs": "unlimited" })),
+        resolve_tool_call_timeout(
+            "code_exec",
+            &serde_json::json!({ "timeout_secs": "unlimited" })
+        ),
         MCP_TOOL_CALL_TIMEOUT
     );
 }

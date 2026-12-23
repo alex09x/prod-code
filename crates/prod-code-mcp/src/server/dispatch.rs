@@ -105,7 +105,18 @@ pub(crate) fn tool_error_text(error: &anyhow::Error) -> String {
 /// When caller provides `timeout_secs` (> 0), that timeout governs execution with a small margin,
 /// clamped to `MAX_TOOL_CALL_TIMEOUT` (24h).
 /// Otherwise falls back to `MCP_TOOL_CALL_TIMEOUT` (150s).
-pub fn resolve_tool_call_timeout(arguments: &serde_json::Value) -> std::time::Duration {
+/// A `code_workflow` call is bounded by its plan's top-level `timeout_ms` plus the same margin.
+pub fn resolve_tool_call_timeout(tool: &str, arguments: &serde_json::Value) -> std::time::Duration {
+    if tool == "code_workflow" {
+        return arguments
+            .get("timeout_ms")
+            .and_then(|v| v.as_u64())
+            .filter(|&m| m > 0)
+            .map(|ms| {
+                std::time::Duration::from_millis(ms.saturating_add(5000)).min(MAX_TOOL_CALL_TIMEOUT)
+            })
+            .unwrap_or(MCP_TOOL_CALL_TIMEOUT);
+    }
     if let Some(ms) = arguments
         .get("timeout_millis")
         .and_then(|v| v.as_u64())
@@ -329,7 +340,7 @@ where
                 .cloned()
                 .unwrap_or(serde_json::json!({}));
 
-            let call_timeout = resolve_tool_call_timeout(&arguments);
+            let call_timeout = resolve_tool_call_timeout(tool_name, &arguments);
             // One deadline from the moment the request was read, retry included (#1814).
             let tool_execution = run_tool_call(
                 remote,

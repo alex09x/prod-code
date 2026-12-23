@@ -27,7 +27,8 @@ fn text(value: &Value) -> String {
 fn a_detached_run_outlives_the_budget_of_one_call() {
     use crate::server::dispatch::{MCP_TOOL_CALL_TIMEOUT, resolve_tool_call_timeout};
     let call = |arguments: Value| serde_json::json!({"method": "tools/call", "params": {"name": "code_test", "arguments": arguments}});
-    let budget = |request: &Value| resolve_tool_call_timeout(&request["params"]["arguments"]);
+    let budget =
+        |request: &Value| resolve_tool_call_timeout("code_test", &request["params"]["arguments"]);
     let mut bare = call(serde_json::json!({"filter": "x"}));
     assert_eq!(budget(&bare), MCP_TOOL_CALL_TIMEOUT);
     assert!(MCP_TOOL_CALL_TIMEOUT < DEFAULT_DETACH_AFTER);
@@ -107,4 +108,58 @@ async fn a_long_run_answers_with_its_id_and_its_result_is_returned_once() {
 async fn a_result_call_without_a_run_is_an_error() {
     let answer = run_result(&json!({})).await;
     assert_eq!(answer["isError"], json!(true));
+}
+
+fn workflow(steps: Value) -> Value {
+    json!({"steps": steps})
+}
+
+#[test]
+fn a_workflow_is_detached_only_when_it_builds() {
+    let read = workflow(json!([{"id":"a","tool":"code_definition"}]));
+    assert_eq!(detach_after("code_workflow", &read), None);
+    for tool in ["verify", "verify_changed"] {
+        let build = workflow(json!([{"id":"a","tool":"grep"},{"id":"b","tool":tool}]));
+        assert_eq!(
+            detach_after("code_workflow", &build),
+            Some(DEFAULT_DETACH_AFTER)
+        );
+    }
+}
+
+/// The plan refuses unknown fields, so the budget is never given as `timeout_millis`.
+#[test]
+fn a_detached_workflow_keeps_its_arguments() {
+    for arguments in [
+        json!({"timeout_ms": 200000, "steps": []}),
+        json!({"steps": [], "detach_after_secs": 30}),
+    ] {
+        let mut request = json!({"method":"tools/call","params":{"name":"code_workflow","arguments":arguments.clone()}});
+        give_run_its_budget(&mut request);
+        assert_eq!(request["params"]["arguments"], arguments);
+    }
+}
+
+/// A verify step still running after the 240 s window is answered with a run ID.
+#[tokio::test(start_paused = true)]
+async fn a_workflow_verify_longer_than_the_window_is_detached_and_returned_once() {
+    let args = workflow(json!([{"id":"v","tool":"verify"}]));
+    let after = detach_after("code_workflow", &args).unwrap();
+    let started = Instant::now();
+    let answer = run_detachable("code_workflow", after, async {
+        tokio::time::sleep(Duration::from_secs(300)).await;
+        json!({"content":[{"type":"text","text":"{\"steps\":[{\"id\":\"v\"}]}"}],"isError":false})
+    })
+    .await;
+    assert_eq!(started.elapsed(), Duration::from_secs(240));
+    assert!(
+        text(&answer).contains("code_workflow is still running"),
+        "{answer}"
+    );
+    let id = run_id(&answer);
+    let done = run_result(&json!({"run": id, "wait_secs": 120})).await;
+    assert!(text(&done).contains("\"steps\""), "{done}");
+    assert_eq!(done["isError"], json!(false));
+    let again = run_result(&json!({"run": id})).await;
+    assert_eq!(again["isError"], json!(true));
 }

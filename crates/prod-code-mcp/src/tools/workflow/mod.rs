@@ -79,8 +79,12 @@ pub(super) async fn execute_with(
     placement: &crate::cluster::PlacementStore,
     remote: SocketAddr,
     configured: &Path,
-    args: Value,
+    mut args: Value,
 ) -> Result<McpToolCallResult> {
+    // The detach window is the server's; the plan refuses fields it does not know.
+    if let Some(object) = args.as_object_mut() {
+        object.remove("detach_after_secs");
+    }
     let plan = plan::Plan::parse(short_form::expand(args)?)?;
     let structured = plan.structured;
     let mut selection = json!({});
