@@ -104,7 +104,14 @@ where
     let mut rebalancer = Rebalancer::default();
 
     loop {
-        if reload.requested.load(std::sync::atomic::Ordering::Acquire)
+        // A detached run is told to be kept, so its process is not replaced under it. Calls are
+        // served as usual meanwhile, `code_run_result` for that run among them.
+        let runs_held = reload.requested.load(std::sync::atomic::Ordering::Acquire)
+            && reload.exe.is_some()
+            && (reload.holds_runs)();
+        if runs_held {
+            reload_deadline = None;
+        } else if reload.requested.load(std::sync::atomic::Ordering::Acquire)
             && let Some(exe) = &reload.exe
         {
             let deadline = *reload_deadline
@@ -158,6 +165,7 @@ where
             _ = tokio::time::sleep_until(reload_deadline.unwrap_or_else(tokio::time::Instant::now)),
                 if reload_deadline.is_some() && !in_flight.is_empty() => 0,
             _ = reload.notify.notified(), if !eof => 0,
+            _ = tokio::time::sleep(super::detach::HELD_RECHECK), if runs_held => 0,
             _ = rebalance_interval.tick(), if !eof => {
                 rebalancer.start(remote, &workspace_root);
                 0
@@ -173,7 +181,10 @@ where
         // A reload requested while the loop waited is in force for what that wait just read: the
         // top of the loop has not seen it yet, and without this a request read in the same wakeup
         // was served as ordinary work instead of being refused for the drain.
-        if reload.requested.load(std::sync::atomic::Ordering::Acquire) && reload.exe.is_some() {
+        if reload.requested.load(std::sync::atomic::Ordering::Acquire)
+            && reload.exe.is_some()
+            && !(reload.holds_runs)()
+        {
             reload_deadline.get_or_insert_with(|| tokio::time::Instant::now() + reload.timeout);
         }
 

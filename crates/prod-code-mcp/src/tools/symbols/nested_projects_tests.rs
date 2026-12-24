@@ -47,6 +47,24 @@ fn soon() -> Instant {
     Instant::now() + Duration::from_secs(30)
 }
 
+/// A project above the checkout says nothing about the files in it (#2412).
+#[test]
+fn the_anchor_is_not_looked_for_above_the_checkout() {
+    let above = tempfile::tempdir().unwrap();
+    std::fs::write(
+        above.path().join("Cargo.toml"),
+        "[package]\nname = \"up\"\n",
+    )
+    .unwrap();
+    let checkout = above.path().join("notes");
+    std::fs::create_dir_all(checkout.join("tool/src")).unwrap();
+    std::fs::write(checkout.join("README.md"), "# Notes\n").unwrap();
+    std::fs::write(checkout.join("tool/src/lib.rs"), "pub struct Other;\n").unwrap();
+    assert!(representative_source_file(&checkout).is_some());
+    std::fs::create_dir(checkout.join(".git")).unwrap();
+    assert_eq!(representative_source_file(&checkout), None);
+}
+
 /// The kept answers are the ones `engine_project` gives for each file on its own.
 #[test]
 fn shared_lookups_place_every_file_as_a_single_one_does() {

@@ -126,6 +126,13 @@ pub(crate) fn with_indexing_notes(
 /// The text under an answer given while the server was busy: what it was doing, that the answer
 /// may be incomplete and an empty list is no answer yet, and when to ask again.
 pub(crate) fn indexing_note_line(note: &crate::session::IndexingNote) -> String {
+    if note.not_indexed {
+        // Waiting changes nothing: the targets have to compile first.
+        return format!(
+            "({}: uses there are missing from this answer. Look for the name with code_grep, or fix the errors code_check shows and ask again.)",
+            note.text
+        );
+    }
     match note.retry_after_secs {
         Some(secs) => format!(
             "(the language server was still {} when asked: this answer may be incomplete, and an empty list is not final. Ask again in about {secs} s.)",

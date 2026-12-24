@@ -53,6 +53,7 @@ pub use participation::{
 pub use plan::{commit_workspace_sync, prepare_workspace_sync, prepare_workspace_sync_for};
 pub mod artifact;
 pub mod artifact_list;
+mod artifact_transfer;
 pub use artifact::{PullOutcome, pull_remote_files_from};
 pub use artifact_list::{ArtifactListOutcome, list_remote_artifacts_from};
 pub use pull::{

@@ -22,14 +22,16 @@ tokio::task_local! {
     static UNANSWERED: RefCell<Vec<String>>;
 }
 
-/// Notes a project left unasked and why, when a [`collect`] is listening.
-pub(crate) fn note(reason: String) {
-    let _ = UNANSWERED.try_with(|notes| {
-        let mut notes = notes.borrow_mut();
-        if !notes.contains(&reason) {
-            notes.push(reason);
-        }
-    });
+/// Notes a project left unasked and why. Whether a [`collect`] is listening.
+pub(crate) fn note(reason: String) -> bool {
+    UNANSWERED
+        .try_with(|notes| {
+            let mut notes = notes.borrow_mut();
+            if !notes.contains(&reason) {
+                notes.push(reason);
+            }
+        })
+        .is_ok()
 }
 
 /// Runs `search`, and returns its output with the projects it noted as left unasked.
@@ -51,6 +53,13 @@ pub(crate) fn sentence(unanswered: &[String]) -> String {
         "\nNot every project was searched, so the symbol may still exist: {}. Retry once the node serving it is available, or read the declaration's file with code_source.",
         unanswered.join("; ")
     )
+}
+
+/// Whether the gateway refused the session because it could not start the project's language
+/// server: the program is not installed there, or it ends at once.
+pub(crate) fn server_did_not_start(error: &anyhow::Error) -> bool {
+    let text = format!("{error:#}");
+    text.contains("gateway refused the session") && text.contains("language server did not start")
 }
 
 #[cfg(test)]

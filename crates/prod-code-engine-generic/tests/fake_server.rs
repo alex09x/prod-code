@@ -151,6 +151,8 @@ while True:
                   "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}}}}]
         # FAKE_EMPTY: a server whose index has nothing to show, however long it has run.
         send({"jsonrpc": "2.0", "id": message["id"], "result": found if INDEXED[0] and not os.environ.get("FAKE_EMPTY") else []})
+    elif method == "textDocument/references":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": []})
     elif method == "textDocument/hover" and os.environ.get("FAKE_COLLIDE"):
         # A request of the server's own that happens to carry the id of the question it is
         # answering, as gopls's window/workDoneProgress/create did; the answer follows once the
@@ -3383,6 +3385,8 @@ async fn server_exit_reports_status_and_stderr() {
 
 #[path = "fake_server/ridx_diagnostic_timeout.rs"]
 mod ridx_diagnostic_timeout;
+#[path = "fake_server/ridx_missing_targets.rs"]
+mod ridx_missing_targets;
 
 /// A fake Rust Intelligence: `experimental.ridx` capabilities with `methods`.
 fn ridx_config(script: &Path, methods: serde_json::Value) -> GenericLspConfig {

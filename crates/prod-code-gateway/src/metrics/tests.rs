@@ -179,6 +179,7 @@ fn engine_state_names_what_the_engine_was_doing() {
         percentage: Some(10),
         for_ms: 1000,
         unreported: false,
+        not_indexed: None,
     };
     let refs = "textDocument/references";
     assert_eq!(engine_state(refs, None), Some("ready"));
@@ -187,6 +188,9 @@ fn engine_state_names_what_the_engine_was_doing() {
         Some("indexing")
     );
     assert_eq!(engine_state(refs, Some(&work("starting"))), Some("loading"));
+    // The index answered, as far as it goes: the engine was ready.
+    let lacking = Busy::not_indexed("`b` of b".to_string());
+    assert_eq!(engine_state(refs, Some(&lacking)), Some("ready"));
     assert_eq!(
         engine_state(refs, Some(&Busy::unreported(2000))),
         Some("unreported")

@@ -175,6 +175,7 @@ pub fn loaded_index_busy(
         percentage: None,
         for_ms,
         unreported: false,
+        not_indexed: None,
     })
 }
 

@@ -54,10 +54,12 @@ fn indexing_notes_have_a_structured_channel_without_losing_text_or_prior_fields(
         crate::session::IndexingNote {
             text: "indexing (1 / 3, 33%) for 2 s".into(),
             retry_after_secs: Some(6),
+            not_indexed: false,
         },
         crate::session::IndexingNote {
             text: "loading its project for 1 s".into(),
             retry_after_secs: Some(30),
+            not_indexed: false,
         },
     ];
     let result = super::super::inspection_handlers::append_indexing_notes(original, notes);
@@ -88,6 +90,7 @@ fn a_server_that_does_not_report_is_not_proven_final_and_has_no_time_to_come_bac
     let silent = crate::session::IndexingNote {
         text: "the server does not say whether it is still indexing".into(),
         retry_after_secs: None,
+        not_indexed: false,
     };
     let result = super::super::inspection_handlers::append_indexing_notes(
         McpToolCallResult::text("body"),
@@ -114,9 +117,32 @@ fn a_server_that_does_not_report_is_not_proven_final_and_has_no_time_to_come_bac
     let busy = crate::session::IndexingNote {
         text: "indexing for 2 s".into(),
         retry_after_secs: Some(12),
+        not_indexed: false,
     };
     let both = super::super::inspection_handlers::indexing_structured(&[silent, busy]);
     assert_eq!(both["retry_after_secs"], 12);
+}
+
+/// Uses in a target the index lacks are missing from the answer: it names the target and gives
+/// no time to come back at (#2411).
+#[test]
+fn an_index_without_some_targets_is_named_under_the_answer() {
+    let lacking = crate::session::IndexingNote {
+        text: prod_code_protocol::readiness::Busy::not_indexed("`b` of b".into()).describe(),
+        retry_after_secs: None,
+        not_indexed: true,
+    };
+    let result = super::super::inspection_handlers::append_indexing_notes(
+        McpToolCallResult::text("Found 1 reference(s)"),
+        vec![lacking],
+    );
+    let McpContentItem::Text { text } = &result.content[1];
+    assert!(text.contains("no data for `b` of b"), "{text}");
+    assert!(text.contains("uses there are missing"), "{text}");
+    assert!(!text.contains("Ask again"), "{text}");
+    let structured = result.structured_content.unwrap();
+    assert_eq!(structured["answer_final"], false);
+    assert!(structured.get("retry_after_secs").is_none());
 }
 
 #[test]

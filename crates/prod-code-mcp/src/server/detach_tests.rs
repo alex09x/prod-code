@@ -104,6 +104,60 @@ async fn a_long_run_answers_with_its_id_and_its_result_is_returned_once() {
     assert!(text(&again).contains("no run"), "{again}");
 }
 
+/// A host that cancels a call ends its command: the ID was never given to anybody, so the run
+/// went on unseen and the host's next try ran the command a second time (#2413).
+#[tokio::test]
+async fn a_call_cancelled_before_its_answer_ends_the_run() {
+    struct Ended(Option<tokio::sync::oneshot::Sender<()>>);
+    impl Drop for Ended {
+        fn drop(&mut self) {
+            let _ = self.0.take().unwrap().send(());
+        }
+    }
+    let (ended, end) = tokio::sync::oneshot::channel();
+    let (started, start) = tokio::sync::oneshot::channel();
+    let guard = Ended(Some(ended));
+    let call = tokio::spawn(run_detachable(
+        "code_exec",
+        Duration::from_secs(60),
+        async move {
+            let _guard = guard;
+            let _ = started.send(());
+            std::future::pending::<Value>().await
+        },
+    ));
+    start.await.unwrap();
+    call.abort();
+    tokio::time::timeout(Duration::from_secs(5), end)
+        .await
+        .expect("the run is ended with its call")
+        .unwrap();
+}
+
+/// The host may drop a call it already has the answer of: the run it names goes on.
+#[tokio::test]
+async fn a_run_answered_with_its_id_outlives_the_call_and_is_held_until_taken() {
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let call = tokio::spawn(run_detachable(
+        "code_exec",
+        Duration::from_millis(20),
+        async move {
+            let _ = released.await;
+            json!({"content": [{"type": "text", "text": "built"}], "isError": false})
+        },
+    ));
+    let id = run_id(&call.await.unwrap());
+    assert!(
+        holds_detached_runs(),
+        "a reload waits for a run still going"
+    );
+    release.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(holds_detached_runs(), "and for a result not taken yet");
+    let done = run_result(&json!({"run": id, "wait_secs": 5})).await;
+    assert_eq!(text(&done), "built", "{done}");
+}
+
 #[tokio::test]
 async fn a_result_call_without_a_run_is_an_error() {
     let answer = run_result(&json!({})).await;

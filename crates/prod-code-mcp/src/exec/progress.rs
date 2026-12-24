@@ -176,7 +176,7 @@ impl ExecMonitor {
         loop {
             tokio::select! {
                 _ = tokio::time::sleep_until(self.deadline.min(self.idle_deadline)) => {
-                    anyhow::bail!("timed out waiting for exec output or exit from gateway; the command's result is unknown. Check `prod-code status` before retrying")
+                    anyhow::bail!("timed out waiting for exec output or exit from gateway; the command's result is unknown, and the node may run it for another minute or two before it notices. Check `prod-code status` before retrying")
                 }
                 frame = framed.next() => {
                     self.idle_deadline = Instant::now() + IDLE_LIMIT;

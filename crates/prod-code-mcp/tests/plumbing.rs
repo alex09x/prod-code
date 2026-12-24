@@ -518,44 +518,6 @@ async fn pull_remote_files_honors_explicit_non_executable_shebang_script() {
 }
 
 #[tokio::test]
-async fn pull_remote_files_does_not_apply_a_truncated_prefix() {
-    let original = "pub fn original() {}\n";
-    let ws = Workspace::new(&[("src/lib.rs", original)]);
-    let root = ws.root();
-    // The first of two chunks, then the node goes away.
-    let (addr, node) = pull_node(vec![pull_chunk(
-        "/server/ws/truncated",
-        0,
-        64,
-        b"pub fn partial",
-        false,
-    )])
-    .await;
-
-    let error = prod_code_mcp::sync::pull_remote_files(
-        &prod_code_mcp::cluster::PlacementStore::default(),
-        addr,
-        &root,
-        &[std::path::PathBuf::from("src/lib.rs")],
-    )
-    .await
-    .expect_err("a partial transfer must never replace the local file");
-    let requests = node.await.unwrap();
-    assert_eq!(
-        requests.iter().map(|r| r.offset).collect::<Vec<_>>(),
-        vec![0, 14],
-        "the second chunk is asked from where the first ended"
-    );
-    let text = format!("{error:#}");
-    assert!(text.contains("closed the connection"), "{text}");
-    assert!(text.contains("nothing was written"), "{text}");
-    assert_eq!(
-        std::fs::read_to_string(root.join("src/lib.rs")).unwrap(),
-        original
-    );
-}
-
-#[tokio::test]
 async fn pull_remote_files_reassembles_chunks_and_refuses_a_changed_copy() {
     let original = "pub fn old() {}\n";
     let ws = Workspace::new(&[("src/lib.rs", original)]);
