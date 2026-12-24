@@ -93,6 +93,8 @@ pub struct IndexingNote {
     /// report its indexing: there is no work to wait for, and asking again changes nothing by
     /// itself (#1969).
     pub retry_after_secs: Option<u64>,
+    /// The index has no data of some targets, named in `text` (#2411).
+    pub not_indexed: bool,
 }
 
 impl IndexingNote {
@@ -106,6 +108,7 @@ pub(crate) fn record_indexing_note(root: &Path, busy: &prod_code_protocol::readi
     let note = IndexingNote {
         text: busy.describe(),
         retry_after_secs: (!busy.unreported).then(|| busy.retry_after_secs()),
+        not_indexed: busy.not_indexed.is_some(),
     };
     let mut notes = INDEXING_NOTES.lock().unwrap_or_else(|e| e.into_inner());
     let notes = notes.entry(root.to_path_buf()).or_default();
@@ -118,12 +121,13 @@ pub(crate) fn record_indexing_note(root: &Path, busy: &prod_code_protocol::readi
 /// checkout at `root`, and keeps the ones about work it reported. A tool that went on after an
 /// empty answer, and found one by another way (the bare name after the qualified one, the
 /// references after the index was built), has a non-empty answer: that the first one was empty
-/// is no longer something to tell about it (#1969).
+/// is no longer something to tell about it (#1969). That the index lacks targets is told about
+/// any answer (#2411).
 pub fn retain_busy_indexing_notes(root: &Path) {
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut all = INDEXING_NOTES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(notes) = all.get_mut(&root) {
-        notes.retain(IndexingNote::is_busy);
+        notes.retain(|note| note.is_busy() || note.not_indexed);
         if notes.is_empty() {
             all.remove(&root);
         }

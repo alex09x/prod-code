@@ -26,6 +26,9 @@ pub(super) type ActiveCalls = HashMap<String, AbortHandle>;
 
 pub(super) struct Reload {
     pub exe: Option<PathBuf>,
+    /// Whether a run that was answered with its ID lives in this process. Replacing the process
+    /// would end its command and lose the result the answer promised, so the reload waits.
+    pub holds_runs: fn() -> bool,
     pub requested: Arc<AtomicBool>,
     pub notify: Arc<Notify>,
     pub timeout: Duration,
@@ -148,6 +151,7 @@ impl Reload {
         }
         Self {
             exe,
+            holds_runs: super::detach::holds_detached_runs,
             requested,
             notify,
             timeout: Duration::from_secs(30),

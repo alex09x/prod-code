@@ -156,6 +156,7 @@ fn busy_goes_over_the_wire_without_empty_members() {
         percentage: Some(40),
         for_ms: 3200,
         unreported: false,
+        not_indexed: None,
     };
     let json = serde_json::to_value(&busy).unwrap();
     assert_eq!(
@@ -179,6 +180,15 @@ fn a_server_that_does_not_report_is_a_note_of_its_own_kind() {
     let json = serde_json::to_value(&note).unwrap();
     assert_eq!(json["unreported"], true);
     assert_eq!(serde_json::from_value::<Busy>(json).unwrap(), note);
+    // One about targets the index lacks says more, and is of the same kind to an older reader.
+    let lacking = Busy::not_indexed("`b` of b".to_string());
+    assert!(lacking.unreported);
+    assert_eq!(
+        lacking.describe(),
+        "the index has no data for `b` of b, which its last run could not compile"
+    );
+    let json = serde_json::to_value(&lacking).unwrap();
+    assert_eq!(serde_json::from_value::<Busy>(json).unwrap(), lacking);
     let old = json!({ "title": "indexing", "for_ms": 1000 });
     assert!(!serde_json::from_value::<Busy>(old).unwrap().unreported);
 }
@@ -243,6 +253,7 @@ fn the_time_to_ask_again_comes_from_the_progress_and_stays_within_bounds() {
         percentage,
         for_ms,
         unreported: false,
+        not_indexed: None,
     };
     // 40% in 12 s: 18 s still to go.
     assert_eq!(busy(Some(40), 12_000).retry_after_secs(), 18);

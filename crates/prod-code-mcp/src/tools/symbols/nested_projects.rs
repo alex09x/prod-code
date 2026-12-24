@@ -89,13 +89,18 @@ pub(crate) fn source_files(dir: &Path) -> impl Iterator<Item = std::path::PathBu
 /// A source file of the project at `dir` in its main language (shortest path under `src`
 /// first), used to make an LSP server load the project before a workspace-level query.
 pub(crate) fn representative_source_file(dir: &Path) -> Option<std::path::PathBuf> {
-    let project_root = dir
+    // The project may start above `dir`, but not above its checkout: what lies there is no part
+    // of it, and looking for manifests read a home directory or `/usr/src` whole (#2412).
+    let checkout = dir
         .ancestors()
+        .find(|ancestor| ancestor.join(".git").symlink_metadata().is_ok());
+    let within = || {
+        dir.ancestors()
+            .take_while(|ancestor| checkout.is_none_or(|top| ancestor.starts_with(top)))
+    };
+    let project_root = within()
         .find(|ancestor| crate::sync::manifest_engine_at(ancestor).is_some())
-        .or_else(|| {
-            dir.ancestors()
-                .find(|ancestor| crate::sync::expected_engine(ancestor).is_some())
-        })
+        .or_else(|| within().find(|ancestor| crate::sync::expected_engine(ancestor).is_some()))
         .unwrap_or(dir);
     let (dir_subpath, language) = crate::sync::engine_project(project_root, dir);
     let exts: &[&str] = match language? {

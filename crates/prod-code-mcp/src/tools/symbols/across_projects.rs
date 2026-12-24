@@ -15,6 +15,7 @@ pub(crate) use super::nested_projects::{names_word, read_name_scan_text};
 pub(crate) use super::search::declarations_in;
 use super::search::{workspace_symbol_search, workspace_symbol_search_auxiliary};
 use super::types::{SymbolHit, is_malformed_lsp_coordinate};
+use super::unanswered::server_did_not_start;
 use anyhow::Result;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -145,7 +146,11 @@ pub(crate) async fn symbol_search_across_projects(
     };
     let mut hits = match answered {
         Ok(Ok(hits)) => hits,
-        Ok(Err(error)) if hint.is_none() && !qualifiers.is_empty() => {
+        // A server that cannot start on this node, such as the one for the Markdown files at the
+        // root, does not stand in the way of the projects of other languages (#2412).
+        Ok(Err(error))
+            if hint.is_none() && (!qualifiers.is_empty() || server_did_not_start(&error)) =>
+        {
             primary_error = Some(error);
             Vec::new()
         }
@@ -279,6 +284,7 @@ pub(crate) async fn symbol_search_across_projects(
             }
         }
     }
+    let (mut project_asked, mut project_answered) = (false, false);
     for (anchor, subpath, engine) in anchors {
         // No gateway runs a language server for shell scripts; they are read from source
         // (#1940), so a shell project is neither asked nor reported as left unasked.
@@ -325,8 +331,12 @@ pub(crate) async fn symbol_search_across_projects(
 
         let search_deadline = deadline.min(tokio::time::Instant::now() + step_budget);
         let search_fut = workspace_symbol_search_auxiliary(node, root, query, Some(&anchor), limit);
+        project_asked = true;
         let found = match tokio::time::timeout_at(search_deadline, search_fut).await {
-            Ok(Ok(found)) => found,
+            Ok(Ok(found)) => {
+                project_answered = true;
+                found
+            }
             Ok(Err(err)) => {
                 tracing::debug!(
                     anchor = %anchor.display(),
@@ -391,7 +401,13 @@ pub(crate) async fn symbol_search_across_projects(
     if hits.is_empty()
         && let Some(error) = primary_error
     {
-        return Err(error);
+        // The missing server is not the whole answer once another project answered, or when the
+        // caller names each project that did not.
+        let named_there = project_asked
+            && super::unanswered::note(format!("the checkout's own project ({error:#})"));
+        if !server_did_not_start(&error) || !(project_answered || named_there) {
+            return Err(error);
+        }
     }
     Ok(hits)
 }

@@ -321,6 +321,12 @@ fn busy_note(payload: &str) -> Option<String> {
     }
     let busy: prod_code_protocol::readiness::Busy =
         serde_json::from_value(value.get("params")?.clone()).ok()?;
+    if busy.not_indexed.is_some() {
+        return Some(format!(
+            "warning: {}: uses there are missing from the answer below; look for the name with `prod-code grep`, or fix the errors `prod-code check` shows and ask again",
+            busy.describe()
+        ));
+    }
     if busy.unreported {
         // Nothing to wait for: the server does not say, so there is no time to come back at.
         return Some(
@@ -385,6 +391,16 @@ mod tests {
         );
         assert!(warning.contains("not proven final"), "{warning}");
         assert!(!warning.contains("ask again"), "{warning}");
+        // Targets the index lacks are named, and waiting is not advised (#2411).
+        let lacking = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": prod_code_protocol::readiness::BUSY_NOTIFICATION,
+            "params": prod_code_protocol::readiness::Busy::not_indexed("`b` of b".to_string())
+        })
+        .to_string();
+        let warning = super::busy_note(&lacking).expect("a note");
+        assert!(warning.contains("no data for `b` of b"), "{warning}");
+        assert!(warning.contains("uses there are missing"), "{warning}");
         assert_eq!(
             super::busy_note(r#"{"jsonrpc":"2.0","id":2,"result":[]}"#),
             None

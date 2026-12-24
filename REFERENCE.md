@@ -382,7 +382,7 @@ tool before applying it.
 |---|---|
 | `code_check` · `code_lint` · `code_test` · `code_benchmarks` | compile check, lint, test, and benchmark on the node with parsed diagnostics; `path` narrows scope; `fix: true` applies compiler fixes |
 | `code_exec` | execute any build or toolchain command in remote workspace copy; modified files, formatters, and lockfiles are written back |
-| `code_run_result` | the result of a command run, or of a `code_workflow` with a longer `timeout_ms`, still going after 240 s: such a call answers with a run ID instead of being cut off by the MCP client's limit for one call |
+| `code_run_result` | the result of a command run, or of a `code_workflow` with a longer `timeout_ms`, still going after 240 s: such a call answers with a run ID instead of being cut off by the MCP client's limit for one call. Only the MCP server process that gave the ID knows it. It returns the result once, keeps it for an hour after the command ended, and an update of the client waits for it. The run ends with that process. Cancelling a call before it answered stops its command |
 | `code_pull` | retrieve files and compiled artifacts from the last execution node, preserving executable permissions; reports the node and checkout copy |
 | `code_diagnose_failure` | run tests and generate diagnostic failure dossiers with sites, callers, changes, and printed assertion operands |
 
@@ -493,6 +493,12 @@ between runs. Files a command changes are written back into your checkout.
 timed out. It exits with 125 when it has no exit code to pass on: the command did not start (no
 node answered, or the node refused it), or the connection was lost while it ran. The message on
 `stderr` says which.
+
+A run lasts as long as its connection. When the client exits or the connection closes, the node
+kills the command with its child processes and puts back the files it changed there. Its output and
+exit code are not kept, and prod-code does not run it again. When the network goes silent without
+closing the connection, the client gives up after about 30 seconds, and the node may need a minute
+or two to notice. Wait that long before you run a command again that must not run twice.
 
 Remote exec mirrors source inputs, not the local `.git` database. Git-history commands such as
 `git log` and `git shortlog` therefore cannot inspect the originating checkout remotely; run
@@ -620,7 +626,8 @@ equivalent is `code_pull` with `files: ["target/release/my-program"]` and an opt
 Transfers use 4 MiB chunks, so binaries larger than 64 MiB can be retrieved. When exec uses an
 isolated RAM build cache, `target/...` resolves to the target directory recorded for that
 execution. Only files inside that checkout's copy or its recorded build target are eligible;
-symlinks into other copies or host directories are refused.
+symlinks into other copies or host directories are refused. If the connection ends during a file,
+the client connects again and goes on from the bytes it has, up to seven times per file.
 Both the client and gateway must support artifact pull. A missing file names the node and copy
 searched and suggests checking the node printed by exec.
 

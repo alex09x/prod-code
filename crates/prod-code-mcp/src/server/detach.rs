@@ -14,7 +14,8 @@
 //! cancels it, and the run's result was lost with it. A command tool (`code_exec`, `code_test`,
 //! …) that is still running when its detach window ends is answered with a run ID instead; the
 //! run goes on in this process, and `code_run_result` returns its result once it has one. So is
-//! a `code_workflow` with a `verify` or `verify_changed` step.
+//! a `code_workflow` with a `verify` or `verify_changed` step. A call the host cancels before
+//! that answer ends its command: nobody was told the ID (#2413).
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -46,6 +47,8 @@ const KEEP_FINISHED: Duration = Duration::from_secs(3600);
 /// The budget of a detached run that names none: the command tools' own default timeout
 /// (3600 s) and a margin, not the 150 s one call gets.
 pub(crate) const DETACHED_RUN_BUDGET: Duration = Duration::from_secs(3605);
+/// How often a reload that waits for detached runs looks whether they are gone.
+pub(crate) const HELD_RECHECK: Duration = Duration::from_secs(1);
 
 /// Gives a detached `tools/call` request the budget of its command. Without `timeout_secs` or
 /// `timeout_millis` a call is cut at 150 s, before the 240 s detach window ends, so a run
@@ -84,6 +87,8 @@ struct Run {
     tool: String,
     started: Instant,
     finished: Option<Instant>,
+    /// The call was answered with the run's ID, and the result is owed.
+    detached: bool,
     outcome: watch::Receiver<Outcome>,
 }
 
@@ -152,37 +157,75 @@ where
                 tool: tool.to_string(),
                 started: Instant::now(),
                 finished: None,
+                detached: false,
                 outcome: outcome.clone(),
             },
         );
         id
     };
     let finished_id = id.clone();
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         let value = call.await;
         if let Some(run) = runs().runs.get_mut(&finished_id) {
             run.finished = Some(Instant::now());
         }
         let _ = send.send(Some(Arc::new(value)));
     });
-    match tokio::time::timeout(after, outcome.wait_for(Option::is_some)).await {
+    let mut call = AttachedCall {
+        id: &id,
+        task: task.abort_handle(),
+        answered: false,
+    };
+    let finished = tokio::time::timeout(after, outcome.wait_for(Option::is_some)).await;
+    call.answered = true;
+    match finished {
         Ok(Ok(done)) => {
             let value = done.as_deref().cloned().unwrap_or(Value::Null);
             runs().runs.remove(&id);
             value
         }
-        _ => text_result(
-            &format!(
-                "{tool} is still running after {}s, as run `{id}`; it goes on and its result is \
-                 kept. Call code_run_result {{\"run\": \"{id}\"}} for it (each call waits up to \
-                 {}s). The MCP client ends a single call after a few minutes, whatever \
-                 timeout_secs says, so a long run is answered this way.",
-                after.as_secs(),
-                MAX_RESULT_WAIT.as_secs()
-            ),
-            false,
-        ),
+        _ => {
+            if let Some(run) = runs().runs.get_mut(&id) {
+                run.detached = true;
+            }
+            text_result(
+                &format!(
+                    "{tool} is still running after {}s, as run `{id}`; it goes on and this \
+                     prod-code MCP server keeps its result for one code_run_result \
+                     {{\"run\": \"{id}\"}} (each call waits up to {}s). Ending this server ends \
+                     the run. The MCP client ends a single call after a few minutes, whatever \
+                     timeout_secs says, so a long run is answered this way.",
+                    after.as_secs(),
+                    MAX_RESULT_WAIT.as_secs()
+                ),
+                false,
+            )
+        }
     }
+}
+
+/// A call still waiting for its run. Dropped before it is answered, when the host cancels the
+/// call, it ends the run: the connection closes and the node kills the command.
+struct AttachedCall<'a> {
+    id: &'a str,
+    task: tokio::task::AbortHandle,
+    answered: bool,
+}
+
+impl Drop for AttachedCall<'_> {
+    fn drop(&mut self) {
+        if !self.answered {
+            self.task.abort();
+            runs().runs.remove(self.id);
+        }
+    }
+}
+
+/// Whether a run answered with its ID is still going, or its result was not taken yet.
+pub(crate) fn holds_detached_runs() -> bool {
+    let mut runs = runs();
+    runs.prune();
+    runs.runs.values().any(|run| run.detached)
 }
 
 /// `code_run_result {run, wait_secs}`: the run's result once it has one (then forgotten), or

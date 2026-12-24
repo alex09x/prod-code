@@ -174,6 +174,7 @@ fn only_the_notes_of_reported_work_are_kept_once_a_tool_has_its_answer() {
             percentage: Some(25),
             for_ms: 3000,
             unreported: false,
+            not_indexed: None,
         },
     );
     retain_busy_indexing_notes(&root);
@@ -181,6 +182,13 @@ fn only_the_notes_of_reported_work_are_kept_once_a_tool_has_its_answer() {
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert!(kept[0].is_busy());
     assert_eq!(kept[0].retry_after_secs, Some(9));
+
+    // Targets the index lacks may hold more uses than the answer lists, empty or not (#2411).
+    record_indexing_note(&root, &Busy::not_indexed("`b` of b".to_string()));
+    retain_busy_indexing_notes(&root);
+    let kept = super::super::types::take_indexing_notes(&root);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(kept[0].not_indexed && !kept[0].is_busy());
 
     // Nothing recorded, or only the silent kind: nothing is left, and nothing fails.
     retain_busy_indexing_notes(&root);

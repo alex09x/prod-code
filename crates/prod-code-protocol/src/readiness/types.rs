@@ -43,9 +43,27 @@ pub struct Busy {
     /// proven final, and asking again later changes nothing by itself (#1969).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreported: bool,
+    /// The index is current and has no data of these targets, which its last run could not
+    /// compile: uses in them are missing from the answer, and waiting changes nothing (#2411).
+    /// `unreported` is set too, so that a client that does not know this member does not advise
+    /// to ask again soon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_indexed: Option<String>,
 }
 
 impl Busy {
+    /// The note for an answer from an index that lacks `targets`.
+    pub fn not_indexed(targets: String) -> Self {
+        Self {
+            title: "index without some targets".to_string(),
+            message: None,
+            percentage: None,
+            for_ms: 0,
+            unreported: true,
+            not_indexed: Some(targets),
+        }
+    }
+
     /// The note for a server that is expected to report and does not, `for_ms` after it
     /// started.
     pub fn unreported(for_ms: u64) -> Self {
@@ -55,11 +73,17 @@ impl Busy {
             percentage: None,
             for_ms,
             unreported: true,
+            not_indexed: None,
         }
     }
 
     /// "indexing (1234/5000, 25%) for 3 s", for a note under an answer.
     pub fn describe(&self) -> String {
+        if let Some(targets) = &self.not_indexed {
+            return format!(
+                "the index has no data for {targets}, which its last run could not compile"
+            );
+        }
         if self.unreported {
             return "the server does not say whether it is still indexing".to_string();
         }

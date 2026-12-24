@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use crate::engine::GenericLspEngine;
 
+mod coverage;
 mod index_state;
 mod safe_delete;
 mod start;
@@ -305,6 +306,8 @@ impl GenericLspEngine {
     /// loaded index, a read-only question (`method`) is answered from it with the note returned
     /// here, which marks the answer not final; a rebuild that outlasts every wait no longer
     /// refuses navigation for as long as edits keep coming (#2101).
+    ///
+    /// A current index that lacks targets gives a note for a question about uses (#2411).
     pub(crate) async fn ridx_index_gate(
         &self,
         method: &str,
@@ -382,7 +385,7 @@ impl GenericLspEngine {
                 started.clear();
             }
             let Some(behind) = index_behind(&status, &started) else {
-                return Ok(None);
+                return Ok(coverage::uses_left_out(method, &status).await);
             };
             last = behind;
             last_status = Some(status);

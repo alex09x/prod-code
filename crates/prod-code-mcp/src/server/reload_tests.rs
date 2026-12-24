@@ -36,6 +36,7 @@ async fn exercise_reload(finish: bool, partial_input: bool) {
     reload.cancel_safe_input = true; // DuplexStream has no uncancellable read worker.
     reload.exe = Some("unused-test-executable".into());
     reload.timeout = Duration::from_millis(50);
+    reload.holds_runs = || false; // Not the runs of tests beside this one.
     let requested = reload.requested.clone();
     let notify = reload.notify.clone();
     let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -97,6 +98,63 @@ async fn exercise_reload(finish: bool, partial_input: bool) {
         result.is_ok(),
         "reload left an in-flight call unanswered beyond its drain deadline"
     );
+}
+
+/// The answer that named a run promised its result, so an installed update waits until the
+/// result was taken, and calls are answered meanwhile (#2413).
+#[tokio::test]
+async fn a_reload_waits_for_detached_runs_and_serves_calls_meanwhile() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    static HELD: AtomicBool = AtomicBool::new(true);
+    static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (read, write) = tokio::io::split(server);
+    let root = tempfile::tempdir().unwrap();
+    let mut reload = Reload::new(None);
+    reload.cancel_safe_input = true;
+    reload.exe = Some("unused-test-executable".into());
+    reload.timeout = Duration::from_millis(50);
+    reload.holds_runs = || HELD.load(Ordering::SeqCst);
+    reload.reexec = Box::new(|_| {
+        ATTEMPTS.fetch_add(1, Ordering::SeqCst);
+        std::io::Error::other("simulated exec failure")
+    });
+    let (requested, notify) = (reload.requested.clone(), reload.notify.clone());
+    let handle = tokio::spawn(serve_with_reload(
+        "127.0.0.1:9".parse().unwrap(),
+        root.path().into(),
+        false,
+        BufReader::new(read),
+        write,
+        reload,
+    ));
+    let mut client = BufReader::new(client);
+    requested.store(true, Ordering::Release);
+    notify.notify_one();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let call = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"code_run_result\",\"arguments\":{\"run\":\"run-x\"}}}\n";
+    client.get_mut().write_all(call).await.unwrap();
+    let answer = read_json(&mut client).await;
+    assert!(
+        answer["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("no run"),
+        "{answer}"
+    );
+    assert_eq!(
+        ATTEMPTS.load(Ordering::SeqCst),
+        0,
+        "the run's process was replaced"
+    );
+
+    HELD.store(false, Ordering::SeqCst);
+    let changed = tokio::time::timeout(Duration::from_secs(5), read_json(&mut client)).await;
+    assert_eq!(
+        changed.unwrap()["method"],
+        "notifications/tools/list_changed"
+    );
+    handle.abort();
 }
 
 #[tokio::test]

@@ -5,6 +5,11 @@
 ### Fixed
 - A new client no longer restarts the TypeScript server for everyone on the same checkout. The gateway rewrote an unchanged `tsconfig.json` or `jsconfig.json` at every sync check, and the next session read the new file time as a changed project (#2403).
 - The short forms of `code_workflow` (`symbol` and `grep`) work in a TypeScript project. The server added a `budget_ms` of its own to the call and then refused it as unknown (#2404).
+- `prod-code pull` and `code_pull` go on after a lost connection, such as a gateway restart. The client connects again and continues from the bytes it has, and starts the file again when its size changed. The error blames an old gateway only when the gateway answered nothing at all (#2401).
+- References, callers, implementations and renames in Rust name the targets that the index has no data for, because they or a dependency do not compile. Uses in such targets were missing without a word (#2411).
+- A symbol is found by name when the language server of the files at the root cannot start on the node, such as the one for Markdown. The other projects of the checkout are asked (#2412).
+- A lookup by name in a checkout without a manifest at its root no longer reads the directories above the checkout. On one node this took 4 s for each search in a repository of seven files (#2412).
+- A detached MCP run survives an update of the client: the server restarts once the result was taken. Cancelling a `code_exec`, `code_test` or another command call before it answered stops the command on the node (#2413).
 
 ## v0.7.5
 

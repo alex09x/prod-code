@@ -150,7 +150,7 @@ pub enum RunCommands {
     ///
     /// Exit code: the command's own, or 1 when it was killed or timed out. 125 when prod-code
     /// has no exit code to pass on, because the command did not start or the connection was
-    /// lost while it ran.
+    /// lost while it ran. A command that loses its client is killed, and it is not run again.
     Exec {
         /// Kill the command after this many seconds (0 = server default, 1 hour).
         #[arg(long, default_value_t = 0)]

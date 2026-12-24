@@ -150,6 +150,7 @@ impl Readiness {
                 percentage: work.percentage,
                 for_ms: work.began.elapsed().as_millis() as u64,
                 unreported: false,
+                not_indexed: None,
             });
         }
         let starting = |detail: &str| {
@@ -159,6 +160,7 @@ impl Readiness {
                 percentage: None,
                 for_ms: state.started.elapsed().as_millis() as u64,
                 unreported: false,
+                not_indexed: None,
             })
         };
         match self.signal {
