@@ -93,8 +93,8 @@ pub struct IndexingNote {
     /// report its indexing: there is no work to wait for, and asking again changes nothing by
     /// itself (#1969).
     pub retry_after_secs: Option<u64>,
-    /// The index has no data of some targets, named in `text` (#2411).
-    pub not_indexed: bool,
+    /// The index has no data of these targets, which `text` names too (#2411).
+    pub not_indexed: Option<prod_code_protocol::readiness::NotIndexed>,
 }
 
 impl IndexingNote {
@@ -108,7 +108,7 @@ pub(crate) fn record_indexing_note(root: &Path, busy: &prod_code_protocol::readi
     let note = IndexingNote {
         text: busy.describe(),
         retry_after_secs: (!busy.unreported).then(|| busy.retry_after_secs()),
-        not_indexed: busy.not_indexed.is_some(),
+        not_indexed: busy.not_indexed.clone(),
     };
     let mut notes = INDEXING_NOTES.lock().unwrap_or_else(|e| e.into_inner());
     let notes = notes.entry(root.to_path_buf()).or_default();
@@ -127,7 +127,7 @@ pub fn retain_busy_indexing_notes(root: &Path) {
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut all = INDEXING_NOTES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(notes) = all.get_mut(&root) {
-        notes.retain(|note| note.is_busy() || note.not_indexed);
+        notes.retain(|note| note.is_busy() || note.not_indexed.is_some());
         if notes.is_empty() {
             all.remove(&root);
         }

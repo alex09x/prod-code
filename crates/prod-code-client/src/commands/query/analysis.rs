@@ -195,6 +195,15 @@ pub async fn run_dead_code(
             started.elapsed().as_secs_f64()
         );
     }
+    // A use in a target without an index is none the scan could see (#2411).
+    for note in prod_code_mcp::session::take_indexing_notes(&root) {
+        if let Some(lacking) = note.not_indexed {
+            eprintln!(
+                "warning: {}",
+                lacking.advice("`prod-code grep`", "`prod-code check`")
+            );
+        }
+    }
     Ok(())
 }
 

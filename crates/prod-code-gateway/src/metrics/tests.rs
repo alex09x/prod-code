@@ -172,7 +172,7 @@ fn the_engine_state_is_read_back_from_the_daily_files() {
 /// from an index has one (#1975).
 #[test]
 fn engine_state_names_what_the_engine_was_doing() {
-    use prod_code_protocol::readiness::Busy;
+    use prod_code_protocol::readiness::{Busy, NotIndexed};
     let work = |title: &str| Busy {
         title: title.to_string(),
         message: None,
@@ -189,7 +189,10 @@ fn engine_state_names_what_the_engine_was_doing() {
     );
     assert_eq!(engine_state(refs, Some(&work("starting"))), Some("loading"));
     // The index answered, as far as it goes: the engine was ready.
-    let lacking = Busy::not_indexed("`b` of b".to_string());
+    let lacking = Busy::not_indexed(NotIndexed {
+        targets: "`b` of b".to_string(),
+        mendable: true,
+    });
     assert_eq!(engine_state(refs, Some(&lacking)), Some("ready"));
     assert_eq!(
         engine_state(refs, Some(&Busy::unreported(2000))),

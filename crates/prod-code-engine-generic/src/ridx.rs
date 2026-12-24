@@ -27,6 +27,7 @@ mod status;
 mod tests;
 #[cfg(test)]
 mod tests_idle;
+mod uncovered;
 
 pub use safe_delete::safe_delete_outcome;
 pub use status::{
@@ -275,7 +276,11 @@ impl GenericLspEngine {
             "textDocument": params.get("textDocument").cloned().unwrap_or(Value::Null),
             "position": params.get("position").cloned().unwrap_or(Value::Null),
         });
-        safe_delete_outcome(&self.send_request("ridx/safeDelete", request).await?)
+        let answer = self
+            .send_request("ridx/safeDelete", request.clone())
+            .await?;
+        let edit = safe_delete_outcome(&answer)?;
+        coverage::check_deletion(&status, request, edit).await
     }
 
     async fn ridx_status(&self, timeout: std::time::Duration) -> Result<Value> {
@@ -385,7 +390,7 @@ impl GenericLspEngine {
                 started.clear();
             }
             let Some(behind) = index_behind(&status, &started) else {
-                return Ok(coverage::uses_left_out(method, &status).await);
+                return Ok(coverage::uses_left_out(method, &status));
             };
             last = behind;
             last_status = Some(status);
