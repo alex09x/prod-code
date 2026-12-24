@@ -54,12 +54,12 @@ fn indexing_notes_have_a_structured_channel_without_losing_text_or_prior_fields(
         crate::session::IndexingNote {
             text: "indexing (1 / 3, 33%) for 2 s".into(),
             retry_after_secs: Some(6),
-            not_indexed: false,
+            not_indexed: None,
         },
         crate::session::IndexingNote {
             text: "loading its project for 1 s".into(),
             retry_after_secs: Some(30),
-            not_indexed: false,
+            not_indexed: None,
         },
     ];
     let result = super::super::inspection_handlers::append_indexing_notes(original, notes);
@@ -90,7 +90,7 @@ fn a_server_that_does_not_report_is_not_proven_final_and_has_no_time_to_come_bac
     let silent = crate::session::IndexingNote {
         text: "the server does not say whether it is still indexing".into(),
         retry_after_secs: None,
-        not_indexed: false,
+        not_indexed: None,
     };
     let result = super::super::inspection_handlers::append_indexing_notes(
         McpToolCallResult::text("body"),
@@ -117,7 +117,7 @@ fn a_server_that_does_not_report_is_not_proven_final_and_has_no_time_to_come_bac
     let busy = crate::session::IndexingNote {
         text: "indexing for 2 s".into(),
         retry_after_secs: Some(12),
-        not_indexed: false,
+        not_indexed: None,
     };
     let both = super::super::inspection_handlers::indexing_structured(&[silent, busy]);
     assert_eq!(both["retry_after_secs"], 12);
@@ -127,10 +127,14 @@ fn a_server_that_does_not_report_is_not_proven_final_and_has_no_time_to_come_bac
 /// no time to come back at (#2411).
 #[test]
 fn an_index_without_some_targets_is_named_under_the_answer() {
+    let not_indexed = prod_code_protocol::readiness::NotIndexed {
+        targets: "`b` of b (a does not compile)".into(),
+        mendable: true,
+    };
     let lacking = crate::session::IndexingNote {
-        text: prod_code_protocol::readiness::Busy::not_indexed("`b` of b".into()).describe(),
+        text: prod_code_protocol::readiness::Busy::not_indexed(not_indexed.clone()).describe(),
         retry_after_secs: None,
-        not_indexed: true,
+        not_indexed: Some(not_indexed),
     };
     let result = super::super::inspection_handlers::append_indexing_notes(
         McpToolCallResult::text("Found 1 reference(s)"),

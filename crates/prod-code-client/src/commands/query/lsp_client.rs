@@ -321,10 +321,10 @@ fn busy_note(payload: &str) -> Option<String> {
     }
     let busy: prod_code_protocol::readiness::Busy =
         serde_json::from_value(value.get("params")?.clone()).ok()?;
-    if busy.not_indexed.is_some() {
+    if let Some(lacking) = &busy.not_indexed {
         return Some(format!(
-            "warning: {}: uses there are missing from the answer below; look for the name with `prod-code grep`, or fix the errors `prod-code check` shows and ask again",
-            busy.describe()
+            "warning: {}",
+            lacking.advice("`prod-code grep`", "`prod-code check`")
         ));
     }
     if busy.unreported {
@@ -395,7 +395,7 @@ mod tests {
         let lacking = serde_json::json!({
             "jsonrpc": "2.0",
             "method": prod_code_protocol::readiness::BUSY_NOTIFICATION,
-            "params": prod_code_protocol::readiness::Busy::not_indexed("`b` of b".to_string())
+            "params": prod_code_protocol::readiness::Busy::not_indexed(prod_code_protocol::readiness::NotIndexed { targets: "`b` of b".to_string(), mendable: true })
         })
         .to_string();
         let warning = super::busy_note(&lacking).expect("a note");

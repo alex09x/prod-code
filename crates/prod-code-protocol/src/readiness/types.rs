@@ -43,17 +43,43 @@ pub struct Busy {
     /// proven final, and asking again later changes nothing by itself (#1969).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreported: bool,
-    /// The index is current and has no data of these targets, which its last run could not
-    /// compile: uses in them are missing from the answer, and waiting changes nothing (#2411).
+    /// The index is current and has no data of these targets: uses in them are missing from the
+    /// answer, and waiting changes nothing (#2411).
     /// `unreported` is set too, so that a client that does not know this member does not advise
     /// to ask again soon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub not_indexed: Option<String>,
+    pub not_indexed: Option<NotIndexed>,
+}
+
+/// Targets of the project that an index has no data for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotIndexed {
+    /// Their names, each with the reason in parentheses.
+    pub targets: String,
+    /// Whether code that compiles again brings some of them into the index.
+    #[serde(default)]
+    pub mendable: bool,
+}
+
+impl NotIndexed {
+    /// What the answer lacks and how to find it, for the line under an answer. `grep` and `check`
+    /// are the names the reader's tools have.
+    pub fn advice(&self, grep: &str, check: &str) -> String {
+        let mend = if self.mendable {
+            format!(", or fix the errors {check} shows and ask again")
+        } else {
+            String::new()
+        };
+        format!(
+            "the index has no data for {}: uses there are missing from this answer. Look for the name with {grep}{mend}",
+            self.targets
+        )
+    }
 }
 
 impl Busy {
     /// The note for an answer from an index that lacks `targets`.
-    pub fn not_indexed(targets: String) -> Self {
+    pub fn not_indexed(targets: NotIndexed) -> Self {
         Self {
             title: "index without some targets".to_string(),
             message: None,
@@ -79,10 +105,8 @@ impl Busy {
 
     /// "indexing (1234/5000, 25%) for 3 s", for a note under an answer.
     pub fn describe(&self) -> String {
-        if let Some(targets) = &self.not_indexed {
-            return format!(
-                "the index has no data for {targets}, which its last run could not compile"
-            );
+        if let Some(lacking) = &self.not_indexed {
+            return format!("the index has no data for {}", lacking.targets);
         }
         if self.unreported {
             return "the server does not say whether it is still indexing".to_string();

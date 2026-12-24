@@ -353,7 +353,16 @@ async fn test_exec_fails_when_subdir_does_not_exist() {
     });
 
     let mut framed = Framed::new(client, ProdCodeCodec::new());
-    let exit = match tokio::time::timeout(std::time::Duration::from_secs(10), framed.next()).await {
+    // On a node short of disk space the gateway sends its warning first.
+    let last = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match framed.next().await {
+                Some(Ok(WireMessage::ExecChunk(_))) => continue,
+                other => break other,
+            }
+        }
+    });
+    let exit = match last.await {
         Ok(Some(Ok(WireMessage::ExecExit(exit)))) => exit,
         other => panic!("expected ExecExit, got: {other:?}"),
     };

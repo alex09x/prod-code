@@ -17,42 +17,34 @@ use serde_json::json;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn uses_from_an_index_that_lacks_targets_come_with_their_names() {
     let (dir, script) = workspace();
-    let index = dir.path().join("target/ridx");
-    std::fs::create_dir_all(&index).unwrap();
-    let manifest = |complete: bool| {
-        std::fs::write(
-            index.join("ridx_manifest.json"),
-            json!({ "crates": [], "complete": complete }).to_string(),
-        )
-        .unwrap();
+    let engine = async |missing: serde_json::Value| {
+        let mut config = ridx_config(&script, json!({ "ridx/status": 2 }));
+        let root = json!({ "root": "/w", "indexed": true, "error": null, "notIndexed": missing });
+        config.env.insert(
+            "FAKE_RIDX_STATUS".into(),
+            json!({ "roots": [root] }).to_string(),
+        );
+        GenericLspEngine::spawn(dir.path(), config).await.unwrap()
     };
-    std::fs::write(
-        index.join("reindex.log"),
-        "  Not indexed    : `b` of b\n\nSuccess: Indexed workspace\n",
-    )
-    .unwrap();
-    manifest(false);
-    let mut config = ridx_config(&script, json!({ "ridx/status": 2 }));
-    let root = dir.path().to_string_lossy();
-    config.env.insert(
-        "FAKE_RIDX_STATUS".into(),
-        json!({ "roots": [{ "root": root, "indexed": true, "error": null }] }).to_string(),
-    );
-    let engine = GenericLspEngine::spawn(dir.path(), config).await.unwrap();
-    let ask = async |method: &str| {
+    let ask = async |engine: &GenericLspEngine, method: &str| {
         let params = json!({ "query": "indexed", "textDocument": { "uri": "file:///w/a.rs" }, "position": { "line": 0, "character": 0 } });
         engine.send_request(method, params).await.unwrap()
     };
-    let answer = ask("textDocument/references").await;
+    let behind_a = json!([{ "package": "b", "target": "b", "kind": "lib", "tests": true, "reason": "dependency", "needs": ["a"] }]);
+    let lacking = engine(behind_a).await;
+    let answer = ask(&lacking, "textDocument/references").await;
     let note: Busy = serde_json::from_value(answer[BUSY_MEMBER].clone()).expect("a note");
-    assert_eq!(note.not_indexed.as_deref(), Some("`b` of b"), "{answer}");
+    let said = note.not_indexed.expect("the targets");
+    assert_eq!(
+        said.targets,
+        "the unit tests of `b` of b (a does not compile)"
+    );
 
     // Where a name is declared is not a list that may be short.
-    let symbols = ask("workspace/symbol").await;
+    let symbols = ask(&lacking, "workspace/symbol").await;
     assert!(symbols.get(BUSY_MEMBER).is_none(), "{symbols}");
 
-    // Once the target compiles, the next answer is whole and says nothing.
-    manifest(true);
-    let whole = ask("textDocument/references").await;
-    assert!(whole.get(BUSY_MEMBER).is_none(), "{whole}");
+    let whole = engine(json!([])).await;
+    let answer = ask(&whole, "textDocument/references").await;
+    assert!(answer.get(BUSY_MEMBER).is_none(), "{answer}");
 }

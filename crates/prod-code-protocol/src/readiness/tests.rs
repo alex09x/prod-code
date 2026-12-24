@@ -181,14 +181,23 @@ fn a_server_that_does_not_report_is_a_note_of_its_own_kind() {
     assert_eq!(json["unreported"], true);
     assert_eq!(serde_json::from_value::<Busy>(json).unwrap(), note);
     // One about targets the index lacks says more, and is of the same kind to an older reader.
-    let lacking = Busy::not_indexed("`b` of b".to_string());
+    let lacking = Busy::not_indexed(super::NotIndexed {
+        targets: "`b` of b (a does not compile)".to_string(),
+        mendable: true,
+    });
     assert!(lacking.unreported);
     assert_eq!(
         lacking.describe(),
-        "the index has no data for `b` of b, which its last run could not compile"
+        "the index has no data for `b` of b (a does not compile)"
     );
     let json = serde_json::to_value(&lacking).unwrap();
     assert_eq!(serde_json::from_value::<Busy>(json).unwrap(), lacking);
+    let advice = |mendable| {
+        let targets = "`b` of b".to_string();
+        super::NotIndexed { targets, mendable }.advice("code_grep", "code_check")
+    };
+    assert!(advice(true).ends_with("fix the errors code_check shows and ask again"));
+    assert!(advice(false).ends_with("Look for the name with code_grep"));
     let old = json!({ "title": "indexing", "for_ms": 1000 });
     assert!(!serde_json::from_value::<Busy>(old).unwrap().unreported);
 }
