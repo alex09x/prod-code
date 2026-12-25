@@ -76,6 +76,23 @@ fn a_server_works_for_the_command_while_a_client_of_it_runs() {
     }
 }
 
+/// A build waits for the lock of another one, or for a place among the compilers of the machine.
+/// Once it has work of its own, only that counts: a test that hangs is not helped by other builds.
+#[test]
+fn a_build_that_waits_for_other_builds_is_as_busy_as_they_are() {
+    let mut list = vec![
+        (20, 10, 20, "sh"),
+        (21, 20, 20, "mitts"),
+        (30, 10, 30, "cargo"),
+        (31, 30, 30, "rustc"),
+        (40, 10, 40, "node"),
+    ];
+    assert_eq!(pids(processes(&list).working(20)), [20, 21, 30, 31]);
+    assert_eq!(pids(processes(&list).own(20)), [20, 21]);
+    list.push((22, 21, 20, "app-1f2e"));
+    assert_eq!(pids(processes(&list).working(20)), [20, 21, 22]);
+}
+
 #[test]
 fn a_stat_line_is_read_past_a_name_with_spaces_and_parentheses() {
     let stat = "77 (a) b (c) S 5 6 7 0 -1 4194560 1 2 3 4 150 50 20 30 20 0 1 0 9";
@@ -86,12 +103,11 @@ fn a_stat_line_is_read_past_a_name_with_spaces_and_parentheses() {
 }
 
 #[test]
-fn an_io_file_tells_the_disk_from_other_calls() {
+fn an_io_file_is_read_without_the_bytes_from_the_cache() {
     let io = "rchar: 10\nwchar: 20\nsyscr: 1\nsyscw: 2\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 77\n";
     let read = Work {
         cpu_ms: 5,
-        disk_bytes: 12288,
-        call_bytes: 30,
+        io_bytes: 4096 + 8192 + 20,
     };
     assert_eq!(from_io(io, 5), read);
     assert_eq!(from_io("", 0), Work::default());
@@ -148,7 +164,7 @@ fn work_of_real_processes_is_seen() {
     let [busy, asleep, writer] = works.each_mut().map(CommandWork::since_last);
     assert!(busy.cpu_ms > 0, "{busy:?}");
     assert_eq!(asleep, Work::default());
-    assert!(writer.disk_bytes + writer.call_bytes > 0, "{writer:?}");
+    assert!(writer.io_bytes > 0, "{writer:?}");
 }
 
 /// A client of the compiler cache does nothing itself: the daemon works, here for others only.

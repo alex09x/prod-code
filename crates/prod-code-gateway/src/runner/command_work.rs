@@ -10,8 +10,8 @@
 
 //! The processes of a command, and what they have done, read from the operating system.
 //!
-//! A process belongs to the command when it is in the command's group or descends from it. Some
-//! programs leave their work to a server, which belongs to neither: see [`SERVERS`].
+//! A process belongs to the command when it is in the command's group or descends from it. A
+//! command can also wait for work that others do, see [`SERVERS`] and [`BUILDERS`].
 
 use std::collections::HashMap;
 
@@ -27,22 +27,26 @@ const SERVERS: [(&str, &str); 5] = [
     ("simctl", "launchd_sim"),
 ];
 
+/// Build tools that wait for each other: for the lock of a build directory, and Mitts for a place
+/// among the compilers of the whole machine. One without a child process of its own may be
+/// waiting so, and then the work of the others counts.
+const BUILDERS: [&str; 2] = ["mitts", "cargo"];
+
 /// CPU time and I/O.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Work {
     pub cpu_ms: u64,
-    /// Read from and written to the disk.
-    pub disk_bytes: u64,
-    /// Moved by system calls: also from memory, through pipes and to other processes.
-    pub call_bytes: u64,
+    /// Read from the disk, written to it, and written anywhere by a system call. Bytes that come
+    /// from the cache are left out: they are all the I/O of a loop that starts a small program
+    /// every second.
+    pub io_bytes: u64,
 }
 
 impl Work {
     fn since(self, before: Self) -> Self {
         Self {
             cpu_ms: self.cpu_ms.saturating_sub(before.cpu_ms),
-            disk_bytes: self.disk_bytes.saturating_sub(before.disk_bytes),
-            call_bytes: self.call_bytes.saturating_sub(before.call_bytes),
+            io_bytes: self.io_bytes.saturating_sub(before.io_bytes),
         }
     }
 }
@@ -50,8 +54,7 @@ impl Work {
 impl std::ops::AddAssign for Work {
     fn add_assign(&mut self, more: Self) {
         self.cpu_ms += more.cpu_ms;
-        self.disk_bytes += more.disk_bytes;
-        self.call_bytes += more.call_bytes;
+        self.io_bytes += more.io_bytes;
     }
 }
 
@@ -99,19 +102,24 @@ impl Processes {
         self.0.values().filter(|p| self.under(p, ours)).collect()
     }
 
-    /// The processes that work for the command: its own, and those under a server that one of
-    /// them uses. A booted simulator is busy with itself all the time, so only the programs in
-    /// it count, which are not of its runtime.
+    /// The processes that the command works with or waits for: its own, and those under a server
+    /// or another build that one of them needs. A booted simulator is busy with itself all the
+    /// time, so only the programs in it count, which are not of its runtime.
     fn working(&self, leader: i32) -> Vec<&Process> {
         let mut found = self.own(leader);
-        let asked: Vec<&str> = SERVERS
+        let mut needed: Vec<&str> = SERVERS
             .iter()
             .filter(|(client, _)| found.iter().any(|p| p.name() == *client))
             .map(|(_, server)| *server)
             .collect();
-        if !asked.is_empty() {
+        let childless = |p: &Process| !self.0.values().any(|other| other.parent == p.pid);
+        let queued = |p: &&Process| BUILDERS.contains(&p.name()) && childless(p);
+        if found.iter().any(queued) {
+            needed.extend(BUILDERS);
+        }
+        if !needed.is_empty() {
             let served = |p: &&Process| {
-                self.under(p, |at| asked.contains(&at.name()))
+                self.under(p, |at| needed.contains(&at.name()))
                     && !p.program.contains("/RuntimeRoot/")
                     && !found.iter().any(|own| own.pid == p.pid)
             };
@@ -257,22 +265,17 @@ fn work_of(process: &Process) -> Work {
 /// The text of `/proc/PID/io`.
 #[cfg(any(not(target_os = "macos"), test))]
 fn from_io(io: &str, cpu_ms: u64) -> Work {
-    let count = |names: [&str; 2]| {
-        io.lines()
-            .filter_map(|line| line.split_once(": "))
-            .filter(|(name, _)| names.contains(name))
-            .filter_map(|(_, count)| count.trim().parse::<u64>().ok())
-            .sum()
-    };
-    Work {
-        cpu_ms,
-        disk_bytes: count(["read_bytes", "write_bytes"]),
-        call_bytes: count(["rchar", "wchar"]),
-    }
+    let io_bytes = io
+        .lines()
+        .filter_map(|line| line.split_once(": "))
+        .filter(|(name, _)| matches!(*name, "read_bytes" | "write_bytes" | "wchar"))
+        .filter_map(|(_, count)| count.trim().parse::<u64>().ok())
+        .sum();
+    Work { cpu_ms, io_bytes }
 }
 
 /// What the process has done so far, and the CPU time of children it has waited for. macOS does
-/// not add up the I/O of such children, nor count what system calls move.
+/// not add up the I/O of such children, and counts only what goes to the disk.
 #[cfg(target_os = "macos")]
 #[allow(deprecated)] // `libc` refers to another crate for the one clock call.
 fn work_of(process: &Process) -> Work {
@@ -290,8 +293,7 @@ fn work_of(process: &Process) -> Work {
     let children_ms = ticks * u128::from(clock.numer) / u128::from(clock.denom.max(1)) / 1_000_000;
     Work {
         cpu_ms: process.cpu_ms + children_ms as u64,
-        disk_bytes: usage.ri_diskio_bytesread + usage.ri_logical_writes,
-        call_bytes: 0,
+        io_bytes: usage.ri_diskio_bytesread + usage.ri_logical_writes,
     }
 }
 

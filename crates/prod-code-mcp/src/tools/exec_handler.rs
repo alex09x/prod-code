@@ -227,7 +227,8 @@ async fn run_exec_command(
     if let Some(note) = outcome.idle.note() {
         text.push_str(&format!("[{note}]\n"));
     }
-    if let Some(hint) = crate::exec::silent_timeout_hint(exit.timed_out, tail.total) {
+    let past_deadline = exit.timed_out && !outcome.idle.stopped();
+    if let Some(hint) = crate::exec::silent_timeout_hint(past_deadline, tail.total) {
         text.push_str(&format!("[{hint}]\n"));
     }
     let output = tail.text();

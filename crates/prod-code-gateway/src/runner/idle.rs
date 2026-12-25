@@ -23,13 +23,11 @@ use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
 /// The work that is progress, for each second of the limit. A script that waits for something
-/// stays below it. `until curl -s localhost:1; do sleep 1; done` takes 7 ms of CPU time and
-/// 46 KiB through system calls a second, for the libraries that curl loads. A process that logs a
-/// line a second writes 4 KiB to the disk, and 20 KiB on macOS.
+/// stays below it: `until curl -s localhost:1; do sleep 1; done` takes 7 ms of CPU time a second.
+/// So does a process that logs a line a second, which is 4 KiB for the disk and 20 KiB on macOS.
 const ENOUGH_PER_SECOND: Work = Work {
     cpu_ms: 30,
-    disk_bytes: 64 * 1024,
-    call_bytes: 256 * 1024,
+    io_bytes: 32 * 1024,
 };
 
 /// Work done since the last progress.
@@ -60,8 +58,7 @@ impl Progress {
         };
         if output != self.output
             || enough(self.work.cpu_ms, ENOUGH_PER_SECOND.cpu_ms)
-            || enough(self.work.disk_bytes, ENOUGH_PER_SECOND.disk_bytes)
-            || enough(self.work.call_bytes, ENOUGH_PER_SECOND.call_bytes)
+            || enough(self.work.io_bytes, ENOUGH_PER_SECOND.io_bytes)
         {
             self.last = now;
             self.output = output;

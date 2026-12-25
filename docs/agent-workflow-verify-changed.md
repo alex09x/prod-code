@@ -53,22 +53,22 @@ you can raise `timeout_secs`, and a stuck command still ends early:
 }}]}
 ```
 
-Output is progress, and so is the work of the command's processes. For each second of
-the limit it takes 30 ms of CPU time, 64 KiB read from or written to the disk, or 256 KiB
-moved by system calls (counted on Linux nodes only). A compiler that prints nothing for
-minutes goes on. A script that waits, such as
-`until curl -s localhost:8080; do sleep 1; done`, is stopped. A loop that asks several
-times a second or starts a big program each time can count as work.
+Output is progress, and so is the work of the command's processes: 30 ms of CPU time or
+32 KiB of I/O for each second of the limit. A compiler that prints nothing for minutes
+goes on. A script that waits, such as `until curl -s localhost:8080; do sleep 1; done`,
+is stopped. A loop that asks several times a second or starts a big program each time can
+count as work.
 
-Some programs leave their work to a server. While `sccache`, `docker` or `xcodebuild`
-runs in the command, the compilers of the cache, the containers or the apps in the
-simulator count too. Work on another machine is not seen, for example behind `ssh`. A test
-that only waits looks idle as well, and pytest holds back what a test prints until it ends.
+A command can also wait for work that others do. While `sccache`, `docker` or
+`xcodebuild` runs in it, the compilers of the cache, the containers or the apps in the
+simulator count. A Mitts or Cargo build that waits for other builds goes on as long as
+they work. Other servers are not seen, for example a Gradle daemon or a machine behind
+`ssh`. A test that only waits looks idle too, and pytest holds back what a test prints
+until it ends.
 
 The time starts with the command. Waiting for the node, the sync and the plan are
-limited by `timeout_ms` only. A command that waits for a lock of another build makes no
-progress. The node looks every few seconds, so the command can end a tenth of the limit
-later. Everything it has started ends with it.
+limited by `timeout_ms` only. The node looks every few seconds, so the command can end a
+tenth of the limit later. Everything it has started ends with it.
 
 A node with an older prod-code does not know the limit. The result then has a warning
 `idle-timeout-unsupported`, and `timeout_secs` alone limited the command. `code_exec`

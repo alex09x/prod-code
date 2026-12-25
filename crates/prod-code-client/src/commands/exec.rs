@@ -357,7 +357,8 @@ pub async fn run_exec(
     if let Some(note) = outcome.idle.note() {
         eprintln!("[prod-code exec] {note}");
     }
-    if let Some(hint) = prod_code_mcp::exec::silent_timeout_hint(exit.timed_out, printed) {
+    let past_deadline = exit.timed_out && !outcome.idle.stopped();
+    if let Some(hint) = prod_code_mcp::exec::silent_timeout_hint(past_deadline, printed) {
         eprintln!("[prod-code exec] {hint}");
     }
     // The node that ran it, as the gateway confirmed on this command's connection (#1793).
