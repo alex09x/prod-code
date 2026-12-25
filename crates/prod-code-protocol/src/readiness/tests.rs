@@ -129,6 +129,18 @@ async fn a_log_server_is_busy_until_its_line_and_others_never() {
     assert!(pyright.busy().is_some());
     pyright.on_message(&json!({ "jsonrpc": "2.0", "method": "window/logMessage", "params": { "type": 4, "message": "Found 20000 source files" } }));
     assert_eq!(pyright.busy(), None);
+    assert!(!pyright.working());
+    // The type check of its files goes on after the line, and needs no question to wait.
+    pyright.on_message(&progress_create("check"));
+    pyright.on_message(&progress(
+        "check",
+        json!({ "kind": "begin", "title": "182 files to analyze" }),
+    ));
+    assert_eq!(pyright.busy(), None);
+    assert_eq!(pyright.wait(Duration::from_secs(5)).await, None);
+    assert!(pyright.working(), "a health probe sees the work");
+    pyright.on_message(&progress("check", json!({ "kind": "end" })));
+    assert!(!pyright.working());
 
     let unknown = Readiness::new(ReadySignal::Unknown);
     assert!(!unknown.known());

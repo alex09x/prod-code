@@ -273,9 +273,12 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
+/// The settings a Python server asks for. It answers references, callers, renames and symbols
+/// from every file of the project in either `diagnosticMode`. `workspace` also type-checks every
+/// file on the thread that answers questions, and only an open file's diagnostics are read here.
 pub fn settings_for_section(root: &Path, section: &str) -> serde_json::Value {
     let analysis = serde_json::json!({
-        "diagnosticMode": "workspace",
+        "diagnosticMode": "openFilesOnly",
         "autoSearchPaths": true,
         "useLibraryCodeForTypes": true,
     });

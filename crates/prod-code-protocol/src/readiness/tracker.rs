@@ -132,12 +132,24 @@ impl Readiness {
         }
     }
 
+    /// Whether the server does any work it has reported, also work that questions need not wait
+    /// for. A health probe must not take such a server for a stuck one.
+    pub fn working(&self) -> bool {
+        let reported = !self.lock().active.is_empty();
+        reported || self.busy().is_some()
+    }
+
     /// Current readiness state: [`ReadyState::Busy`] while active work is running or the settle
     /// or log window has not yet elapsed, [`ReadyState::Ready`] once reported work has finished
     /// (or the server logged ready or holds questions itself), and [`ReadyState::Unknown`] when
     /// the server never reported progress or its setup line.
     pub fn state(&self) -> ReadyState {
         let state = self.lock();
+        // Its line is the whole signal. basedpyright reports the type check of every file as
+        // progress after it, and callers waited 10 to 40 s for that check to end.
+        if matches!(self.signal, ReadySignal::Log(_)) && state.logged_ready {
+            return ReadyState::Ready;
+        }
         if let Some(work) = state
             .active
             .iter()
@@ -174,9 +186,7 @@ impl Readiness {
                 }
             }
             ReadySignal::Log(_) => {
-                if state.logged_ready {
-                    ReadyState::Ready
-                } else if state.started.elapsed() < LOG_LIMIT {
+                if state.started.elapsed() < LOG_LIMIT {
                     starting("setting up its project")
                 } else {
                     ReadyState::Unknown

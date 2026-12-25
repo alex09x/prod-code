@@ -2216,7 +2216,7 @@ fn python_settings_follow_the_project_into_its_virtual_environment() {
     let analysis = prod_code_engine_generic::settings_for_section(dir.path(), "python.analysis");
     assert_eq!(
         analysis.get("diagnosticMode").and_then(|m| m.as_str()),
-        Some("workspace"),
+        Some("openFilesOnly"),
         "the analysis settings are handed over whole: {analysis}"
     );
 

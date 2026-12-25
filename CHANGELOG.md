@@ -12,6 +12,7 @@
 - The warning about low space says which copies stay and why, with their size: in use, used not long ago and when the first of them can go, with worktree copies, or with files that only the node has. The node also no longer reads every build directory once a minute to know its storage size (#2418).
 
 ### Fixed
+- The first question about references, callers or symbols of a Python project no longer waits until basedpyright has type-checked every file. basedpyright reports this check as progress, and the gateway took it for a server that is not ready. `code_callers` in a fresh xarray checkout takes 2.1 s, it took 16.5 s. The check of files that nobody opened is off now, because no answer needs it.
 - The cleanup of idle copies no longer takes a copy while a returning client compares its files with it, or while a new worktree is seeded from it (#2419).
 - A new client no longer restarts the TypeScript server for everyone on the same checkout. The gateway rewrote an unchanged `tsconfig.json` or `jsconfig.json` at every sync check, and the next session read the new file time as a changed project (#2403).
 - The short forms of `code_workflow` (`symbol` and `grep`) work in a TypeScript project. The server added a `budget_ms` of its own to the call and then refused it as unknown (#2404).

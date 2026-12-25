@@ -57,7 +57,7 @@ impl GenericLspEngine {
                     break;
                 };
                 if activity.load(Ordering::Acquire) != 0
-                    || ready.busy().is_some()
+                    || ready.working()
                     || !lock_unpoisoned(&pending_requests).is_empty()
                 {
                     continue;
@@ -71,7 +71,7 @@ impl GenericLspEngine {
                 };
                 if !alive.load(Ordering::Acquire)
                     || activity.load(Ordering::Acquire) != 0
-                    || ready.busy().is_some()
+                    || ready.working()
                     || !lock_unpoisoned(&pending_requests).is_empty()
                 {
                     continue;
@@ -169,7 +169,7 @@ impl GenericLspEngine {
                         drop(probe_pending);
                         let became_active = activity.load(Ordering::Acquire) != 0
                             || epoch.load(Ordering::Acquire) != activity_before_wait
-                            || ready.busy().is_some();
+                            || ready.working();
                         if became_active {
                             continue;
                         }
