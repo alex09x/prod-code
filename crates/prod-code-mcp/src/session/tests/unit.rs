@@ -189,6 +189,7 @@ fn only_the_notes_of_reported_work_are_kept_once_a_tool_has_its_answer() {
         &Busy::not_indexed(NotIndexed {
             targets: "`b` of b".to_string(),
             mendable: true,
+            left: None,
         }),
     );
     retain_busy_indexing_notes(&root);

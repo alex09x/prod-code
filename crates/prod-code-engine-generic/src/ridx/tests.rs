@@ -92,6 +92,26 @@ fn compiler_pulls_need_their_own_declaration_besides_min_version() {
     assert!(is_ridx(&no_min_version) && !is_ridx(&json!({})));
 }
 
+/// ridx 0.6 refuses an item whose name stands in a target without an index, and names both.
+#[test]
+fn a_refusal_for_a_target_without_an_index_names_the_target_and_the_place() {
+    let refused = safe_delete_outcome(&json!({ "result": {
+        "refused": true,
+        "reason": "notIndexed",
+        "remainingUses": [{ "uri": "file:///w/b/src/lib.rs", "range": { "start": { "line": 16, "character": 4 }, "end": { "line": 16, "character": 15 } } }],
+        "targets": [{ "package": "b", "target": "b", "kind": "lib", "tests": true, "reason": "dependency", "needs": ["a"] }],
+    }}))
+    .unwrap_err()
+    .to_string();
+    for part in [
+        "not deleted (notIndexed)",
+        "no data for the unit tests of `b` of b (a does not compile)",
+        "file:///w/b/src/lib.rs:17:5",
+    ] {
+        assert!(refused.contains(part), "missing {part}: {refused}");
+    }
+}
+
 #[test]
 fn a_safe_delete_answer_is_an_edit_or_its_refusal_with_the_uses_left() {
     assert!(declares_safe_delete(&ridx(json!({"ridx/safeDelete": 1}))));

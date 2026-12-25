@@ -264,6 +264,12 @@ impl GenericLspEngine {
             None
         };
 
+        // ridx renames in targets without an index too, and names the places it left in a warning
+        // behind its answer: that warning stands for the note about the targets (#2415).
+        let mut said = (method == "textDocument/rename"
+            && busy.as_ref().is_some_and(|busy| busy.not_indexed.is_some()))
+        .then(|| self.subscribe());
+
         let deadline = tokio::time::Instant::now() + timeout;
         let req_id = self.next_req_id.fetch_add(1, Ordering::Relaxed);
         let payload = serde_json::json!({
@@ -311,6 +317,10 @@ impl GenericLspEngine {
         match tokio::time::timeout_at(deadline, rx).await {
             Ok(Ok(mut val)) => {
                 // A delivered response remains valid even if the reader has since observed EOF.
+                let busy = match &mut said {
+                    Some(said) => crate::ridx::coverage::places_left(said).await,
+                    None => busy,
+                };
                 if let Some(busy) = busy {
                     val[BUSY_MEMBER] = serde_json::to_value(busy)?;
                 } else if needs_index(method)

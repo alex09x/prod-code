@@ -192,6 +192,7 @@ fn engine_state_names_what_the_engine_was_doing() {
     let lacking = Busy::not_indexed(NotIndexed {
         targets: "`b` of b".to_string(),
         mendable: true,
+        left: None,
     });
     assert_eq!(engine_state(refs, Some(&lacking)), Some("ready"));
     assert_eq!(

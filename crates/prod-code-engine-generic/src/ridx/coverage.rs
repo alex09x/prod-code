@@ -14,17 +14,17 @@
 //! behind a crate that does not compile is left out, and its uses are missing from an answer that
 //! looks whole. ridx names such targets in `notIndexed` of each root since 0.6.0.
 
-use anyhow::Result;
 use prod_code_protocol::readiness::{Busy, NotIndexed};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-use super::uncovered::{Deletion, Lacking};
+use std::time::Duration;
+use tokio::sync::broadcast;
 
 /// How many targets a note names.
 const NAMED_AT_MOST: usize = 6;
+/// How long the warning behind a rename's answer is waited for. It is asked for only when the
+/// index lacks targets.
+const WARNING_WAIT: Duration = Duration::from_millis(500);
 
 /// One entry of `notIndexed`.
 #[derive(Deserialize)]
@@ -92,59 +92,52 @@ fn lists_uses(method: &str) -> bool {
     )
 }
 
-/// `edit` when the item it deletes at the position of `request` has no use that the index could
-/// not know: its name stands nowhere in the sources of the packages it lacks targets of.
-pub(super) async fn check_deletion(status: &Value, request: Value, edit: Value) -> Result<Value> {
-    let lacking = lacking_packages(status);
-    if lacking.is_empty() {
-        return Ok(edit);
-    }
-    let without = note(status).map(|busy| busy.describe()).unwrap_or_default();
-    tokio::task::spawn_blocking(move || {
-        let Some(item) = Deletion::read(&request, &edit) else {
-            anyhow::bail!("{without}, and the item could not be read to look for its name there");
-        };
-        if let Some(place) = item.named_in(&lacking) {
-            anyhow::bail!(
-                "{without}, and `{}` stands at {place}, which may be a use. Nothing is deleted",
-                item.name
-            );
+/// The places a rename left, from the warning ridx writes right behind its answer: it changes the
+/// uses in targets without an index as far as names tell, and names the others. `None` when it
+/// left none, and then nothing is missing from the answer.
+pub(crate) async fn places_left(said: &mut broadcast::Receiver<String>) -> Option<Busy> {
+    let warning = async {
+        loop {
+            let message = match said.recv().await {
+                Ok(message) => message,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return None,
+            };
+            let message: Value = serde_json::from_str(&message).unwrap_or_default();
+            if message["method"] == "window/showMessage" && message["params"]["type"] == 2 {
+                return Some(message["params"]["message"].as_str()?.to_string());
+            }
         }
-        Ok(edit)
-    })
-    .await?
+    };
+    let left = tokio::time::timeout(WARNING_WAIT, warning).await.ok()??;
+    Some(Busy::not_indexed(NotIndexed {
+        left: Some(left),
+        ..NotIndexed::default()
+    }))
 }
 
-/// The roots whose index lacks targets, with the packages of those.
-fn lacking_packages(status: &Value) -> Vec<Lacking> {
-    let roots = status.get("roots").and_then(Value::as_array);
-    roots
-        .into_iter()
-        .flatten()
-        .filter_map(|root| {
-            let packages: BTreeSet<String> = root
-                .get("notIndexed")?
-                .as_array()?
-                .iter()
-                .filter_map(|entry| Some(entry.get("package")?.as_str()?.to_string()))
-                .collect();
-            let path = PathBuf::from(root.get("root")?.as_str()?);
-            (!packages.is_empty()).then_some((path, packages))
-        })
-        .collect()
+/// The targets of a list in the shape of `notIndexed`, with their reasons.
+pub(super) fn describe(targets: &Value) -> Option<NotIndexed> {
+    named(entries(targets).collect())
+}
+
+fn entries(targets: &Value) -> impl Iterator<Item = Target> {
+    let targets = targets.as_array().into_iter().flatten();
+    targets.filter_map(|entry| Target::deserialize(entry).ok())
 }
 
 /// The missing targets of every root, those with the same cause together.
 fn note(status: &Value) -> Option<Busy> {
-    let targets: Vec<Target> = status
-        .get("roots")
-        .and_then(Value::as_array)
+    let roots = status.get("roots").and_then(Value::as_array);
+    let targets = roots
         .into_iter()
         .flatten()
-        .filter_map(|root| root.get("notIndexed").and_then(Value::as_array))
-        .flatten()
-        .filter_map(|entry| Target::deserialize(entry).ok())
-        .collect();
+        .filter_map(|root| root.get("notIndexed"))
+        .flat_map(entries);
+    named(targets.collect()).map(Busy::not_indexed)
+}
+
+fn named(targets: Vec<Target>) -> Option<NotIndexed> {
     // The target itself and its unit tests are two entries: the first one says it all.
     let whole = |of: &Target| {
         targets
@@ -177,10 +170,11 @@ fn note(status: &Value) -> Option<Busy> {
     if more > 0 {
         text.push_str(&format!(" and {more} more"));
     }
-    Some(Busy::not_indexed(NotIndexed {
+    Some(NotIndexed {
         targets: text,
         mendable,
-    }))
+        left: None,
+    })
 }
 
 #[cfg(test)]
