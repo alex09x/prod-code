@@ -32,6 +32,13 @@ pub fn exec_created_paths(workspace_dir: &Path) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
+/// Whether the copy holds a file that a command made there and the client may never have had.
+pub(crate) fn holds_node_files(workspace_dir: &Path) -> bool {
+    exec_created_paths(workspace_dir)
+        .iter()
+        .any(|path| workspace_dir.join(path).symlink_metadata().is_ok())
+}
+
 /// The files of the copy now, by checkout-relative path (build output and VCS internals
 /// excluded, as everywhere the sync layer walks).
 pub fn present_paths(workspace_dir: &Path) -> BTreeSet<String> {

@@ -122,6 +122,14 @@ pub async fn apply_sync_probe(
         &req.client_workspace_root,
         req.base_workspace_name.as_deref(),
     );
+    // The client sends only what this answer says is missing, so the copy must not be pruned until
+    // it carries a fresh last-used marker. The copy it is seeded from stays until the base is
+    // recorded below, which protects it from then on.
+    let _in_use = workspace::WorkspaceUse::hold(&target);
+    let _seed_in_use = req.seed_from.as_deref().map(|seed| {
+        let seed = workspace::sanitize_identifier(seed.trim());
+        workspace::WorkspaceUse::hold(&storage_root.join(seed))
+    });
     let _sync_guard =
         crate::sync::lock_workspace_sync(&target, "probe", crate::sync::SYNC_LOCK_REPORT_EVERY)
             .await;

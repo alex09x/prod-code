@@ -190,28 +190,6 @@ pub fn update_workspaces_storage_bytes(bytes: u64) {
     WORKSPACES_STORAGE_BYTES.store(bytes, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Computes the disk storage bytes used by a directory by recursively summing file lengths.
-pub fn calculate_directory_size(path: &std::path::Path) -> u64 {
-    let mut total = 0u64;
-    let mut stack = vec![path.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            for entry in entries.flatten() {
-                if let Ok(ft) = entry.file_type() {
-                    if ft.is_file() {
-                        if let Ok(meta) = entry.metadata() {
-                            total = total.saturating_add(meta.len());
-                        }
-                    } else if ft.is_dir() {
-                        stack.push(entry.path());
-                    }
-                }
-            }
-        }
-    }
-    total
-}
-
 fn read_storage_stat(storage_root: &std::path::Path) -> (Option<u64>, Option<u64>) {
     use std::ffi::CString;
     let Some(s_str) = storage_root.to_str() else {

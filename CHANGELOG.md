@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+### Changed
+- When the disk of a node runs low, idle copies of main checkouts are removed too, pinned ones included, until enough space is free. They were kept for ever and filled the disk. Worktree copies go first. A main copy goes after a day without use, or after an hour when the node is so full that it refuses commands. Copies in use, copies with worktree copies on the node and copies with files that only the node has stay. `--prune-workspace-secs 0` keeps every main copy (#2419).
+- The warning about low space says which copies stay and why, with their size: in use, used not long ago and when the first of them can go, with worktree copies, or with files that only the node has. The node also no longer reads every build directory once a minute to know its storage size (#2418).
+
 ### Fixed
+- The cleanup of idle copies no longer takes a copy while a returning client compares its files with it, or while a new worktree is seeded from it (#2419).
 - A new client no longer restarts the TypeScript server for everyone on the same checkout. The gateway rewrote an unchanged `tsconfig.json` or `jsconfig.json` at every sync check, and the next session read the new file time as a changed project (#2403).
 - The short forms of `code_workflow` (`symbol` and `grep`) work in a TypeScript project. The server added a `budget_ms` of its own to the call and then refused it as unknown (#2404).
 - `prod-code pull` and `code_pull` go on after a lost connection, such as a gateway restart. The client connects again and continues from the bytes it has, and starts the file again when its size changed. The error blames an old gateway only when the gateway answered nothing at all (#2401).

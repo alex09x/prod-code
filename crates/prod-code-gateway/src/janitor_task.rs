@@ -94,6 +94,7 @@ async fn janitor_loop(
     // whose sessions could have moved, from ever being asked (#2018).
     let mut asked_to_move: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut tick_counter: u64 = 0;
+    let mut sizes = workspace::CopySizes::default();
     loop {
         ticker.tick().await;
         tick_counter = tick_counter.wrapping_add(1);
@@ -102,14 +103,16 @@ async fn janitor_loop(
         // allowed to block, instead of by the next request that needs the list.
         let _ = tokio::task::spawn_blocking(refresh_available_engines).await;
 
-        // Periodically compute workspaces directory storage bytes
+        // What the copies take on the disk: the ones that may have grown are measured again.
         let storage_root_dir = state.storage_root.clone();
-        let ws_bytes = tokio::task::spawn_blocking(move || {
-            metrics::snapshot::calculate_directory_size(&storage_root_dir)
+        let mut measured = std::mem::take(&mut sizes);
+        sizes = tokio::task::spawn_blocking(move || {
+            measured.refresh(&storage_root_dir, std::time::SystemTime::now());
+            measured
         })
         .await
-        .unwrap_or(0);
-        metrics::snapshot::update_workspaces_storage_bytes(ws_bytes);
+        .unwrap_or_default();
+        metrics::snapshot::update_workspaces_storage_bytes(sizes.total());
 
         // Periodic telemetry snapshot collection
         let node = state.metrics.node();
@@ -248,16 +251,22 @@ async fn janitor_loop(
             }
         }
         if prune_below_free_percent > 0 {
-            let pruned = workspace::prune_worktree_dirs_for_space(
+            let min_free = prune_below_free_percent as f64 / 100.0;
+            let sweep = workspace::prune_for_space(
                 &state.storage_root,
-                prune_below_free_percent as f64 / 100.0,
+                min_free,
+                prune_workspace_secs > 0,
                 &state.workspace_manager,
                 workspace::free_share,
             )
             .await;
-            for path in pruned {
-                state.search_indexes.forget(&path);
+            for path in &sweep.removed {
+                state.search_indexes.forget(path);
+                if let Some(recent) = state.workspace_manager.recent.get() {
+                    recent.forget(path);
+                }
             }
+            sweep.log(min_free, &sizes);
         }
         if state.build_cache_ram {
             let build_cache_base = state.build_cache_dir.clone().unwrap_or_else(|| {

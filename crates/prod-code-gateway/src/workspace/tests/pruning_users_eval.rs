@@ -15,10 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
+use super::fixtures::prune_worktree_dirs_for_space;
 use crate::workspace::manager::WorkspaceManager;
-use crate::workspace::prune::{
-    LAST_USED_MARKER, prune_stale_worktree_dirs, prune_worktree_dirs_for_space, touch_last_used,
-};
+use crate::workspace::prune::{LAST_USED_MARKER, prune_stale_worktree_dirs, touch_last_used};
 use crate::workspace::usage::{TOMBSTONE_PREFIX, WorkspaceUse};
 
 fn age(dir: &Path, hours: u64) {

@@ -39,6 +39,15 @@ pub struct WorkspaceUse {
 }
 
 impl WorkspaceUse {
+    /// Keeps `path` from being taken away without recording a use of it: for work on a copy that
+    /// may not be complete yet, or that is only read.
+    pub(crate) fn hold(path: &Path) -> Self {
+        *users().entry(path.to_path_buf()).or_default() += 1;
+        Self {
+            path: path.to_path_buf(),
+        }
+    }
+
     /// Marks `path` used and records the use on its last-used marker, both under the lock
     /// [`claim_for_removal`] takes. A copy that was already moved aside stays gone: the caller
     /// checks for the directory after entering.

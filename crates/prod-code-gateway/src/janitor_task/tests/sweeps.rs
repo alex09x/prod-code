@@ -109,6 +109,41 @@ async fn a_node_below_its_free_space_floor_removes_idle_worktree_copies_only() {
 }
 
 #[tokio::test]
+async fn a_node_below_its_free_space_floor_removes_an_idle_pinned_main_copy() {
+    crate::test_cache_support::isolated!();
+    let temp = tempfile::tempdir().unwrap();
+    let state = Arc::new(state_with_storage(temp.path()));
+    let [old, young] = ["app--00000001", "app--00000002"].map(|name| {
+        let dir = state.storage_root.join(name);
+        std::fs::create_dir(&dir).unwrap();
+        crate::workspace::record_pin(&dir, true);
+        dir
+    });
+    crate::workspace::touch_last_used_at(&old, 1);
+    crate::workspace::touch_last_used(&young);
+    // Three days without use would do for the sweep by age; the pin keeps the copy from that one.
+    let task = tokio::spawn(janitor_with_probe(
+        Arc::clone(&state),
+        0,
+        0,
+        3 * 86_400,
+        100,
+        Duration::from_millis(5),
+        |_| prod_code_protocol::HostResources::default(),
+    ));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while old.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    assert!(young.is_dir(), "a copy used a moment ago stays");
+}
+
+#[tokio::test]
 async fn evacuation_moves_on_from_a_workspace_nobody_follows_and_never_targets_this_node() {
     crate::test_cache_support::isolated!();
     let temp = tempfile::tempdir().unwrap();

@@ -8,18 +8,18 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! The copy of a checkout pinned to this node carries a marker. No automatic removal takes the
-//! marked copy of a main checkout, however long it has been idle, and that of a worktree goes
-//! later than an unmarked one.
+//! The copy of a checkout pinned to this node carries a marker. The marked copy of a main checkout
+//! is not removed for its idle time, and that of a worktree goes later than an unmarked one.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use super::fixtures::prune_worktree_dirs_for_space;
 use crate::workspace::manager::WorkspaceManager;
 use crate::workspace::pin_marker::{PIN_MARKER, is_pinned, record_pin, removable};
 use crate::workspace::prune::{
     LAST_USED_MARKER, idle_for, prune_stale_main_workspace_dirs, prune_stale_worktree_dirs,
-    prune_worktree_dirs_for_space, touch_last_used,
+    touch_last_used,
 };
 use crate::workspace::usage::claim_for_removal;
 
