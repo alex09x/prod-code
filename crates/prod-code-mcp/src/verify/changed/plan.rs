@@ -197,6 +197,18 @@ fn add_checks(plan: &mut Plan, tree: &Tree, request: &Request, selection: &Selec
             }
         };
         for command in commands {
+            if request.filter.is_some()
+                && command.extent == "test target"
+                && !command.targets.is_empty()
+                && selection.units.contains(&command.targets[0])
+            {
+                plan.uncertain.push(format!(
+                    "rust {}: the filter names a test of {} only, so the other targets of {} are not built",
+                    shown(&selection.project),
+                    command.tests.join(", "),
+                    command.targets.join(", ")
+                ));
+            }
             let id = format!("c{}", plan.checks.len() + 1);
             for path in &mut plan.paths {
                 let covers = selection.causes.contains(&path.path)

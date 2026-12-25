@@ -265,6 +265,7 @@ mod tests {
     fn exec_and_pull_do_not_extract_language_hint_paths() {
         let exec_cmd = Commands::Run(RunCommands::Exec {
             timeout_secs: 0,
+            idle_timeout_secs: 0,
             no_pull: false,
             env: vec![],
             command: vec![

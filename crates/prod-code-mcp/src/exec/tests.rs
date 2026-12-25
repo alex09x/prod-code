@@ -88,6 +88,7 @@ fn a_formatter_s_rewrite_is_layout_and_an_edit_is_not() {
             usage: None,
             platform: None,
         },
+        idle: Default::default(),
         pulled_files: vec!["a.rs".into(), "b.rs".into()],
         relaid_files: vec!["a.rs".into()],
         kept_files: Vec::new(),

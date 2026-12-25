@@ -135,6 +135,7 @@ impl RemoteExecRequest {
             command,
             env: self.env,
             timeout_secs: self.timeout_secs,
+            idle_timeout_secs: 0,
             pull_changes: self.pull_changes,
             subdir: self.subdir,
             client_agent: self.client_agent,

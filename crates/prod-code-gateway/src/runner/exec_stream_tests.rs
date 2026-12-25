@@ -77,6 +77,7 @@ async fn exec_fixture(
             &mut framed,
             tokio::time::Instant::now() + Duration::from_secs(seconds),
             structured.then_some((RemoteExecLanguage::Rust, false)),
+            None,
         )
         .await
     });

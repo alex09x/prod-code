@@ -182,6 +182,7 @@ pub async fn run(
             usage: None,
             platform: outcome.result.platform,
         },
+        idle: Default::default(),
         pulled_files: outcome.pulled_files,
         relaid_files: outcome.relaid_files,
         kept_files: outcome.kept_files,

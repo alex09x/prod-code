@@ -63,7 +63,7 @@ pub struct Indexed {
     pub fields: Fields,
     pub len: f64,
     /// The dense vector, once the background pass has computed it.
-    pub vector: Option<Vec<f32>>,
+    pub vector: Option<super::background::Vector>,
 }
 
 impl Indexed {

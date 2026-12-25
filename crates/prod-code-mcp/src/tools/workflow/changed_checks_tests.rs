@@ -91,21 +91,27 @@ async fn serve(socket: tokio::net::TcpStream, answer: Answer, ran: Arc<Mutex<Vec
                     ran.lock().unwrap().push(line);
                     answer(&request)
                 };
-                vec![
-                    WireMessage::ExecChunk(ExecChunk {
-                        stderr: false,
-                        data: Some(output.into_bytes()),
-                    }),
-                    WireMessage::ExecExit(ExecExit {
-                        exit_code: Some(exit),
-                        duration_ms: 1,
-                        server_workspace_root: request.client_workspace_root.clone(),
-                        timed_out: false,
-                        error: None,
-                        usage: None,
-                        platform: Some("linux aarch64".into()),
-                    }),
-                ]
+                let stopped = exit == STOPPED_FOR_IDLING;
+                let mut answers = vec![WireMessage::ExecChunk(ExecChunk {
+                    stderr: false,
+                    data: Some(output.into_bytes()),
+                })];
+                if stopped {
+                    answers.push(WireMessage::ExecIdle(prod_code_protocol::ExecIdle {
+                        limit_secs: request.idle_timeout_secs,
+                        stopped,
+                    }));
+                }
+                answers.extend([WireMessage::ExecExit(ExecExit {
+                    exit_code: (!stopped).then_some(exit),
+                    duration_ms: 1,
+                    server_workspace_root: request.client_workspace_root.clone(),
+                    timed_out: stopped,
+                    error: None,
+                    usage: None,
+                    platform: Some("linux aarch64".into()),
+                })]);
+                answers
             }
             _ => return,
         };
@@ -116,6 +122,9 @@ async fn serve(socket: tokio::net::TcpStream, answer: Answer, ran: Arc<Mutex<Vec
         }
     }
 }
+
+/// The exit code with which a test's node says that it stopped the command for its idle limit.
+const STOPPED_FOR_IDLING: i32 = -1;
 
 fn checkout() -> prod_code_testkit::Workspace {
     prod_code_testkit::Workspace::new(&[
@@ -174,6 +183,36 @@ async fn a_failing_project_stays_beside_the_ones_that_pass() {
             "svc-b: go test -json ./internal/calc",
         ]
     );
+}
+
+#[tokio::test]
+async fn an_idle_command_is_told_apart_from_a_node_that_ignores_the_limit() {
+    let ws = checkout();
+    let step = json!({"id":"s","tool":"verify_changed","args":{
+        "files":[CHANGED[0]],"checks":["test"],"timeout_secs":600,"idle_timeout_secs":60
+    }});
+    let node = Node::start(|request| {
+        assert_eq!((request.timeout_secs, request.idle_timeout_secs), (600, 60));
+        (STOPPED_FOR_IDLING, "building\n".into())
+    })
+    .await;
+    let answer = node.run(&ws.root(), step.clone()).await;
+    let result = &answer["value"]["results"][0];
+    assert_eq!(result["status"], "timed_out", "{answer}");
+    assert_eq!(result["stopped_by"], "idle_timeout_secs");
+    let why = result["diagnostics"][0].as_str().unwrap();
+    assert!(
+        why.contains("[idle-timeout]") && why.contains("60 s"),
+        "{why}"
+    );
+
+    let old = Node::start(|_| (0, go_event("pass", "TestA"))).await;
+    let answer = old.run(&ws.root(), step).await;
+    let result = &answer["value"]["results"][0];
+    assert_eq!(result["status"], "passed", "{answer}");
+    assert_eq!(result["stopped_by"], Value::Null);
+    let warning = result["diagnostics"][0].as_str().unwrap();
+    assert!(warning.contains("[idle-timeout-unsupported]"), "{warning}");
 }
 
 #[tokio::test]
@@ -325,6 +364,11 @@ async fn only_files_and_kinds_of_checks_are_taken() {
             "requires checks",
         ),
         ("plan_checks", json!({"files":[]}), "1 to 200"),
+        (
+            "verify_changed",
+            json!({"files":["a.go"],"checks":["test"],"idle_timeout_secs":0}),
+            "must be 1..=600",
+        ),
         (
             "plan_checks",
             json!({"files":["../x.go"]}),

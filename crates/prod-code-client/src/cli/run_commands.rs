@@ -155,6 +155,10 @@ pub enum RunCommands {
         /// Kill the command after this many seconds (0 = server default, 1 hour).
         #[arg(long, default_value_t = 0)]
         timeout_secs: u64,
+        /// Also kill it when it makes no progress for this many seconds: no output, and no CPU
+        /// time or I/O of its processes, so a quiet compiler is not killed (0 = no such limit).
+        #[arg(long, default_value_t = 0)]
+        idle_timeout_secs: u64,
         /// Do not copy back files the command changed on the server (formatters, generators,
         /// lockfiles are pulled back by default).
         #[arg(long, default_value_t = false)]

@@ -31,6 +31,7 @@ command.
 | `dependents` | `true` adds the Rust packages and Go packages that use the changed ones directly |
 | `filter` | A test name, passed to every selected test run |
 | `timeout_secs` | Limit of each command, 100 by default and at most 600 |
+| `idle_timeout_secs` | Stops a command that makes no progress for this long, 1 to 600. There is no such limit by default |
 
 `timeout_ms` limits the whole call. A plan with a `verify` or `verify_changed` step can
 set it up to 600000. Checks that have no time left are reported as `not_started`.
@@ -39,6 +40,32 @@ MCP clients end a call after a few minutes. When `timeout_ms` is above 240000 an
 plan is still running after 240 seconds, the call answers with a run ID. The plan goes
 on, and `code_run_result` with this ID returns its report. The server setting
 `PROD_CODE_DETACH_SECS` changes the 240 seconds.
+
+## Slow or stuck
+
+A healthy build on a busy node can need more than 100 seconds. With `idle_timeout_secs`
+you can raise `timeout_secs`, and a stuck command still ends early:
+
+```json
+{"apply": true, "timeout_ms": 600000, "steps": [{"id": "verify", "tool": "verify_changed", "args": {
+  "files": ["crates/demo/src/lib.rs"], "checks": ["test"],
+  "timeout_secs": 540, "idle_timeout_secs": 60
+}}]}
+```
+
+Output is progress, and so is the work of the command's processes: their CPU time once
+it adds up to a hundredth of the limit, and 1 MiB of I/O. A compiler that prints nothing
+for minutes goes on. A process that only wakes up now and then does not count, and
+neither do the messages that keep the connection to the node open. The compilers that
+sccache starts for the command count as well. On macOS nodes I/O does not count.
+
+The time starts with the command. Waiting for the node, the sync and the plan are
+limited by `timeout_ms` only. A command that waits for a lock of another build makes no
+progress.
+
+A node with an older prod-code does not know the limit. The result then has a warning
+`idle-timeout-unsupported`, and `timeout_secs` alone limited the command. `code_exec`
+takes the same argument, and `prod-code exec` the option `--idle-timeout-secs`.
 
 ## Seeing the plan first
 
@@ -64,7 +91,7 @@ results names it.
 
 | | `format` | `check` | `lint` | `test` |
 | --- | --- | --- | --- | --- |
-| Rust | `cargo fmt --check`, packages | `check`, packages | `clippy`, packages | packages, or one integration test target |
+| Rust | `cargo fmt --check`, packages | `check`, packages | `clippy`, packages | packages, or the test targets that hold the test named by `filter`, or one integration test target |
 | Go | `gofmt -l`, files | `go build`, packages | `golangci-lint` or `go vet`, packages | `go test`, packages |
 | Python | `ruff format` or `black`, files | `basedpyright`, files | `ruff check`, files | `pytest` or `unittest`, test files |
 | JavaScript, TypeScript | `prettier` or `biome`, files | `tsc --noEmit`, project | `eslint` or `biome`, files | Vitest and Jest: tests related to the files. Bun and Mocha: test files. `test` script: project |
@@ -107,7 +134,7 @@ others. In Rust, Go, C, C++ and Swift, `lint` and `test` wait for `check` and ar
 | `no_tests_matched` | The filter or the named test file selected no test |
 | `no_tests` | The run succeeded and the code has no tests |
 | `tool_unavailable` | The node lacks the tool or its module, for example `pytest` |
-| `timed_out` | The command was stopped at `timeout_secs` |
+| `timed_out` | The command was stopped. `stopped_by` names the limit: `timeout_secs` or `idle_timeout_secs` |
 | `not_confirmed` | No answer came back. The command may still run |
 | `not_started` | An earlier check failed, the time was over, or the node refused to run it, for example with a full disk |
 

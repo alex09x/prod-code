@@ -347,7 +347,7 @@ fn a_declaration_both_halves_find_outranks_one_found_by_one() {
         "/// Reconnects the websocket.\npub fn reconnect_socket() {}\n/// Reconnects the database pool.\npub fn reconnect_pool() {}\n/// Paints the hex colour.\npub fn paint() {}\n",
     );
     for d in &mut decls {
-        d.vector = Some(concept_vector(&d.passage()));
+        d.vector = Some(concept_vector(&d.passage()).into());
     }
     assert!(decls[0].passage().contains("reconnect socket"));
     assert!(decls[0].passage().contains("Reconnects the websocket."));

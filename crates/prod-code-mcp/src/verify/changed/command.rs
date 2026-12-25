@@ -11,8 +11,10 @@
 //! The command for one kind of check on what was selected of a project. Every command starts as
 //! the one the ordinary planner gives for the whole project and is then limited.
 
+use super::named_test::target_arguments;
+use super::owner::package_dir;
 use super::select::Selection;
-use super::tree::{Tree, join, name_of};
+use super::tree::{Tree, dir_of, join, name_of};
 use crate::verify::plan::js_scope::test_selection;
 use crate::verify::plan::{
     clang_tidy_script, has_xcode_project, is_xcodegen_spec, plan_command_with, plan_xcode_command,
@@ -77,7 +79,7 @@ pub(super) fn commands(
         return Err(unsupported("its test runner takes no name filter"));
     }
     let commands = match language {
-        "rust" => rust(selection, kind, base)?,
+        "rust" => rust(tree, selection, kind, base, filter)?,
         "go" => vec![go(selection, kind, base)?],
         "python" => vec![python(selection, kind, base, filter)?],
         "typescript" => vec![typescript(tree, selection, kind, tools, base, filter)?],
@@ -146,7 +148,13 @@ fn all_tests(
     ))
 }
 
-fn rust(selection: &Selection, kind: VerifyKind, base: Vec<String>) -> Commands {
+fn rust(
+    tree: &Tree,
+    selection: &Selection,
+    kind: VerifyKind,
+    base: Vec<String>,
+    filter: Option<&str>,
+) -> Commands {
     if selection.whole {
         return Ok(vec![one(base, "workspace", vec![])]);
     }
@@ -171,7 +179,20 @@ fn rust(selection: &Selection, kind: VerifyKind, base: Vec<String>) -> Commands 
     let mut commands = Vec::new();
     if !selection.units.is_empty() {
         let names = vec(&selection.units);
-        commands.push(one(limited(names.clone(), vec![]), "package", names));
+        let targets = filter.and_then(|name| only_targets(tree, selection, name));
+        let whole = one(vec![], "package", names.clone());
+        commands.push(match targets {
+            Some(targets) => Command {
+                argv: limited(names, targets.clone()),
+                extent: "test target",
+                tests: targets.into_iter().filter(|arg| arg != "--test").collect(),
+                ..whole
+            },
+            None => Command {
+                argv: limited(names, vec![]),
+                ..whole
+            },
+        });
     }
     for (package, targets) in &selection.test_targets {
         let tests = targets
@@ -188,6 +209,20 @@ fn rust(selection: &Selection, kind: VerifyKind, base: Vec<String>) -> Commands 
         });
     }
     Ok(commands)
+}
+
+/// The targets of the one selected package that a name filter can match, when the sources prove
+/// that the others hold no such test.
+fn only_targets(tree: &Tree, selection: &Selection, filter: &str) -> Option<Vec<String>> {
+    let [package] = &vec(&selection.units)[..] else {
+        return None;
+    };
+    let dir = selection.causes.iter().find_map(|path| {
+        let dir = package_dir(tree, dir_of(path))?;
+        let name = crate::verify::cargo_package_name(&tree.path(&join(dir, "Cargo.toml")))?;
+        (name == *package).then_some(dir)
+    })?;
+    target_arguments(tree, dir, filter)
 }
 
 fn go(

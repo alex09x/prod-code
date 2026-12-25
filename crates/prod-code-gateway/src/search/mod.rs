@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+pub(crate) mod background;
 pub mod collect;
 pub mod files;
 pub mod graph;
@@ -19,6 +20,7 @@ pub mod scoring;
 pub mod tokenizer;
 pub mod types;
 
+pub use background::Vector;
 pub use graph::{TypedGraph, WorkspaceIndex, category_weight, centrality_score};
 pub use index::SearchIndexes;
 pub use parser::declarations_in;

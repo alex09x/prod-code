@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+### Added
+- `idle_timeout_secs` stops a command that makes no progress for that long, within `timeout_secs`: no output, and no CPU time or I/O of its processes. A compiler that prints nothing keeps its command alive, also when sccache runs it. `verify_changed` and `code_exec` take it, and `prod-code exec` has `--idle-timeout-secs`. A stopped check says so in `stopped_by`. The node needs this version too, and the result has a warning when it is older.
+
 ### Changed
+- `verify_changed` builds only the Rust test targets that hold the test named by `filter`. For one library test of prod-code itself it compiled and started 167 test programs, which took 57 s. With `--lib` the same check takes 37 s. When anything but a test function could match the filter, the whole package is built as before, and the plan names the targets it leaves out.
+- The search index no longer slows builds down on its node. It uses two threads (eight before), works only a tenth of the time while a command runs, and computes a declaration that several worktrees share once. A library that compiles in 38 s on an idle node took 94 s next to the old index, and a `verify_changed` with a limit of 140 s timed out. With this version and the narrower test selection it takes 53 s under the same load.
 - When the disk of a node runs low, idle copies of main checkouts are removed too, pinned ones included, until enough space is free. They were kept for ever and filled the disk. Worktree copies go first. A main copy goes after a day without use, or after an hour when the node is so full that it refuses commands. Copies in use, copies with worktree copies on the node and copies with files that only the node has stay. `--prune-workspace-secs 0` keeps every main copy (#2419).
 - The warning about low space says which copies stay and why, with their size: in use, used not long ago and when the first of them can go, with worktree copies, or with files that only the node has. The node also no longer reads every build directory once a minute to know its storage size (#2418).
 

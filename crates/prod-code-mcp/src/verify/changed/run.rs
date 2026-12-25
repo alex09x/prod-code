@@ -14,6 +14,7 @@
 
 use super::outcome::{Outcome, Status};
 use super::{Check, Plan};
+use crate::exec::TimeLimits;
 use crate::verify::plan::scoped::ScopedVerification;
 use crate::verify::types::VerifyKind;
 use anyhow::Result;
@@ -27,7 +28,7 @@ const PROJECTS_AT_ONCE: usize = 3;
 pub(crate) struct Limits<'a> {
     pub filter: Option<&'a str>,
     /// For each command, on the node.
-    pub timeout_secs: u64,
+    pub command: TimeLimits,
     /// When the whole answer has to be ready.
     pub deadline: Instant,
 }
@@ -116,7 +117,7 @@ async fn run_one(remote: SocketAddr, root: &Path, check: &Check, limits: &Limits
             planned,
             check.check,
             limits.filter,
-            limits.timeout_secs,
+            limits.command,
             &[],
             |_| {},
         )

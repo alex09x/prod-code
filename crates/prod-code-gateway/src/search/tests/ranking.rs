@@ -208,7 +208,7 @@ fn eval_ranking_on_this_repository() {
         .map(PathBuf::from)
         .unwrap_or_default()
         .join("prod-code-storage/workspaces");
-    let mut model = crate::embed::OnnxEmbedder::load(&crate::embed::model_dir(&storage))
+    let mut model = crate::embed::OnnxEmbedder::load(&crate::embed::model_dir(&storage), 8)
         .expect("the model is installed on this node");
     let mut index = WorkspaceIndex::default();
     refresh(&root, &mut index, &AtomicU64::new(0));
@@ -218,7 +218,7 @@ fn eval_ranking_on_this_repository() {
         for chunk in entry.decls.chunks_mut(EMBED_BATCH) {
             let texts: Vec<String> = chunk.iter().map(|d| d.passage()).collect();
             for (d, v) in chunk.iter_mut().zip(model.passages(&texts).unwrap()) {
-                d.vector = Some(v);
+                d.vector = Some(v.into());
                 count += 1;
             }
         }

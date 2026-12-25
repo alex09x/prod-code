@@ -8,10 +8,13 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+use super::idle::{IdleLimit, IdleWatch};
 use crate::*;
 
 pub(crate) struct ExecCompletion {
     pub timed_out: bool,
+    /// What the idle limit came to, for a command that has one.
+    pub idle: Option<prod_code_protocol::ExecIdle>,
     pub client_left: bool,
     pub status: Option<(i32, prod_code_protocol::ExecUsage)>,
     pub accumulator: JsonStreamAccumulator,
@@ -37,6 +40,14 @@ impl Drop for GroupGuard {
     }
 }
 
+/// Never returns for a command without an idle limit.
+async fn is_idle(watch: &Option<IdleWatch>) {
+    match watch {
+        Some(watch) => watch.idle().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Shared process/connection lifecycle for plain and structured execution.
 pub(crate) async fn stream_exec(
     mut child: std::process::Child,
@@ -44,6 +55,7 @@ pub(crate) async fn stream_exec(
     framed: &mut Framed<AnyStream, ProdCodeCodec>,
     deadline: tokio::time::Instant,
     structured: Option<(RemoteExecLanguage, bool)>,
+    idle: Option<IdleLimit>,
 ) -> Result<ExecCompletion> {
     let (tx, mut rx) = rapidfire::mpsc::bounded::<ExecChunk>(256);
     let readers = spawn_pipe_readers(&mut child, tx.clone());
@@ -73,6 +85,8 @@ pub(crate) async fn stream_exec(
         let _ = status_tx.send(status);
         drop(child);
     });
+    let idle = idle.map(|limit| IdleWatch::start(pid, limit));
+    let mut idled = false;
     let mut timed_out = false;
     let mut exited = false;
     let mut chunks_open = true;
@@ -84,6 +98,9 @@ pub(crate) async fn stream_exec(
                 Ok(chunk) => {
                     let is_stderr = chunk.stderr;
                     let data = chunk.data.clone();
+                    if let Some(idle) = &idle {
+                        idle.printed(data.as_ref().map_or(0, Vec::len));
+                    }
                     let message = if structured.is_some() {
                         WireMessage::RemoteExecStream(RemoteExecStream::Chunk(chunk))
                     } else {
@@ -106,6 +123,12 @@ pub(crate) async fn stream_exec(
             },
             _ = &mut exit_rx, if !exited => exited = true,
             _ = tokio::time::sleep_until(deadline) => {
+                timed_out = true;
+                kill_exec_group(pid);
+                break;
+            }
+            _ = is_idle(&idle) => {
+                idled = true;
                 timed_out = true;
                 kill_exec_group(pid);
                 break;
@@ -144,6 +167,7 @@ pub(crate) async fn stream_exec(
     let status = status_rx.await.ok().flatten();
     Ok(ExecCompletion {
         timed_out,
+        idle: idle.map(|watch| watch.report(idled)),
         client_left,
         status,
         accumulator,

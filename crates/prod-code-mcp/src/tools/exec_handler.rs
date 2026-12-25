@@ -132,10 +132,11 @@ async fn run_exec_command(
     pull_back: bool,
 ) -> Result<McpToolCallResult> {
     let argv = parse_exec_argv(args)?;
-    let timeout_secs = args
-        .get("timeout_secs")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
+    let seconds = |name: &str| args.get(name).and_then(|v| v.as_u64()).unwrap_or(0);
+    let limits = crate::exec::TimeLimits {
+        total_secs: seconds("timeout_secs"),
+        idle_secs: seconds("idle_timeout_secs"),
+    };
     // Bound unencoded tail bytes to reserve room for worst-case JSON escaping (2x) and
     // the JSON-RPC response envelope within MAX_JSONRPC_FRAME_BYTES (60KB).
     const MAX_EXEC_TAIL_BYTES: usize = 20 * 1024;
@@ -153,7 +154,7 @@ async fn run_exec_command(
         subdir.as_deref(),
         argv.clone(),
         env,
-        timeout_secs,
+        limits,
         pull_back,
         |_, data| tail.push(data),
     )
@@ -217,6 +218,9 @@ async fn run_exec_command(
     }
     if let Some(warning) = upload_warning {
         text.push_str(&format!("[{warning}]\n"));
+    }
+    if let Some(note) = outcome.idle.note() {
+        text.push_str(&format!("[{note}]\n"));
     }
     if let Some(hint) = crate::exec::silent_timeout_hint(exit.timed_out, tail.total) {
         text.push_str(&format!("[{hint}]\n"));

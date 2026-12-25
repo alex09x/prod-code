@@ -17,6 +17,7 @@ use prod_code_protocol::{ExecRequest, RemoteExecRequest, RemoteExecStream, WireM
 
 use super::admission::{Started, start};
 use super::layout::rust_formatter;
+use super::limits::{IdleOutcome, TimeLimits};
 use super::progress::Prepared;
 use super::types::{PolyglotRemoteOutcome, RemoteOutcome};
 use super::writeback::Writeback;
@@ -32,7 +33,7 @@ pub async fn run_remote(
     subdir: Option<&str>,
     command: Vec<String>,
     env: Vec<(String, String)>,
-    timeout_secs: u64,
+    limits: impl Into<TimeLimits>,
     pull_changes: bool,
     on_output: impl FnMut(bool, &[u8]),
 ) -> Result<RemoteOutcome> {
@@ -42,7 +43,7 @@ pub async fn run_remote(
         subdir,
         command,
         env,
-        timeout_secs,
+        limits,
         pull_changes,
         |_| {},
         on_output,
@@ -59,7 +60,7 @@ pub async fn run_remote_rooted(
     subdir: Option<&str>,
     command: Vec<String>,
     env: Vec<(String, String)>,
-    timeout_secs: u64,
+    limits: impl Into<TimeLimits>,
     pull_changes: bool,
     on_root: impl FnOnce(&str),
     on_output: impl FnMut(bool, &[u8]),
@@ -70,7 +71,7 @@ pub async fn run_remote_rooted(
         subdir,
         command,
         env,
-        timeout_secs,
+        limits,
         pull_changes,
         on_root,
         on_output,
@@ -87,7 +88,7 @@ pub(crate) async fn run_remote_for_tool(
     subdir: Option<&str>,
     command: Vec<String>,
     env: Vec<(String, String)>,
-    timeout_secs: u64,
+    limits: impl Into<TimeLimits>,
     pull_changes: bool,
     on_output: impl FnMut(bool, &[u8]),
 ) -> Result<RemoteOutcome> {
@@ -97,7 +98,7 @@ pub(crate) async fn run_remote_for_tool(
         subdir,
         command,
         env,
-        timeout_secs,
+        limits,
         pull_changes,
         |_| {},
         on_output,
@@ -113,13 +114,14 @@ async fn run_remote_rooted_inner(
     subdir: Option<&str>,
     command: Vec<String>,
     env: Vec<(String, String)>,
-    timeout_secs: u64,
+    limits: impl Into<TimeLimits>,
     pull_changes: bool,
     on_root: impl FnOnce(&str),
     mut on_output: impl FnMut(bool, &[u8]),
     lock_writeback: bool,
 ) -> Result<RemoteOutcome> {
     anyhow::ensure!(!command.is_empty(), "empty command");
+    let limits = limits.into();
     let identity: WorkspaceIdentity = workspace_identity(root);
     let mut writeback = Writeback::capture(root, pull_changes, rust_formatter(&command))?;
     let request = WireMessage::ExecRequest(ExecRequest {
@@ -127,7 +129,8 @@ async fn run_remote_rooted_inner(
         base_workspace_name: Some(identity.name.clone()),
         command,
         env,
-        timeout_secs,
+        timeout_secs: limits.total_secs,
+        idle_timeout_secs: limits.idle_secs,
         pull_changes,
         subdir: subdir.map(str::to_string),
         client_agent: Some(prod_code_protocol::detect_client_agent()),
@@ -158,6 +161,7 @@ async fn run_remote_rooted_inner(
     // Once writeback begins, keep readers out until the final result so multiple
     // change frames cannot expose a partially applied set of files.
     let mut writeback_guard = None;
+    let mut idle = None;
     loop {
         let frame = match pending.take() {
             Some(frame) => frame,
@@ -181,6 +185,7 @@ async fn run_remote_rooted_inner(
                     writeback.apply(root, &remote.to_string(), changes.files)?;
                 }
             }
+            Some(Ok(WireMessage::ExecIdle(said))) => idle = Some(said),
             Some(Ok(WireMessage::ExecExit(exit))) => {
                 let ws_name = identity.base.as_deref().unwrap_or(&identity.name);
                 crate::cluster::remember_placement(ws_name, remote);
@@ -195,6 +200,7 @@ async fn run_remote_rooted_inner(
                 return Ok(RemoteOutcome {
                     executor,
                     exit,
+                    idle: IdleOutcome::of(limits, idle),
                     sync_omitted,
                     upload_excluded,
                     pulled_files: writeback.pulled,

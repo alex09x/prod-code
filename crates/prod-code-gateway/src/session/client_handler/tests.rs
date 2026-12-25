@@ -301,6 +301,7 @@ async fn every_pre_handshake_request_gets_its_own_kind_of_answer() {
             command: Vec::new(),
             env: Vec::new(),
             timeout_secs: 5,
+            idle_timeout_secs: 0,
             pull_changes: false,
             subdir: None,
             client_agent: None,

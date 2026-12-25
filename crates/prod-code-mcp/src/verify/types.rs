@@ -118,6 +118,9 @@ pub struct VerifyReport {
 /// The code of the diagnostic that says a filtered test run selected no test.
 pub const NO_TESTS_MATCHED: &str = "no-tests-matched";
 
+/// The code of the diagnostic that says the idle limit ended the run.
+pub const IDLE_TIMEOUT: &str = "idle-timeout";
+
 impl VerifyReport {
     /// The command succeeded and, for a filtered test run, ran something.
     pub fn ok(&self) -> bool {
@@ -129,6 +132,16 @@ impl VerifyReport {
         self.diagnostics
             .iter()
             .any(|d| d.code.as_deref() == Some(NO_TESTS_MATCHED))
+    }
+
+    /// The limit that ended the run, by the name of its argument.
+    pub fn stopped_by(&self) -> Option<&'static str> {
+        let idle = |d: &Diagnostic| d.code.as_deref() == Some(IDLE_TIMEOUT);
+        match (self.timed_out, self.diagnostics.iter().any(idle)) {
+            (true, true) => Some("idle_timeout_secs"),
+            (true, false) => Some("timeout_secs"),
+            (false, _) => None,
+        }
     }
 
     pub fn is_toolchain_msrv_rejection(&self) -> bool {

@@ -17,6 +17,7 @@ mod contract;
 mod dependents;
 #[cfg(test)]
 mod fixture;
+mod named_test;
 mod outcome;
 mod owner;
 mod plan;

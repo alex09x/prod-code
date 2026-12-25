@@ -28,6 +28,13 @@ impl Run {
         }
     }
 
+    fn idle(&self) -> Option<prod_code_protocol::ExecIdle> {
+        self.messages.iter().find_map(|m| match m {
+            WireMessage::ExecIdle(idle) => Some(*idle),
+            _ => None,
+        })
+    }
+
     /// What the command itself wrote. The gateway's own notes, such as the low-disk warning on
     /// a nearly full runner, are not the command's output (#1928).
     fn output(&self, stderr: bool) -> String {
@@ -69,6 +76,7 @@ fn request(command: &[&str]) -> ExecRequest {
         command: command.iter().map(ToString::to_string).collect(),
         env: Vec::new(),
         timeout_secs: 20,
+        idle_timeout_secs: 0,
         pull_changes: false,
         subdir: None,
         client_agent: None,
@@ -359,4 +367,41 @@ async fn a_command_past_its_deadline_is_killed_and_flagged() {
     assert!(exit.timed_out);
     assert_eq!(exit.exit_code, None);
     assert_eq!(exit.error, None);
+    assert_eq!(run.idle(), None, "no idle limit was asked for");
+}
+
+#[tokio::test]
+async fn a_command_without_progress_is_stopped_long_before_its_deadline() {
+    let mut req = sh("echo started; sleep 60");
+    req.timeout_secs = 50;
+    req.idle_timeout_secs = 1;
+    let started = std::time::Instant::now();
+    let run = run(req, &[], true).await;
+    assert!(started.elapsed() < Duration::from_secs(25));
+    let stopped = prod_code_protocol::ExecIdle {
+        limit_secs: 1,
+        stopped: true,
+    };
+    assert_eq!(run.idle(), Some(stopped));
+    let exit = run.exit();
+    assert!(exit.timed_out);
+    assert_eq!((exit.exit_code, &exit.error), (None, &None));
+    assert_eq!(run.output(false), "started\n");
+}
+
+/// Longer than the idle limit without a word: the CPU time of the command is its progress, and
+/// so is output without CPU time worth the name.
+#[tokio::test]
+async fn a_quiet_command_that_works_outlives_its_idle_limit() {
+    let busy = "end=$(($(date +%s) + 4)); while [ $(date +%s) -lt $end ]; do :; done";
+    let talks = "for i in 1 2 3 4 5 6 7 8; do echo $i; sleep 0.5; done";
+    for script in [busy, talks] {
+        let mut req = sh(script);
+        req.timeout_secs = 60;
+        req.idle_timeout_secs = 2;
+        let run = run(req, &[], true).await;
+        assert_eq!(run.exit().exit_code, Some(0), "{script}");
+        assert!(run.exit().duration_ms > 3000, "{script}");
+        assert_eq!(run.idle().map(|idle| idle.stopped), Some(false), "{script}");
+    }
 }

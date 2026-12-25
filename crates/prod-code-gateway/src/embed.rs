@@ -141,8 +141,8 @@ pub struct OnnxEmbedder {
 }
 
 impl OnnxEmbedder {
-    /// Loads `model.onnx` and `tokenizer.json` from `dir`.
-    pub fn load(dir: &Path) -> Result<Self> {
+    /// Loads `model.onnx` and `tokenizer.json` from `dir`, to run on at most `threads` threads.
+    pub fn load(dir: &Path, threads: usize) -> Result<Self> {
         let model = dir.join("model.onnx");
         let tokenizer = dir.join("tokenizer.json");
         anyhow::ensure!(
@@ -151,14 +151,14 @@ impl OnnxEmbedder {
             dir.display()
         );
         load_runtime(dir)?;
-        let threads = std::thread::available_parallelism()
-            .map(|n| n.get().min(8))
-            .unwrap_or(4);
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         let session = ort::session::Session::builder()
             .map_err(|e| anyhow!("onnx runtime: {e}"))?
             .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)
             .map_err(|e| anyhow!("onnx runtime: {e}"))?
-            .with_intra_threads(threads)
+            .with_intra_threads(threads.min(cores))
+            .map_err(|e| anyhow!("onnx runtime: {e}"))?
+            .with_intra_op_spinning(false)
             .map_err(|e| anyhow!("onnx runtime: {e}"))?
             .commit_from_file(&model)
             .map_err(|e| anyhow!("loading {}: {e}", model.display()))?;
@@ -347,7 +347,7 @@ mod tests {
                 .starts_with("/s/models/onnxruntime")
                 || std::env::var_os("ORT_DYLIB_PATH").is_some()
         );
-        let missing = OnnxEmbedder::load(Path::new("/no/such/model"))
+        let missing = OnnxEmbedder::load(Path::new("/no/such/model"), 2)
             .err()
             .unwrap();
         assert!(format!("{missing}").contains("no model.onnx"), "{missing}");
@@ -358,7 +358,7 @@ mod tests {
     #[test]
     fn the_model_matches_a_question_to_code_by_meaning() {
         let dir = model_dir(&dirs_storage());
-        let Ok(mut model) = OnnxEmbedder::load(&dir) else {
+        let Ok(mut model) = OnnxEmbedder::load(&dir, 2) else {
             eprintln!("no model at {}; skipped", dir.display());
             return;
         };

@@ -12,6 +12,7 @@
 //! files and kinds of checks; every command is chosen by prod-code.
 
 use super::{changes, operation_failure};
+use crate::exec::TimeLimits;
 use crate::verify::VerifyKind;
 use crate::verify::changed::{ChangedFile, Limits, Outcome, Plan, Request, Scope, Status};
 use anyhow::{Context, Result, bail, ensure};
@@ -23,13 +24,14 @@ use std::path::{Component, Path};
 
 const MAX_FILES: usize = 200;
 const DEFAULT_TIMEOUT_SECS: u64 = 100;
-const FIELDS: [&str; 6] = [
+const FIELDS: [&str; 7] = [
     "files",
     "checks",
     "scope",
     "dependents",
     "filter",
     "timeout_secs",
+    "idle_timeout_secs",
 ];
 
 #[derive(Deserialize)]
@@ -44,6 +46,7 @@ struct Args {
     dependents: bool,
     filter: Option<String>,
     timeout_secs: Option<u64>,
+    idle_timeout_secs: Option<u64>,
 }
 
 /// A path, or an item of `changes` as a preview or an apply lists them.
@@ -111,7 +114,7 @@ fn contains_reference(value: &Value) -> bool {
             .is_some_and(|items| items.iter().any(contains_reference))
 }
 
-fn parse(args: &Value) -> Result<(Request, u64)> {
+fn parse(args: &Value) -> Result<(Request, TimeLimits)> {
     let args: Args = serde_json::from_value(args.clone())
         .context("files is a list of paths, or of the changes a preview or an apply returned")?;
     ensure!(
@@ -123,6 +126,15 @@ fn parse(args: &Value) -> Result<(Request, u64)> {
         (1..=600).contains(&timeout),
         "timeout_secs, the limit of each command, must be 1..=600"
     );
+    let idle = args.idle_timeout_secs;
+    ensure!(
+        idle.is_none_or(|idle| (1..=600).contains(&idle)),
+        "idle_timeout_secs, how long a command may show no progress, must be 1..=600"
+    );
+    let limits = TimeLimits {
+        total_secs: timeout,
+        idle_secs: idle.unwrap_or(0),
+    };
     let mut checks = Vec::new();
     for name in &args.checks {
         let kind = kind(name)?;
@@ -178,7 +190,7 @@ fn parse(args: &Value) -> Result<(Request, u64)> {
         filter,
         edited: BTreeSet::new(),
     };
-    Ok((request, timeout))
+    Ok((request, limits))
 }
 
 fn relative(raw: &str) -> Result<String> {
@@ -199,8 +211,8 @@ fn request(
     placement: &crate::cluster::PlacementStore,
     root: &Path,
     args: &Value,
-) -> Result<(Request, u64)> {
-    let (mut request, timeout) = parse(args)?;
+) -> Result<(Request, TimeLimits)> {
+    let (mut request, limits) = parse(args)?;
     let given = args["files"].as_array().into_iter().flatten();
     let only_paths: BTreeSet<String> = given
         .filter_map(Value::as_str)
@@ -223,7 +235,7 @@ fn request(
     request
         .edited
         .extend(request.files.iter().map(|file| file.path.clone()));
-    Ok((request, timeout))
+    Ok((request, limits))
 }
 
 /// What would run, with nothing run but the question whether the node has the tools.
@@ -262,7 +274,7 @@ pub(super) async fn verify(
 ) -> Result<Value> {
     let refused = |error| operation_failure::before("verify_changed", error);
     let root = std::fs::canonicalize(root).map_err(|error| refused(error.into()))?;
-    let (request, timeout_secs) = request(placement, &root, &args).map_err(refused)?;
+    let (request, command) = request(placement, &root, &args).map_err(refused)?;
     let (policy, remote) = crate::cluster::place_call(&root, remote).map_err(refused)?;
     let work = async {
         let _exec = super::super::workspace_exec_lock(&root).lock_owned().await;
@@ -272,7 +284,7 @@ pub(super) async fn verify(
         let (request, plan) = planned(remote, &root, request).await.map_err(refused)?;
         let limits = Limits {
             filter: request.filter.as_deref(),
-            timeout_secs,
+            command,
             deadline: super::runner::answer_by(),
         };
         let outcomes = crate::verify::changed::run(remote, &root, &plan, &limits).await;
