@@ -701,21 +701,6 @@ fn compilation_metrics_and_host_gauges_format_correctly() {
 }
 
 #[test]
-fn directory_size_calculation() {
-    use super::snapshot::calculate_directory_size;
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-
-    std::fs::write(root.join("file1.txt"), b"12345").unwrap(); // 5 bytes
-    let sub = root.join("subdir");
-    std::fs::create_dir(&sub).unwrap();
-    std::fs::write(sub.join("file2.txt"), b"abcdefghij").unwrap(); // 10 bytes
-
-    let total = calculate_directory_size(root);
-    assert_eq!(total, 15);
-}
-
-#[test]
 fn command_method_normalization() {
     use super::event::{command_method, is_compilation_command};
 

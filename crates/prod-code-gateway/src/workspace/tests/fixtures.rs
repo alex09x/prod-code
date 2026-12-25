@@ -98,6 +98,18 @@ pub(crate) fn loaded(root: &str, idle_secs: u64) -> Arc<SharedWorkspace> {
     ws
 }
 
+/// What the space sweep removes of the worktree copies, on a node that keeps main copies.
+pub(crate) async fn prune_worktree_dirs_for_space(
+    storage_root: &Path,
+    min_free: f64,
+    manager: &WorkspaceManager,
+    free: impl Fn(&Path) -> Option<f64>,
+) -> Vec<PathBuf> {
+    crate::workspace::prune_for_space(storage_root, min_free, false, manager, free)
+        .await
+        .removed
+}
+
 /// A controlled startup barrier for load coalescing and admission tests.
 pub(crate) struct SlowLoader {
     pub(crate) load: RustLoader,

@@ -84,7 +84,8 @@ pub struct ServerCli {
     #[arg(long, env = "PROD_CODE_PRUNE_WORKTREE_DAYS")]
     pub prune_worktree_days: Option<u64>,
 
-    /// Delete main (non-worktree) workspace directories unused for this many seconds (0 disables). Defaults to 86400 (24 hours).
+    /// Delete main (non-worktree) workspace directories unused for this many seconds. Defaults to 86400 (24 hours).
+    /// Copies of pinned checkouts stay while the disk has room. 0 keeps every main copy, also on a low disk.
     #[arg(long, env = "PROD_CODE_PRUNE_WORKSPACE_SECS", default_value_t = 86400)]
     pub prune_workspace_secs: u64,
 
@@ -92,9 +93,12 @@ pub struct ServerCli {
     #[arg(long, env = "PROD_CODE_PRUNE_WORKSPACE_DAYS")]
     pub prune_workspace_days: Option<u64>,
 
-    /// Below this share of free space (percent) on the storage filesystem, idle worktree copies
-    /// are deleted oldest first, however young, until it is reached again (0 disables) (#386).
-    /// Above 100 the target cannot be reached and every idle worktree would go: refused.
+    /// Below this share of free space (percent) on the storage filesystem, idle copies are
+    /// deleted until it is reached again (0 disables): worktree copies unused for an hour, then
+    /// pinned worktrees and main checkouts unused for a day, or for an hour when the node is so
+    /// full that it refuses commands. Copies in use, main copies with worktree copies and main
+    /// copies with files that only the node has stay.
+    /// Above 100 the target cannot be reached and every idle copy would go: refused.
     #[arg(
         long,
         env = "PROD_CODE_PRUNE_BELOW_FREE_PERCENT",

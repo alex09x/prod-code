@@ -10,11 +10,11 @@
 
 //! The pin marker: a file inside a node copy that says its checkout is pinned to this node
 //! (`[cluster] pin`). A client that confirmed the pin on its connection (`NodePinRequest`) has
-//! every copy its requests name marked; a connection without a pin removes the marker. Automatic
-//! removal never takes a marked copy of a main checkout, so one that is only ever served from this
-//! node is not deleted for being idle. A marked worktree copy goes after a longer idle time than
-//! an unmarked one: a deleted worktree never connects again to take its marker away (#2386). An
-//! explicit drop is not affected by the marker.
+//! every copy its requests name marked; a connection without a pin removes the marker. The marked
+//! copy of a main checkout, only ever served from this node, is not deleted for being idle alone.
+//! When the disk is low it goes after the unmarked ones (`space`). A marked worktree copy goes
+//! after a longer idle time than an unmarked one: a deleted worktree never connects again to take
+//! its marker away (#2386). An explicit drop is not affected by the marker.
 
 use std::path::Path;
 use std::time::Duration;

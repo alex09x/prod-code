@@ -11,11 +11,12 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use super::fixtures::prune_worktree_dirs_for_space;
 use crate::workspace::manager::WorkspaceManager;
 use crate::workspace::paths::sanitize_identifier;
 use crate::workspace::prune::{
     LAST_USED_MARKER, free_share, prune_stale_main_workspace_dirs, prune_stale_worktree_dirs,
-    prune_worktree_dirs_for_space, touch_last_used, touch_last_used_at,
+    touch_last_used, touch_last_used_at,
 };
 use crate::workspace::prune_report::PrunedCopy;
 use crate::workspace::types::unix_now;
