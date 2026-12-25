@@ -184,6 +184,7 @@ fn a_server_that_does_not_report_is_a_note_of_its_own_kind() {
     let lacking = Busy::not_indexed(super::NotIndexed {
         targets: "`b` of b (a does not compile)".to_string(),
         mendable: true,
+        left: None,
     });
     assert!(lacking.unreported);
     assert_eq!(
@@ -194,7 +195,12 @@ fn a_server_that_does_not_report_is_a_note_of_its_own_kind() {
     assert_eq!(serde_json::from_value::<Busy>(json).unwrap(), lacking);
     let advice = |mendable| {
         let targets = "`b` of b".to_string();
-        super::NotIndexed { targets, mendable }.advice("code_grep", "code_check")
+        super::NotIndexed {
+            targets,
+            mendable,
+            left: None,
+        }
+        .advice("code_grep", "code_check")
     };
     assert!(advice(true).ends_with("fix the errors code_check shows and ask again"));
     assert!(advice(false).ends_with("Look for the name with code_grep"));

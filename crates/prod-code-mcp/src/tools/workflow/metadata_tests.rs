@@ -130,6 +130,7 @@ fn an_index_without_some_targets_is_named_under_the_answer() {
     let not_indexed = prod_code_protocol::readiness::NotIndexed {
         targets: "`b` of b (a does not compile)".into(),
         mendable: true,
+        left: None,
     };
     let lacking = crate::session::IndexingNote {
         text: prod_code_protocol::readiness::Busy::not_indexed(not_indexed.clone()).describe(),

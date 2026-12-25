@@ -395,7 +395,7 @@ mod tests {
         let lacking = serde_json::json!({
             "jsonrpc": "2.0",
             "method": prod_code_protocol::readiness::BUSY_NOTIFICATION,
-            "params": prod_code_protocol::readiness::Busy::not_indexed(prod_code_protocol::readiness::NotIndexed { targets: "`b` of b".to_string(), mendable: true })
+            "params": prod_code_protocol::readiness::Busy::not_indexed(prod_code_protocol::readiness::NotIndexed { targets: "`b` of b".to_string(), mendable: true, left: None })
         })
         .to_string();
         let warning = super::busy_note(&lacking).expect("a note");

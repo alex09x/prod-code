@@ -55,6 +55,7 @@ async fn the_scan_names_the_targets_it_could_not_look_into() {
     let lacking = NotIndexed {
         targets: "the unit tests of `b` of b (a does not compile)".to_string(),
         mendable: true,
+        left: None,
     };
     let (report, warning) = dead_code(Some(lacking.clone()), &[]).await;
     assert!(report.contains("lonely"), "{report}");

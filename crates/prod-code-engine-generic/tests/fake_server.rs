@@ -151,6 +151,12 @@ while True:
                   "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}}}}]
         # FAKE_EMPTY: a server whose index has nothing to show, however long it has run.
         send({"jsonrpc": "2.0", "id": message["id"], "result": found if INDEXED[0] and not os.environ.get("FAKE_EMPTY") else []})
+    elif method == "textDocument/rename":
+        # Rust Intelligence's rename: the edit, and behind it a warning about the places it left.
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"changes": {}}})
+        if os.environ.get("FAKE_RENAME_LEFT"):
+            send({"jsonrpc": "2.0", "method": "window/logMessage", "params": {"type": 2, "message": "not about the rename"}})
+            send({"jsonrpc": "2.0", "method": "window/showMessage", "params": {"type": 2, "message": os.environ["FAKE_RENAME_LEFT"]}})
     elif method == "textDocument/references":
         send({"jsonrpc": "2.0", "id": message["id"], "result": []})
     elif method == "textDocument/hover" and os.environ.get("FAKE_COLLIDE"):

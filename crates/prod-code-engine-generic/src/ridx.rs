@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use crate::engine::GenericLspEngine;
 
-mod coverage;
+pub(crate) mod coverage;
 mod index_state;
 mod safe_delete;
 mod start;
@@ -27,7 +27,6 @@ mod status;
 mod tests;
 #[cfg(test)]
 mod tests_idle;
-mod uncovered;
 
 pub use safe_delete::safe_delete_outcome;
 pub use status::{
@@ -276,11 +275,12 @@ impl GenericLspEngine {
             "textDocument": params.get("textDocument").cloned().unwrap_or(Value::Null),
             "position": params.get("position").cloned().unwrap_or(Value::Null),
         });
-        let answer = self
-            .send_request("ridx/safeDelete", request.clone())
-            .await?;
-        let edit = safe_delete_outcome(&answer)?;
-        coverage::check_deletion(&status, request, edit).await
+        let answer = self.send_request("ridx/safeDelete", request).await?;
+        // An error is not translated for the client: the uses are named below the checkout.
+        let here = url::Url::from_directory_path(&self.workspace_root);
+        let here = here.map(String::from).unwrap_or_default();
+        safe_delete_outcome(&answer)
+            .map_err(|refusal| anyhow!("{}", refusal.to_string().replace(&here, "")))
     }
 
     async fn ridx_status(&self, timeout: std::time::Duration) -> Result<Value> {

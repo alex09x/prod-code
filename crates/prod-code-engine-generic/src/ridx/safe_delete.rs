@@ -30,6 +30,10 @@ fn refusal_explained(reason: &str) -> Option<&'static str> {
             "the item is exported to the linker or is a proc macro, so code outside the \
              workspace may use it"
         }
+        "notIndexed" => {
+            "the name stands in code of a target that the index has no data for, so the item may \
+             still be used"
+        }
         "containsImpl" => "the module holds an impl that code elsewhere may need",
         _ => return None,
     })
@@ -73,16 +77,29 @@ pub fn safe_delete_outcome(answer: &Value) -> Result<Value> {
                     .collect()
             })
             .unwrap_or_default();
-        let why = refusal_explained(reason)
-            .map(|why| format!(": {why}"))
-            .unwrap_or_default();
+        let lacking = result.get("targets").and_then(super::coverage::describe);
+        let why = match (reason, lacking) {
+            ("notIndexed", Some(lacking)) => format!(
+                ": the index has no data for {}, and the name stands in that code, so the item \
+                 may still be used",
+                lacking.targets
+            ),
+            _ => refusal_explained(reason)
+                .map(|why| format!(": {why}"))
+                .unwrap_or_default(),
+        };
         if uses.is_empty() {
             anyhow::bail!("not deleted ({reason}){why}");
         }
         let then = if why.is_empty() { ":" } else { ";" };
         anyhow::bail!(
-            "not deleted ({reason}){why}{then} {} use(s) left: {}",
+            "not deleted ({reason}){why}{then} {} {}: {}",
             uses.len(),
+            if reason == "notIndexed" {
+                "place(s) with the name"
+            } else {
+                "use(s) left"
+            },
             uses.join(", ")
         );
     }

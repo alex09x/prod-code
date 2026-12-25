@@ -52,19 +52,26 @@ pub struct Busy {
 }
 
 /// Targets of the project that an index has no data for.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotIndexed {
     /// Their names, each with the reason in parentheses.
     pub targets: String,
     /// Whether code that compiles again brings some of them into the index.
     #[serde(default)]
     pub mendable: bool,
+    /// For a rename that covered these targets as far as it could: the server's words about the
+    /// places it left. They name the targets too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<String>,
 }
 
 impl NotIndexed {
     /// What the answer lacks and how to find it, for the line under an answer. `grep` and `check`
     /// are the names the reader's tools have.
     pub fn advice(&self, grep: &str, check: &str) -> String {
+        if let Some(left) = &self.left {
+            return format!("{left} Look at these places and rename them by hand where needed");
+        }
         let mend = if self.mendable {
             format!(", or fix the errors {check} shows and ask again")
         } else {
@@ -106,7 +113,10 @@ impl Busy {
     /// "indexing (1234/5000, 25%) for 3 s", for a note under an answer.
     pub fn describe(&self) -> String {
         if let Some(lacking) = &self.not_indexed {
-            return format!("the index has no data for {}", lacking.targets);
+            return match &lacking.left {
+                Some(left) => left.clone(),
+                None => format!("the index has no data for {}", lacking.targets),
+            };
         }
         if self.unreported {
             return "the server does not say whether it is still indexing".to_string();
