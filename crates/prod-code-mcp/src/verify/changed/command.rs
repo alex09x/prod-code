@@ -28,6 +28,8 @@ pub(super) struct Command {
     pub extent: &'static str,
     pub targets: Vec<String>,
     pub tests: Vec<String>,
+    /// The filter names a test of these targets alone, so the others of the package are left out.
+    pub by_filter: bool,
 }
 
 /// Why there is no command: `unsupported` or `not_selected`, and the reason.
@@ -112,6 +114,7 @@ fn one(argv: Vec<String>, extent: &'static str, targets: Vec<String>) -> Command
         extent,
         targets,
         tests: Vec::new(),
+        by_filter: false,
     }
 }
 
@@ -186,6 +189,7 @@ fn rust(
                 argv: limited(names, targets.clone()),
                 extent: "test target",
                 tests: targets.into_iter().filter(|arg| arg != "--test").collect(),
+                by_filter: true,
                 ..whole
             },
             None => Command {
@@ -211,8 +215,8 @@ fn rust(
     Ok(commands)
 }
 
-/// The targets of the one selected package that a name filter can match, when the sources prove
-/// that the others hold no such test.
+/// The targets of the one selected package that hold the test a filter names or a changed file,
+/// when the sources prove that the others hold no such test.
 fn only_targets(tree: &Tree, selection: &Selection, filter: &str) -> Option<Vec<String>> {
     let [package] = &vec(&selection.units)[..] else {
         return None;
@@ -222,7 +226,7 @@ fn only_targets(tree: &Tree, selection: &Selection, filter: &str) -> Option<Vec<
         let name = crate::verify::cargo_package_name(&tree.path(&join(dir, "Cargo.toml")))?;
         (name == *package).then_some(dir)
     })?;
-    target_arguments(tree, dir, filter)
+    target_arguments(tree, dir, filter, &selection.causes)
 }
 
 fn go(

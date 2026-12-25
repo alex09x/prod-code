@@ -95,6 +95,22 @@ impl Embed for Concepts {
     }
 }
 
+/// Counts the texts it computes, and takes a moment for each batch.
+pub(crate) struct Counting(pub(crate) std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Embed for Counting {
+    fn passages(&mut self, texts: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        self.0
+            .fetch_add(texts.len(), std::sync::atomic::Ordering::Relaxed);
+        Concepts.passages(texts)
+    }
+
+    fn query(&mut self, text: &str) -> anyhow::Result<Vec<f32>> {
+        Concepts.query(text)
+    }
+}
+
 /// Waits for the background pass, which the first search starts.
 pub(crate) fn embedded(indexes: &SearchIndexes, root: &Path, query: &str) -> Found {
     let deadline = Instant::now() + std::time::Duration::from_secs(10);

@@ -290,7 +290,9 @@ async fn issue_1836_untracked_site_data_json_warns_then_uploads_with_sync_includ
         &crate::cluster::PlacementStore::default(),
         addr1,
         &root,
-        &serde_json::json!({ "argv": ["python3", "scripts/site/build.py"] }),
+        &serde_json::json!({
+            "argv": ["python3", "scripts/site/build.py"], "idle_timeout_secs": 60
+        }),
     )
     .await
     .unwrap();
@@ -318,6 +320,10 @@ async fn issue_1836_untracked_site_data_json_warns_then_uploads_with_sync_includ
     // A host that shows only the structured channel still gets the command's result (#2009).
     assert!(structured["exit_code"].is_number(), "{structured}");
     assert_eq!(structured["timed_out"], false, "{structured}");
+    // This gateway does not know the idle limit, and both channels say so.
+    let idle = &structured["idle_timeout"];
+    assert_eq!(idle["code"], "idle-timeout-unsupported", "{structured}");
+    assert!(text1.contains(idle["note"].as_str().unwrap()), "{text1}");
     let output = structured["output"].as_str().expect("output");
     assert!(
         !output.is_empty() && text1.ends_with(output),

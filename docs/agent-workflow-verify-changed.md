@@ -53,15 +53,22 @@ you can raise `timeout_secs`, and a stuck command still ends early:
 }}]}
 ```
 
-Output is progress, and so is the work of the command's processes: their CPU time once
-it adds up to a hundredth of the limit, and 1 MiB of I/O. A compiler that prints nothing
-for minutes goes on. A process that only wakes up now and then does not count, and
-neither do the messages that keep the connection to the node open. The compilers that
-sccache starts for the command count as well. On macOS nodes I/O does not count.
+Output is progress, and so is the work of the command's processes. For each second of
+the limit it takes 30 ms of CPU time, 64 KiB read from or written to the disk, or 256 KiB
+moved by system calls (counted on Linux nodes only). A compiler that prints nothing for
+minutes goes on. A script that waits, such as
+`until curl -s localhost:8080; do sleep 1; done`, is stopped. A loop that asks several
+times a second or starts a big program each time can count as work.
+
+Some programs leave their work to a server. While `sccache`, `docker` or `xcodebuild`
+runs in the command, the compilers of the cache, the containers or the apps in the
+simulator count too. Work on another machine is not seen, for example behind `ssh`. A test
+that only waits looks idle as well, and pytest holds back what a test prints until it ends.
 
 The time starts with the command. Waiting for the node, the sync and the plan are
 limited by `timeout_ms` only. A command that waits for a lock of another build makes no
-progress.
+progress. The node looks every few seconds, so the command can end a tenth of the limit
+later. Everything it has started ends with it.
 
 A node with an older prod-code does not know the limit. The result then has a warning
 `idle-timeout-unsupported`, and `timeout_secs` alone limited the command. `code_exec`
@@ -91,12 +98,16 @@ results names it.
 
 | | `format` | `check` | `lint` | `test` |
 | --- | --- | --- | --- | --- |
-| Rust | `cargo fmt --check`, packages | `check`, packages | `clippy`, packages | packages, or the test targets that hold the test named by `filter`, or one integration test target |
+| Rust | `cargo fmt --check`, packages | `check`, packages | `clippy`, packages | packages, or one integration test target. With `filter`: see below |
 | Go | `gofmt -l`, files | `go build`, packages | `golangci-lint` or `go vet`, packages | `go test`, packages |
 | Python | `ruff format` or `black`, files | `basedpyright`, files | `ruff check`, files | `pytest` or `unittest`, test files |
 | JavaScript, TypeScript | `prettier` or `biome`, files | `tsc --noEmit`, project | `eslint` or `biome`, files | Vitest and Jest: tests related to the files. Bun and Mocha: test files. `test` script: project |
 | C, C++ | `clang-format`, files | CMake, Meson or Make build, project | `clang-tidy`, source files | CTest or Meson, project |
 | Swift | `swiftformat` or `swift format`, files | `swift build` or Xcode, project | `swiftlint`, files | `swift test` of the target, or Xcode |
+
+When the change is in one Rust package and `filter` is the whole name of a test in it,
+only the test targets with this test are built. For a part of a name, or when a macro or
+generated code can make a test of that name, the whole package is.
 
 Rust commands run with Mitts, or with Cargo when `prod-code.toml` says so. Python uses
 `uv run` in a uv project, and JavaScript the package manager of the lockfile. A format

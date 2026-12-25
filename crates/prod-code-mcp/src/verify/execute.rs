@@ -17,7 +17,7 @@ use crate::exec::{TailBuffer, TimeLimits, run_remote_rooted};
 use crate::verify::parse::selection::FilteredRun;
 use crate::verify::parse::{event_of_line, parse_verification_output, relativize_diagnostics};
 use crate::verify::plan::scoped::{ScopedVerification, plan_scoped};
-use crate::verify::types::{IDLE_TIMEOUT, RunEvent, VerifyKind, VerifyReport};
+use crate::verify::types::{RunEvent, VerifyKind, VerifyReport};
 
 pub async fn run_verify(
     remote: SocketAddr,
@@ -176,13 +176,8 @@ pub(crate) async fn run_planned(
         diagnostics.insert(0, sync_diagnostic(warning));
     }
     if let Some(note) = outcome.idle.note() {
-        let code = if outcome.idle.stopped() {
-            IDLE_TIMEOUT
-        } else {
-            "idle-timeout-unsupported"
-        };
         let mut diagnostic = sync_diagnostic(note);
-        diagnostic.code = Some(code.to_string());
+        diagnostic.code = outcome.idle.code().map(str::to_string);
         diagnostics.insert(0, diagnostic);
     }
     // Whatever the result, a build on a copy that may be stale says so.

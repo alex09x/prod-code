@@ -21,6 +21,18 @@ use crate::types::{
     DocumentLifecycle, DocumentMutation, DocumentOwner, DocumentState, OrdinaryActivity, OwnedText,
 };
 
+/// Whether these file events add a source file of Python, the language whose server lists its
+/// files again for one ([`crate::ReadySignal::Log`]).
+fn adds_python_file(params: &serde_json::Value) -> bool {
+    const CREATED: u64 = 1;
+    let events = params.get("changes").and_then(|changes| changes.as_array());
+    events.into_iter().flatten().any(|event| {
+        let uri = event.get("uri").and_then(|uri| uri.as_str());
+        event.get("type").and_then(|kind| kind.as_u64()) == Some(CREATED)
+            && uri.is_some_and(|uri| uri.ends_with(".py") || uri.ends_with(".pyi"))
+    })
+}
+
 impl GenericLspEngine {
     pub(crate) async fn send_notification_for(
         &self,
@@ -83,6 +95,9 @@ impl GenericLspEngine {
             committed: false,
         };
         if method == "workspace/didChangeWatchedFiles" {
+            let mark = adds_python_file(&params)
+                .then(|| self.readiness.file_added())
+                .flatten();
             let result = async {
                 self.refresh_retained_documents(
                     &mut documents,
@@ -92,7 +107,11 @@ impl GenericLspEngine {
                 )
                 .await?;
                 self.write_notification_until(method, params, deadline)
-                    .await
+                    .await?;
+                match mark {
+                    Some(id) => self.write_probe_until(&id, deadline).await,
+                    None => Ok(()),
+                }
             }
             .await;
             if result.is_ok() {

@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::idle::{IdleLimit, IdleWatch};
+use super::idle::IdleWatch;
 use crate::*;
 
 pub(crate) struct ExecCompletion {
@@ -55,7 +55,7 @@ pub(crate) async fn stream_exec(
     framed: &mut Framed<AnyStream, ProdCodeCodec>,
     deadline: tokio::time::Instant,
     structured: Option<(RemoteExecLanguage, bool)>,
-    idle: Option<IdleLimit>,
+    idle_limit: Option<Duration>,
 ) -> Result<ExecCompletion> {
     let (tx, mut rx) = rapidfire::mpsc::bounded::<ExecChunk>(256);
     let readers = spawn_pipe_readers(&mut child, tx.clone());
@@ -85,7 +85,7 @@ pub(crate) async fn stream_exec(
         let _ = status_tx.send(status);
         drop(child);
     });
-    let idle = idle.map(|limit| IdleWatch::start(pid, limit));
+    let idle = idle_limit.map(|limit| IdleWatch::start(pid, limit));
     let mut idled = false;
     let mut timed_out = false;
     let mut exited = false;
@@ -98,9 +98,8 @@ pub(crate) async fn stream_exec(
                 Ok(chunk) => {
                     let is_stderr = chunk.stderr;
                     let data = chunk.data.clone();
-                    if let Some(idle) = &idle {
-                        idle.printed(data.as_ref().map_or(0, Vec::len));
-                    }
+                    let printed = data.as_ref().map_or(0, Vec::len);
+                    let _sending = idle.as_ref().map(|idle| idle.printed(printed));
                     let message = if structured.is_some() {
                         WireMessage::RemoteExecStream(RemoteExecStream::Chunk(chunk))
                     } else {
@@ -124,13 +123,11 @@ pub(crate) async fn stream_exec(
             _ = &mut exit_rx, if !exited => exited = true,
             _ = tokio::time::sleep_until(deadline) => {
                 timed_out = true;
-                kill_exec_group(pid);
                 break;
             }
             _ = is_idle(&idle) => {
                 idled = true;
                 timed_out = true;
-                kill_exec_group(pid);
                 break;
             }
             // Descendants may hold pipes after the direct child exits. Keep watching the
@@ -151,7 +148,7 @@ pub(crate) async fn stream_exec(
         }
     }
     if client_left || timed_out {
-        kill_exec_group(pid);
+        kill_command(pid).await;
         drop(rx);
         for reader in &readers {
             reader.abort();

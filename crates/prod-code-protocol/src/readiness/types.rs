@@ -17,8 +17,9 @@ pub enum ReadySignal {
     /// It reports its loading and indexing as work-done progress (gopls, clangd, sourcekit-lsp):
     /// ready when no work it began is still going.
     Progress,
-    /// It reports no progress but logs a line when it is set up (basedpyright and pyright:
-    /// `Found 2000 source files`); the function recognises that line.
+    /// It logs a line when it is set up, and again when it has listed the files of its project
+    /// anew (basedpyright and pyright: `Found 2000 source files`); the function recognises that
+    /// line. Progress it reports is work that no question needs.
     Log(fn(&str) -> bool),
     /// It holds a question until it can answer it (the native TypeScript server).
     HoldsQuestions,
@@ -228,6 +229,11 @@ pub const SETTLE: Duration = Duration::from_millis(500);
 /// never logs the line is not waited on forever.
 pub(crate) const LOG_LIMIT: Duration = Duration::from_secs(120);
 
+/// How long such a server is waited for after a file was added to its project. The line came
+/// after 1 s for 200 files and after 2.7 s for 11 000. It never comes for a file that the
+/// project's settings exclude.
+pub(crate) const LISTING_LIMIT: Duration = Duration::from_secs(10);
+
 /// How often a wait looks again when nothing was reported: the settle and log windows end
 /// without a message.
 pub(crate) const RECHECK: Duration = Duration::from_millis(100);
@@ -245,6 +251,18 @@ pub(crate) struct State {
     pub(crate) active: Vec<Work>,
     pub(crate) progress_seen: bool,
     pub(crate) logged_ready: bool,
+    pub(crate) added: Option<Added>,
+    /// File events so far, to number their marks.
+    pub(crate) events: u64,
+}
+
+/// A file was added to the project, and the server has not listed the files since.
+pub(crate) struct Added {
+    pub(crate) at: Instant,
+    /// The id of the request that was sent after the file event.
+    pub(crate) mark: String,
+    /// The server has answered that request, so it knows of the file.
+    pub(crate) heard: bool,
 }
 
 /// A progress token as text, whether the server sent it as a string or a number.

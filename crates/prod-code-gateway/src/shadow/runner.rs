@@ -222,6 +222,8 @@ pub async fn run_shadow(
         "🌓 [SHADOW] started"
     );
     let start = Instant::now();
+    // A command of a client like any other: the status shows it, and the search index gives way.
+    let running = crate::RunningEntry::start(&workspace, &req.command);
     let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
     let semaphore = Arc::new(tokio::sync::Semaphore::new(parallel));
     let ran_in_ram = is_ram.then(|| Arc::new(std::sync::atomic::AtomicBool::new(true)));
@@ -278,6 +280,7 @@ pub async fn run_shadow(
             }
         }
     };
+    drop(running);
     if overlay {
         tokio::task::spawn_blocking(ensure_sccache_server)
             .await

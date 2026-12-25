@@ -12,25 +12,25 @@
 //! nothing shows for that long that it makes progress.
 //!
 //! Progress is output, and CPU time or I/O of the command's processes, so a compiler that prints
-//! nothing keeps its command alive. The messages that keep the connection open do not count. A
-//! process that only wakes up now and then does not count either: see [`Progress::idle`].
+//! nothing keeps its command alive. The messages that keep the connection open do not count, nor
+//! does the little work of a process that waits: see [`ENOUGH_PER_SECOND`].
 
 use super::command_work::{CommandWork, Work};
 use prod_code_protocol::ExecIdle;
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
-/// I/O within the limit that is progress: 17 KiB/s for a limit of a minute.
-const PROGRESS_IO_BYTES: u64 = 1024 * 1024;
-
-pub(crate) struct IdleLimit {
-    pub limit: Duration,
-    /// Where the command works and builds, to know its compilers under a compiler cache daemon.
-    pub places: Vec<PathBuf>,
-}
+/// The work that is progress, for each second of the limit. A script that waits for something
+/// stays below it. `until curl -s localhost:1; do sleep 1; done` takes 7 ms of CPU time and
+/// 46 KiB through system calls a second, for the libraries that curl loads. A process that logs a
+/// line a second writes 4 KiB to the disk, and 20 KiB on macOS.
+const ENOUGH_PER_SECOND: Work = Work {
+    cpu_ms: 30,
+    disk_bytes: 64 * 1024,
+    call_bytes: 256 * 1024,
+};
 
 /// Work done since the last progress.
 struct Progress {
@@ -52,15 +52,16 @@ impl Progress {
 
     /// Whether the command has made no progress for the limit. `output` is how much it has
     /// printed so far, `done` what its processes did since the last look. Any output is
-    /// progress. CPU time is when it adds up to a hundredth of the limit, and I/O when it adds
-    /// up to [`PROGRESS_IO_BYTES`].
+    /// progress, and work is when it adds up to [`ENOUGH_PER_SECOND`].
     fn idle(&mut self, now: Instant, output: u64, done: Work) -> bool {
-        self.work.cpu_ms += done.cpu_ms;
-        self.work.io_bytes += done.io_bytes;
-        let enough_cpu = (self.limit.as_millis() as u64 / 100).max(1);
+        self.work += done;
+        let enough = |work: u64, a_second: u64| {
+            u128::from(work) * 1000 >= u128::from(a_second) * self.limit.as_millis()
+        };
         if output != self.output
-            || self.work.cpu_ms >= enough_cpu
-            || self.work.io_bytes >= PROGRESS_IO_BYTES
+            || enough(self.work.cpu_ms, ENOUGH_PER_SECOND.cpu_ms)
+            || enough(self.work.disk_bytes, ENOUGH_PER_SECOND.disk_bytes)
+            || enough(self.work.call_bytes, ENOUGH_PER_SECOND.call_bytes)
         {
             self.last = now;
             self.output = output;
@@ -71,30 +72,52 @@ impl Progress {
     }
 }
 
+/// What the stream of the command tells its watch.
+#[derive(Default)]
+struct Printed {
+    bytes: AtomicU64,
+    /// Whether some of it is on its way to the client.
+    sending: AtomicBool,
+}
+
+/// Until it is dropped, output is on its way to the client.
+pub(crate) struct Sending<'a>(&'a Printed);
+
+impl Drop for Sending<'_> {
+    fn drop(&mut self) {
+        self.0.sending.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Watches one command.
 pub(crate) struct IdleWatch {
     limit: Duration,
-    output: Arc<AtomicU64>,
+    printed: Arc<Printed>,
     idle: Arc<Notify>,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl IdleWatch {
-    pub fn start(leader: u32, idle: IdleLimit) -> Self {
-        let limit = idle.limit;
-        let output = Arc::new(AtomicU64::new(0));
-        let notify = Arc::new(Notify::new());
-        let task = tokio::spawn(watch(leader, idle, output.clone(), notify.clone()));
+    pub fn start(leader: u32, limit: Duration) -> Self {
+        let printed = Arc::new(Printed::default());
+        let idle = Arc::new(Notify::new());
+        let task = tokio::spawn(watch(leader, limit, printed.clone(), idle.clone()));
         Self {
             limit,
-            output,
-            idle: notify,
+            printed,
+            idle,
             task,
         }
     }
 
-    pub fn printed(&self, bytes: usize) {
-        self.output.fetch_add(bytes as u64, Ordering::Relaxed);
+    /// The command has printed this much. While it is being sent the command is not idle: a
+    /// client that reads slowly keeps the pipe full, and the command waits for it.
+    pub fn printed(&self, bytes: usize) -> Sending<'_> {
+        self.printed
+            .bytes
+            .fetch_add(bytes as u64, Ordering::Relaxed);
+        self.printed.sending.store(true, Ordering::Relaxed);
+        Sending(&self.printed)
     }
 
     /// Returns when the command has been idle for the limit.
@@ -117,18 +140,10 @@ impl Drop for IdleWatch {
     }
 }
 
-async fn watch(leader: u32, idle: IdleLimit, output: Arc<AtomicU64>, notify: Arc<Notify>) {
-    let every = (idle.limit / 10).clamp(Duration::from_millis(100), Duration::from_secs(5));
-    let mut places = Vec::new();
-    for place in &idle.places {
-        for path in [Some(place.clone()), std::fs::canonicalize(place).ok()] {
-            places.extend(path.map(|path| path.to_string_lossy().into_owned()));
-        }
-    }
-    places.sort();
-    places.dedup();
-    let mut work = CommandWork::new(leader, places);
-    let mut progress = Progress::new(idle.limit, Instant::now());
+async fn watch(leader: u32, limit: Duration, printed: Arc<Printed>, idle: Arc<Notify>) {
+    let every = (limit / 10).clamp(Duration::from_millis(100), Duration::from_secs(5));
+    let mut work = CommandWork::new(leader);
+    let mut progress = Progress::new(limit, Instant::now());
     loop {
         tokio::time::sleep(every).await;
         // Reading a few hundred processes takes tens of milliseconds on a busy node.
@@ -138,8 +153,12 @@ async fn watch(leader: u32, idle: IdleLimit, output: Arc<AtomicU64>, notify: Arc
         });
         let Ok((kept, done)) = read.await else { return };
         work = kept;
-        if progress.idle(Instant::now(), output.load(Ordering::Relaxed), done) {
-            notify.notify_one();
+        let now = Instant::now();
+        if printed.sending.load(Ordering::Relaxed) {
+            progress.last = now;
+        }
+        if progress.idle(now, printed.bytes.load(Ordering::Relaxed), done) {
+            idle.notify_one();
             return;
         }
     }

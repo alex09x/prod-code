@@ -16,13 +16,19 @@ pub fn strs(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| s.to_string()).collect()
 }
 
+/// Prepares the `build` directory of a CMake project.
+pub(super) const CMAKE_CONFIGURE: &str =
+    "cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON >/dev/null";
+/// Prepares the `build` directory of a Meson project that has none.
+pub(super) const MESON_SETUP: &str = "{ [ -d build ] || meson setup build >/dev/null; }";
+
 /// The shell script that runs clang-tidy over a C/C++ project's sources with the build's
 /// compilation database (configured first), with `-fix` when `fix`. A Make project has no
 /// database to give it, and is refused.
 pub fn clang_tidy_script(build: CppBuild, fix: bool) -> Result<String> {
     let configure = match build {
-        CppBuild::CMake => "cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON >/dev/null",
-        CppBuild::Meson => "{ [ -d build ] || meson setup build >/dev/null; }",
+        CppBuild::CMake => CMAKE_CONFIGURE,
+        CppBuild::Meson => MESON_SETUP,
         CppBuild::Make => {
             return Err(anyhow!(
                 "clang-tidy needs a compilation database, which a Make build does not write; \

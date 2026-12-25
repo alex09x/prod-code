@@ -62,6 +62,10 @@ pub(crate) struct Inner {
     pub(crate) passages_missing: std::sync::atomic::AtomicBool,
     /// The vectors of all workspaces, by the text they were computed from.
     pub(crate) vectors: Mutex<Vectors>,
+    /// Held by a background pass while it works on a batch and rests after it. The passes take
+    /// turns: together they leave the node to its commands, and none computes what another one
+    /// is computing.
+    turn: Mutex<()>,
     /// Unique file-entry identities, including across workspace eviction and recreation.
     pub(crate) next_generation: AtomicU64,
 }
@@ -101,6 +105,7 @@ impl SearchIndexes {
                 embedding: Mutex::new(HashSet::new()),
                 passages_missing: std::sync::atomic::AtomicBool::new(passages_missing),
                 vectors: Mutex::default(),
+                turn: Mutex::default(),
                 next_generation: AtomicU64::new(0),
             }),
         }
@@ -128,9 +133,12 @@ impl SearchIndexes {
                 self.inner.take_known_vectors(index);
             } else if !index.pending.is_empty() {
                 let pending = std::mem::take(&mut index.pending);
+                // The entries of before keep their vectors known until the new ones have them.
+                let mut replaced = Vec::new();
                 for rel in pending {
                     if language_of(file_name(&rel)).is_some() {
-                        reindex_one(&root, index, &rel, &self.inner.next_generation);
+                        let generations = &self.inner.next_generation;
+                        replaced.push(reindex_one(&root, index, &rel, generations));
                     } else {
                         note_skipped(&root, index, &rel);
                     }
@@ -185,6 +193,7 @@ impl SearchIndexes {
             let started = Instant::now();
             let mut done = 0usize;
             loop {
+                let turn = inner.turn.lock().unwrap_or_else(|e| e.into_inner());
                 let batch = Instant::now();
                 let n = inner.embed_pending(&root, EMBED_BATCH);
                 if n == 0 {
@@ -193,6 +202,9 @@ impl SearchIndexes {
                 done += n;
                 let busy = crate::state::process::command_running();
                 std::thread::sleep(rest_after(batch.elapsed(), busy));
+                drop(turn);
+                // The lock goes to whoever asks first, so give another pass the time to ask.
+                std::thread::sleep(std::time::Duration::from_millis(1));
             }
             tracing::info!(
                 "embedded {done} declaration(s) of {} in {:.1}s",
@@ -268,7 +280,8 @@ impl Inner {
         }
     }
 
-    /// Gives the declarations without a vector those that another workspace has for their text.
+    /// Gives the declarations without a vector those that are known for their text, from
+    /// another workspace or from before an edit.
     fn take_known_vectors(&self, index: &mut WorkspaceIndex) {
         let vectors = self.vectors.lock().unwrap_or_else(|e| e.into_inner());
         for entry in index.files.values_mut() {
@@ -279,31 +292,41 @@ impl Inner {
     }
 
     pub(crate) fn embed_pending(&self, root: &Path, max: usize) -> usize {
+        let mut installed = 0;
         // What to embed, taken under the index lock and computed without it, so queries go on.
-        let mut batch: Vec<(String, u64, usize, String)> = {
-            let guard = self.lock_indexes();
-            let Some(index) = guard.get(root) else {
+        let mut batch: Vec<(String, u64, usize, String)> = Vec::new();
+        {
+            let mut guard = self.lock_indexes();
+            let Some(index) = guard.get_mut(root) else {
                 return 0;
             };
-            index
-                .files
-                .iter()
-                .flat_map(|(rel, entry)| {
-                    entry
-                        .decls
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, d)| d.vector.is_none())
-                        .map(move |(i, d)| (rel.clone(), entry.generation, i, d.passage()))
-                })
-                .take(max.saturating_mul(16))
-                .collect()
-        };
+            let known = self.vectors.lock().unwrap_or_else(|e| e.into_inner());
+            let without = index.files.iter_mut().flat_map(|(rel, entry)| {
+                let generation = entry.generation;
+                let decls = entry.decls.iter_mut().enumerate();
+                decls
+                    .filter(|(_, decl)| decl.vector.is_none())
+                    .map(move |(i, decl)| (rel, generation, i, decl))
+            });
+            for (rel, generation, i, decl) in without {
+                if batch.len() == max.saturating_mul(16) {
+                    break;
+                }
+                let text = decl.passage();
+                // The pass of another workspace may have computed it since this one began.
+                decl.vector = known.get(&text);
+                if decl.vector.is_some() {
+                    installed += 1;
+                } else {
+                    batch.push((rel.clone(), generation, i, text));
+                }
+            }
+        }
         // A batch is as wide as its longest text, so texts of one length go together.
         batch.sort_by_key(|(_, _, _, text)| text.len());
         batch.truncate(max);
         if batch.is_empty() {
-            return 0;
+            return installed;
         }
         let texts: Vec<String> = batch.iter().map(|(_, _, _, text)| text.clone()).collect();
         let vectors = match &mut *loaded(&self.passage_model, "declarations", PASSAGE_THREADS) {
@@ -311,23 +334,22 @@ impl Inner {
                 Ok(vectors) => vectors,
                 Err(err) => {
                     tracing::warn!("embedding declarations failed: {err:#}");
-                    return 0;
+                    return installed;
                 }
             },
             Model::Missing => {
                 self.passages_missing.store(true, Ordering::Release);
-                return 0;
+                return installed;
             }
-            Model::Unloaded(_) => return 0,
+            Model::Unloaded(_) => return installed,
         };
         let mut guard = self.lock_indexes();
         let Some(index) = guard.get_mut(root) else {
-            return 0;
+            return installed;
         };
         let mut known = self.vectors.lock().unwrap_or_else(|e| e.into_inner());
-        let mut installed = 0;
         for ((rel, generation, i, text), vector) in batch.into_iter().zip(vectors) {
-            let vector: Vector = known.get(&text).unwrap_or_else(|| vector.into());
+            let vector = known.get(&text).unwrap_or_else(|| Vector::new(vector));
             known.keep(&text, &vector);
             // A replacement entry has new declarations; they wait for the next batch.
             if let Some(entry) = index.files.get_mut(&rel)

@@ -16,5 +16,6 @@ mod coverage;
 mod dense_eval;
 mod graph_eval;
 mod java;
+mod passes;
 mod ranking;
 mod scope;

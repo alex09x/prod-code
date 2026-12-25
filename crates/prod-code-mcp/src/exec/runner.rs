@@ -199,8 +199,8 @@ async fn run_remote_rooted_inner(
                     crate::sync::classify_upload_exclusions(root, &writeback.pulled);
                 return Ok(RemoteOutcome {
                     executor,
+                    idle: IdleOutcome::of(limits, idle, exit.error.is_none()),
                     exit,
-                    idle: IdleOutcome::of(limits, idle),
                     sync_omitted,
                     upload_excluded,
                     pulled_files: writeback.pulled,

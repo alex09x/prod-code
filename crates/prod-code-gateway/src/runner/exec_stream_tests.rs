@@ -44,19 +44,34 @@ fn process_liveness_distinguishes_a_zombie_from_a_running_child() {
     assert!(!process_alive(pid));
 }
 
-async fn exec_fixture(
-    command: &str,
-    seconds: u64,
-    structured: bool,
-) -> (
+type Fixture = (
     tempfile::TempDir,
     Framed<tokio::net::TcpStream, ProdCodeCodec>,
     tokio::task::JoinHandle<Result<ExecCompletion>>,
-) {
+);
+
+async fn exec_fixture(command: &str, seconds: u64, structured: bool) -> Fixture {
+    limited_fixture(command, seconds, structured, None).await
+}
+
+async fn limited_fixture(
+    command: &str,
+    seconds: u64,
+    structured: bool,
+    idle_limit: Option<Duration>,
+) -> Fixture {
     use std::os::unix::process::CommandExt;
     let workspace = tempfile::tempdir().unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+    // Little room in the sockets, so that a client that does not read holds the command up.
+    let socket = || tokio::net::TcpSocket::new_v4().unwrap();
+    let listener = socket();
+    listener.set_send_buffer_size(64 * 1024).unwrap();
+    listener.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = listener.listen(1).unwrap();
+    let client = socket();
+    client.set_recv_buffer_size(64 * 1024).unwrap();
+    let client = client
+        .connect(listener.local_addr().unwrap())
         .await
         .unwrap();
     let (server, _) = listener.accept().await.unwrap();
@@ -77,7 +92,7 @@ async fn exec_fixture(
             &mut framed,
             tokio::time::Instant::now() + Duration::from_secs(seconds),
             structured.then_some((RemoteExecLanguage::Rust, false)),
-            None,
+            idle_limit,
         )
         .await
     });
@@ -200,6 +215,58 @@ async fn exec_cancelled_stream_kills_its_process_group() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+/// A process that left the group of its command, such as a test server in a session of its own,
+/// ends with the command, whichever limit stopped it.
+#[tokio::test]
+async fn a_stopped_command_leaves_nothing_outside_of_its_group() {
+    let second = Duration::from_secs(1);
+    for (seconds, idle_limit) in [(1, None), (60, Some(second))] {
+        let marks = tempfile::tempdir().unwrap();
+        let pid_file = marks.path().join("pid");
+        let command = format!(
+            "perl -e 'setpgrp; exec @ARGV' sleep 300 & echo $! > {}; wait",
+            pid_file.display()
+        );
+        let (_workspace, _client, task) =
+            limited_fixture(&command, seconds, false, idle_limit).await;
+        let finished = tokio::time::timeout(Duration::from_secs(20), task).await;
+        let finished = finished.unwrap().unwrap().unwrap();
+        assert!(finished.timed_out);
+        let stopped = finished.idle.map(|idle| idle.stopped);
+        assert_eq!(stopped, idle_limit.map(|_| true));
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let pid = pid.trim().parse::<i32>().unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while process_alive(pid) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "process {pid} outlived its command"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+/// The pipe of the command is full while its client does not read. The command waits for the
+/// client then and is not idle, however long it takes.
+#[tokio::test]
+async fn a_client_that_reads_late_does_not_make_its_command_idle() {
+    let limit = Some(Duration::from_secs(1));
+    let command = "head -c 8000000 /dev/zero";
+    let (_workspace, mut client, task) = limited_fixture(command, 60, false, limit).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(!task.is_finished(), "nothing held the command up");
+    let mut received = 0;
+    while let Some(Ok(message)) = client.next().await {
+        if let WireMessage::ExecChunk(chunk) = message {
+            received += chunk.data.map_or(0, |data| data.len());
+        }
+    }
+    let finished = task.await.unwrap().unwrap();
+    assert_eq!(finished.idle.map(|idle| idle.stopped), Some(false));
+    assert_eq!(received, 8_000_000);
 }
 
 #[tokio::test]

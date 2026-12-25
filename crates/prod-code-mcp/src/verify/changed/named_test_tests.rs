@@ -41,8 +41,13 @@ fn checkout() -> Checkout {
 }
 
 fn arguments(checkout: &Checkout, filter: &str) -> Option<String> {
+    with_changed(checkout, filter, &[])
+}
+
+fn with_changed(checkout: &Checkout, filter: &str, changed: &[&str]) -> Option<String> {
     let tree = Tree::new(checkout.root(), &[]);
-    target_arguments(&tree, "crates/app", filter).map(|arguments| arguments.join(" "))
+    let changed = changed.iter().map(|path| path.to_string()).collect();
+    target_arguments(&tree, "crates/app", filter, &changed).map(|arguments| arguments.join(" "))
 }
 
 #[test]
@@ -51,9 +56,8 @@ fn a_test_is_built_with_the_targets_that_hold_it() {
     let of = |filter| arguments(&checkout, filter);
     for unit in [
         "issue_7_names_hidden_files",
-        "issue_7_names",
         "scan::tests::issue_7_names_large_files",
-        "keeps_the_order_of",
+        "keeps_the_order_of_files",
     ] {
         assert_eq!(of(unit).as_deref(), Some("--lib"), "{unit}");
     }
@@ -64,6 +68,36 @@ fn a_test_is_built_with_the_targets_that_hold_it() {
         of("shared_setup_works").as_deref(),
         Some("--test smoke --test walk")
     );
+    // A test whose name only contains the filter matches it too, and so does the same test in a
+    // program that takes the library's module.
+    let more = "#[path = \"../src/scan.rs\"]\nmod scan;\n#[test]\nfn starts_and_goes_down() {}\n";
+    checkout.write("crates/app/tests/again.rs", more);
+    checkout.commit();
+    let of = |filter| arguments(&checkout, filter);
+    assert_eq!(
+        of("goes_down").as_deref(),
+        Some("--test again --test walk")
+    );
+    assert_eq!(
+        of("issue_7_names_hidden_files").as_deref(),
+        Some("--lib --test again")
+    );
+}
+
+/// A changed file has to be compiled, wherever the test is.
+#[test]
+fn the_targets_of_changed_files_are_built_too() {
+    let checkout = checkout();
+    let of = |changed: &[&str]| with_changed(&checkout, "goes_down", changed);
+    let scan = "crates/app/src/scan.rs";
+    assert_eq!(of(&[scan]).as_deref(), Some("--lib --test walk"));
+    let smoke = "crates/app/tests/smoke.rs";
+    assert_eq!(of(&[smoke]).as_deref(), Some("--test smoke --test walk"));
+    assert_eq!(of(&["crates/other/src/lib.rs"]).as_deref(), Some("--test walk"));
+    for of_no_target in ["Cargo.toml", "build.rs", "tests/data/a.json"] {
+        let path = format!("crates/app/{of_no_target}");
+        assert_eq!(of(&[&path]), None, "{of_no_target}");
+    }
 }
 
 /// Whatever else could match keeps the whole package.
@@ -76,13 +110,29 @@ fn a_name_that_is_not_a_tests_alone_limits_nothing() {
             "an item, whose documentation may hold an example",
         ),
         ("issue_7", "a helper has the name too"),
+        ("issue_7_names", "not the whole name of a test"),
         ("scan", "a module and its file: every test in it matches"),
         ("tests", "a module of tests, and a directory"),
         ("nowhere", "no test has it, which the run has to say"),
+        ("app", "the package's directory, which its documentation tests are named after"),
+        ("line", "what every documentation test has in its name"),
         ("", "no name"),
         ("issue-7", "no name"),
     ] {
         assert_eq!(arguments(&checkout, filter), None, "{filter}: {why}");
+    }
+    // A name that only a module has, and one that only a file has.
+    let test = "mod common;\n#[test]\nfn retry() {}\n";
+    for (path, text) in [
+        ("tests/walk.rs", "mod retry { #[test] fn waits() {} }\n"),
+        ("tests/data/retry.rs", ""),
+    ] {
+        let checkout = self::checkout();
+        checkout.write("crates/app/tests/smoke.rs", test);
+        assert_eq!(arguments(&checkout, "retry").as_deref(), Some("--test smoke"));
+        checkout.write(&format!("crates/app/{path}"), text);
+        checkout.commit();
+        assert_eq!(arguments(&checkout, "retry"), None, "{path}");
     }
 }
 
@@ -92,6 +142,9 @@ fn a_macro_or_an_attribute_that_may_make_the_test_limits_nothing() {
         "cases! { issue_7_names_hidden_files }",
         "macro_rules! m { () => { #[test] fn issue_7_names_hidden_files() {} } }",
         "proptest! { #[test] fn issue_7_names_hidden_files(a in 0..9) {} }",
+        "paste::paste! { #[test] fn [<issue_7_names_ hidden _files>]() {} }",
+        "macro_rules! m { ($k:ident) => { paste! { #[test] fn [< names_ $k >]() {} } } }",
+        "#[test_case(1; \"issue 7 names hidden files\")]\nfn one(n: u8) {}",
         "#[rstest]\n#[case::issue_7_names_hidden_files(1)]\nfn one(#[case] n: u8) {}",
     ] {
         let checkout = checkout();
@@ -107,10 +160,20 @@ fn a_macro_or_an_attribute_that_may_make_the_test_limits_nothing() {
 #[test]
 fn a_package_with_targets_of_its_own_kind_is_run_whole() {
     let name = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n";
+    let usual = "edition = \"2024\"\n[lib]\npath = \"src/lib.rs\"\n[[test]]\nname = \"deep\"\npath = \"tests/walk.rs\"\n";
+    let written_down = checkout();
+    written_down.write("crates/app/Cargo.toml", &format!("{name}{usual}"));
+    assert_eq!(
+        arguments(&written_down, "goes_down").as_deref(),
+        Some("--test deep")
+    );
     for more in [
         "[lib]\npath = \"src/scan.rs\"\n",
         "[lib]\ntest = false\n",
         "[[test]]\nname = \"walk\"\nharness = false\n",
+        "[[test]]\nname = \"walk\"\nrequired-features = [\"net\"]\n",
+        // Without an edition it is that of 2015.
+        "[[test]]\nname = \"walk\"\n",
         "autotests = false\n",
     ] {
         let checkout = checkout();
@@ -121,18 +184,25 @@ fn a_package_with_targets_of_its_own_kind_is_run_whole() {
             "{more}"
         );
     }
-    let checkout = checkout();
-    checkout.write("crates/app/src/main.rs", "mod scan;\nfn main() {}\n");
-    checkout.commit();
-    assert_eq!(
-        arguments(&checkout, "issue_7_names_hidden_files").as_deref(),
-        Some("--bins --lib")
-    );
+    // Tests may start an example or a program of the package. Only the test programs have the
+    // programs built with them.
+    for (path, of_a_unit_test, of_a_program) in [
+        ("examples/server.rs", None, None),
+        ("src/bin/tool.rs", None, Some("--test walk")),
+    ] {
+        let checkout = checkout();
+        checkout.write(&format!("crates/app/{path}"), "fn main() {}\n");
+        checkout.commit();
+        let of = |filter| arguments(&checkout, filter);
+        assert_eq!(of("issue_7_names_hidden_files").as_deref(), of_a_unit_test);
+        assert_eq!(of("goes_down").as_deref(), of_a_program, "{path}");
+    }
 }
 
-/// The plan says what is run and what is left out.
+/// The plan says which targets are built and why no more. A test that was asked for by name is
+/// covered, so nothing is uncertain.
 #[test]
-fn the_plan_names_the_target_and_what_is_not_built() {
+fn the_plan_names_the_target_and_the_reason() {
     let checkout = checkout();
     let plan = checkout.plan(&["crates/app/src/scan.rs"], |request| {
         request.filter = Some("issue_7_names_hidden_files".into());
@@ -146,10 +216,7 @@ fn the_plan_names_the_target_and_what_is_not_built() {
         (check.extent, &check.tests[..]),
         ("test target", &["--lib".to_string()][..])
     );
-    let left_out = "the other targets of app are not built";
-    assert!(
-        plan.uncertain.iter().any(|note| note.contains(left_out)),
-        "{:?}",
-        plan.uncertain
-    );
+    let reason = "the filter names a test of these targets only";
+    assert!(check.why.ends_with(reason), "{}", check.why);
+    assert_eq!(plan.uncertain, [""; 0]);
 }

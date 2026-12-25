@@ -372,28 +372,31 @@ async fn a_command_past_its_deadline_is_killed_and_flagged() {
 
 #[tokio::test]
 async fn a_command_without_progress_is_stopped_long_before_its_deadline() {
-    let mut req = sh("echo started; sleep 60");
-    req.timeout_secs = 50;
-    req.idle_timeout_secs = 1;
-    let started = std::time::Instant::now();
-    let run = run(req, &[], true).await;
-    assert!(started.elapsed() < Duration::from_secs(25));
-    let stopped = prod_code_protocol::ExecIdle {
-        limit_secs: 1,
-        stopped: true,
-    };
-    assert_eq!(run.idle(), Some(stopped));
-    let exit = run.exit();
-    assert!(exit.timed_out);
-    assert_eq!((exit.exit_code, &exit.error), (None, &None));
-    assert_eq!(run.output(false), "started\n");
+    let waits = "echo started; until test -e never; do sleep 0.5; done";
+    for script in ["echo started; sleep 60", waits] {
+        let mut req = sh(script);
+        req.timeout_secs = 50;
+        req.idle_timeout_secs = 1;
+        let started = std::time::Instant::now();
+        let run = run(req, &[], true).await;
+        assert!(started.elapsed() < Duration::from_secs(25), "{script}");
+        let stopped = prod_code_protocol::ExecIdle {
+            limit_secs: 1,
+            stopped: true,
+        };
+        assert_eq!(run.idle(), Some(stopped), "{script}");
+        let exit = run.exit();
+        assert!(exit.timed_out);
+        assert_eq!((exit.exit_code, &exit.error), (None, &None));
+        assert_eq!(run.output(false), "started\n");
+    }
 }
 
 /// Longer than the idle limit without a word: the CPU time of the command is its progress, and
 /// so is output without CPU time worth the name.
 #[tokio::test]
 async fn a_quiet_command_that_works_outlives_its_idle_limit() {
-    let busy = "end=$(($(date +%s) + 4)); while [ $(date +%s) -lt $end ]; do :; done";
+    let busy = "(while :; do :; done) & p=$!; sleep 4; kill $p; true";
     let talks = "for i in 1 2 3 4 5 6 7 8; do echo $i; sleep 0.5; done";
     for script in [busy, talks] {
         let mut req = sh(script);

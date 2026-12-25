@@ -117,6 +117,30 @@ async fn a_numeric_token_and_an_end_without_a_begin_are_taken_in() {
     );
 }
 
+/// The server answers without a new file until it has listed its project again. It may be at an
+/// earlier list when the file is added, and the line of that one does not count.
+#[test]
+fn a_log_server_is_busy_until_it_has_listed_an_added_file() {
+    let pyright = Readiness::new(ReadySignal::Log(pyright_found_sources));
+    let line = json!({ "jsonrpc": "2.0", "method": "window/logMessage", "params": { "type": 4, "message": "Found 7 source files" } });
+    let answer = |id: &str| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601 } });
+    let busy = || pyright.busy().map(|busy| busy.title);
+    let listing = Some("listing its files".to_string());
+    pyright.on_message(&line);
+    let first = pyright.file_added().expect("it is told in its log");
+    let second = pyright.file_added().expect("it is told in its log");
+    assert_eq!(busy(), listing);
+    assert!(pyright.known());
+    assert!(pyright.takes_answer(&answer(&first)));
+    pyright.on_message(&line);
+    assert_eq!(busy(), listing, "the server has not heard of the second file");
+    assert!(pyright.takes_answer(&answer(&second)));
+    assert_eq!(busy(), listing);
+    pyright.on_message(&line);
+    assert_eq!(busy(), None);
+    assert!(!pyright.takes_answer(&json!({ "jsonrpc": "2.0", "id": 7, "result": null })));
+}
+
 #[tokio::test]
 async fn a_log_server_is_busy_until_its_line_and_others_never() {
     let pyright = Readiness::new(ReadySignal::Log(pyright_found_sources));
@@ -142,8 +166,10 @@ async fn a_log_server_is_busy_until_its_line_and_others_never() {
     pyright.on_message(&progress("check", json!({ "kind": "end" })));
     assert!(!pyright.working());
 
+
     let unknown = Readiness::new(ReadySignal::Unknown);
     assert!(!unknown.known());
+    assert_eq!(unknown.file_added(), None, "it logs no such line");
     assert_eq!(unknown.busy(), None);
     assert_eq!(unknown.wait(Duration::from_secs(5)).await, None);
     assert!(Readiness::new(ReadySignal::HoldsQuestions).busy().is_none());

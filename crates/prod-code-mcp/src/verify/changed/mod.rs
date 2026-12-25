@@ -24,6 +24,7 @@ mod plan;
 mod probe;
 mod run;
 mod select;
+mod targets;
 #[cfg(test)]
 mod tests;
 mod tree;

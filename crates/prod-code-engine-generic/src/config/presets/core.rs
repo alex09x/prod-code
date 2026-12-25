@@ -45,8 +45,8 @@ impl GenericLspConfig {
         } else {
             ("pylsp".to_string(), vec![])
         };
-        // basedpyright and pyright report no progress; they log `Found N source files` once
-        // their program is set up, and hold a question from then on.
+        // basedpyright and pyright log `Found N source files` once their program is set up, and
+        // hold a question from then on.
         let ready = if cmd.contains("pyright") {
             ReadySignal::Log(pyright_found_sources)
         } else {

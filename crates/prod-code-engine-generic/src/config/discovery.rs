@@ -275,7 +275,8 @@ fn is_executable_file(path: &Path) -> bool {
 
 /// The settings a Python server asks for. It answers references, callers, renames and symbols
 /// from every file of the project in either `diagnosticMode`. `workspace` also type-checks every
-/// file on the thread that answers questions, and only an open file's diagnostics are read here.
+/// file on the thread that answers questions. The diagnostics of files that nobody opened are
+/// not read here, and an editor that shares this server does not get them.
 pub fn settings_for_section(root: &Path, section: &str) -> serde_json::Value {
     let analysis = serde_json::json!({
         "diagnosticMode": "openFilesOnly",

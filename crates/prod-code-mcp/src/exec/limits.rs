@@ -30,6 +30,9 @@ impl From<u64> for TimeLimits {
     }
 }
 
+/// The code that says the idle limit ended a run.
+pub const IDLE_TIMEOUT: &str = "idle-timeout";
+
 /// What became of the idle limit of a finished command.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum IdleOutcome {
@@ -41,11 +44,22 @@ pub enum IdleOutcome {
 }
 
 impl IdleOutcome {
-    pub(super) fn of(limits: TimeLimits, said: Option<ExecIdle>) -> Self {
+    /// `started`: the command ran. One that the node refused had no use for a limit, and the node
+    /// says nothing about it.
+    pub(super) fn of(limits: TimeLimits, said: Option<ExecIdle>, started: bool) -> Self {
         match said {
             Some(idle) => Self::Applied(idle),
-            None if limits.idle_secs > 0 => Self::Unsupported,
+            None if limits.idle_secs > 0 && started => Self::Unsupported,
             None => Self::NotAsked,
+        }
+    }
+
+    /// The short name of what [`Self::note`] says.
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Applied(idle) if idle.stopped => Some(IDLE_TIMEOUT),
+            Self::Unsupported => Some("idle-timeout-unsupported"),
+            _ => None,
         }
     }
 
@@ -86,16 +100,21 @@ mod tests {
                 stopped,
             })
         };
-        assert_eq!(IdleOutcome::of(600.into(), None), IdleOutcome::NotAsked);
-        assert_eq!(IdleOutcome::of(600.into(), None).note(), None);
-        let stopped = IdleOutcome::of(limits, said(true));
+        let none = IdleOutcome::of(600.into(), None, true);
+        assert_eq!((none, none.note()), (IdleOutcome::NotAsked, None));
+        let stopped = IdleOutcome::of(limits, said(true), true);
         assert!(stopped.stopped());
         assert!(stopped.note().unwrap().contains("for 60 s"));
-        let held = IdleOutcome::of(limits, said(false));
+        assert_eq!(stopped.code(), Some("idle-timeout"));
+        let held = IdleOutcome::of(limits, said(false), true);
         assert!(!held.stopped());
-        assert_eq!(held.note(), None);
-        let old = IdleOutcome::of(limits, None);
+        assert_eq!((held.note(), held.code()), (None, None));
+        let old = IdleOutcome::of(limits, None, true);
         assert!(!old.stopped());
         assert!(old.note().unwrap().contains("too old"));
+        assert_eq!(old.code(), Some("idle-timeout-unsupported"));
+        // A node that is full refuses the command, whatever its version.
+        let refused = IdleOutcome::of(limits, None, false);
+        assert_eq!(refused, IdleOutcome::NotAsked);
     }
 }
