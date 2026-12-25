@@ -28,6 +28,10 @@ pub(crate) use lifecycle::{Lease, RootIdentity, lease, root_identity};
 /// Force a sync at least this often even without observed changes.
 pub const MAX_SYNC_AGE: Duration = Duration::from_secs(60);
 
+/// How long the first use of a tree waits for its watcher. The system service behind it can
+/// block: macOS replaced `fseventsd` while a client subscribed, and the call hung for a minute.
+const WATCHER_START: Duration = Duration::from_secs(1);
+
 struct WatchState {
     root: PathBuf,
     generation: Arc<AtomicU64>,
@@ -38,7 +42,8 @@ struct WatchState {
 struct Tracked {
     state: Arc<WatchState>,
     synced: Mutex<(u64, Option<Instant>)>,
-    _watcher: Option<RecommendedWatcher>,
+    /// Empty while the watcher is still starting, `None` when it could not start.
+    watcher: Arc<OnceLock<Option<RecommendedWatcher>>>,
 }
 
 fn next_generation() -> u64 {
@@ -56,6 +61,16 @@ impl WatchState {
 
 impl Tracked {
     fn new(root: &Path) -> Self {
+        Self::watched_by(root, start_watcher, WATCHER_START)
+    }
+
+    /// Watches `root` through `start`, which goes on in the background when it takes longer than
+    /// `wait`.
+    fn watched_by(
+        root: &Path,
+        start: impl FnOnce(Arc<WatchState>) -> Option<RecommendedWatcher> + Send + 'static,
+        wait: Duration,
+    ) -> Self {
         let config = load_config(root);
         let state = Arc::new(WatchState {
             root: root.to_path_buf(),
@@ -63,12 +78,43 @@ impl Tracked {
             filter_dirty: Arc::new(AtomicBool::new(false)),
             snapshot: RwLock::new(Arc::new(IgnoreSnapshot::build(root, &config.watch))),
         });
-        let watcher = start_watcher(Arc::clone(&state));
+        let watcher = Arc::new(OnceLock::new());
+        let (watched, slot) = (Arc::clone(&state), Arc::clone(&watcher));
+        let (tell, started) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new().name("watch-start".to_string());
+        // Without a thread there is no watcher, and `started` ends at once.
+        let _ = thread.spawn(move || {
+            let began = Instant::now();
+            let running = start(Arc::clone(&watched));
+            if began.elapsed() >= wait {
+                watched.filter_dirty.store(true, Ordering::Release);
+            }
+            // What changed until now was not seen. The sync it causes must not be skipped by
+            // somebody who already finds the watcher running.
+            watched.changed();
+            let _ = slot.set(running);
+            let _ = tell.send(());
+        });
+        let _ = started.recv_timeout(wait);
         Self {
             state,
             synced: Mutex::new((0, None)),
-            _watcher: watcher,
+            watcher,
         }
+    }
+
+    /// The tree's change generation now. Without a working watcher it advances on every call.
+    fn generation(&self) -> u64 {
+        if !self.watcher.get().is_some_and(Option::is_some) {
+            self.state.changed();
+        } else if self.state.filter_dirty.swap(false, Ordering::AcqRel) {
+            let config = load_config(&self.state.root);
+            let new_snapshot = Arc::new(IgnoreSnapshot::build(&self.state.root, &config.watch));
+            if let Ok(mut w) = self.state.snapshot.write() {
+                *w = new_snapshot;
+            }
+        }
+        self.state.generation.load(Ordering::Relaxed)
     }
 }
 
@@ -153,18 +199,7 @@ fn start_watcher(state: Arc<WatchState>) -> Option<RecommendedWatcher> {
 /// The tree's current change generation; also starts watching `root` on first use.
 /// Without a working watcher the generation advances on every call, i.e. every query syncs.
 pub fn current_generation(root: &Path) -> u64 {
-    let lease = lease(root);
-    let tracked = &lease.0;
-    if tracked._watcher.is_none() {
-        tracked.state.changed();
-    } else if tracked.state.filter_dirty.swap(false, Ordering::AcqRel) {
-        let config = load_config(&tracked.state.root);
-        let new_snapshot = Arc::new(IgnoreSnapshot::build(&tracked.state.root, &config.watch));
-        if let Ok(mut w) = tracked.state.snapshot.write() {
-            *w = new_snapshot;
-        }
-    }
-    tracked.state.generation.load(Ordering::Relaxed)
+    lease(root).0.generation()
 }
 
 /// Whether a pre-flight sync is due for `root` at `generation` (as returned by
