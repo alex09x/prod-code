@@ -62,6 +62,9 @@ pub(crate) fn spawn_reader_loop(
                 }
             };
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&json_str) {
+                if readiness.takes_answer(&val) {
+                    continue;
+                }
                 readiness.on_message(&val);
                 if let Some(id_val) = val.get("id") {
                     // Only an answer is ours: a request from the server

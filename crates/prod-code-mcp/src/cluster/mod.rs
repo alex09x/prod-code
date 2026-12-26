@@ -25,6 +25,7 @@ pub(crate) mod pin_fake;
 pub mod pin_scope;
 pub mod pin_wire;
 pub mod placement;
+pub(crate) mod reach;
 pub mod rebalance;
 pub mod routing;
 pub mod rust_unavailable;

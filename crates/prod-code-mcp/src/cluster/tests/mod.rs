@@ -11,6 +11,7 @@
 mod discovery;
 mod helpers;
 mod placement;
+mod reach;
 mod route_regressions;
 mod routing;
 mod rust_unavailable;

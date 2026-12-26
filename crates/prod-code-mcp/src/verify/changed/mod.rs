@@ -17,12 +17,14 @@ mod contract;
 mod dependents;
 #[cfg(test)]
 mod fixture;
+mod named_test;
 mod outcome;
 mod owner;
 mod plan;
 mod probe;
 mod run;
 mod select;
+mod targets;
 #[cfg(test)]
 mod tests;
 mod tree;
@@ -31,6 +33,8 @@ mod trust;
 pub(crate) use outcome::{Outcome, Status};
 pub(crate) use plan::{Plan, plan};
 pub(crate) use probe::probe;
+#[cfg(test)]
+pub(crate) use probe::probe_within;
 pub(crate) use run::{Limits, run};
 
 use super::VerifyKind;
@@ -94,6 +98,9 @@ pub(crate) struct Check {
     /// Where the node has the tool, once it was asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub available: Option<probe::Availability>,
+    /// The node that runs it when the one of its project lacks the tool.
+    #[serde(skip)]
+    pub node: Option<std::net::SocketAddr>,
 }
 
 /// A check that was asked for and does not run.

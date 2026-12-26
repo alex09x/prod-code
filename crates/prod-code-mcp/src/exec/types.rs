@@ -47,6 +47,8 @@ pub struct RemoteOutcome {
     /// The node the command ran on.
     pub executor: Executor,
     pub exit: ExecExit,
+    /// What became of the idle limit, when the caller set one.
+    pub idle: super::IdleOutcome,
     pub pulled_files: Vec<String>,
     /// Rust files rewritten by a known formatter with proven ordered whitespace equivalence.
     pub relaid_files: Vec<String>,

@@ -233,12 +233,17 @@ pub async fn dispatch_exec(cmd: Commands, cx: &DispatchContext<'_>) -> Result<()
         }
         Commands::Exec {
             timeout_secs,
+            idle_timeout_secs,
             no_pull,
             env,
             command,
         } => {
             crate::commands::exec_stdin::refuse_unforwarded_stdin()?;
-            run_exec(cx.remote, command, env, timeout_secs, !no_pull).await
+            let limits = prod_code_mcp::exec::TimeLimits {
+                total_secs: timeout_secs,
+                idle_secs: idle_timeout_secs,
+            };
+            run_exec(cx.remote, command, env, limits, !no_pull).await
         }
         Commands::ShadowRun {
             spec,

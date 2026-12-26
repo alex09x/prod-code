@@ -14,6 +14,7 @@
 
 use super::outcome::{Outcome, Status};
 use super::{Check, Plan};
+use crate::exec::TimeLimits;
 use crate::verify::plan::scoped::ScopedVerification;
 use crate::verify::types::VerifyKind;
 use anyhow::Result;
@@ -27,13 +28,17 @@ const PROJECTS_AT_ONCE: usize = 3;
 pub(crate) struct Limits<'a> {
     pub filter: Option<&'a str>,
     /// For each command, on the node.
-    pub timeout_secs: u64,
+    pub command: TimeLimits,
     /// When the whole answer has to be ready.
     pub deadline: Instant,
 }
 
-/// The node that runs `check`: the one that serves the language of its project.
+/// The node that runs `check`: the one that serves the language of its project, or another one
+/// that was found to have its tool.
 pub(super) async fn node_for(remote: SocketAddr, root: &Path, check: &Check) -> Result<SocketAddr> {
+    if let Some(node) = check.node {
+        return Ok(node);
+    }
     if check.project == "." {
         return Ok(remote);
     }
@@ -94,9 +99,7 @@ pub(crate) async fn run(
 
 async fn run_one(remote: SocketAddr, root: &Path, check: &Check, limits: &Limits<'_>) -> Outcome {
     if let Some(available) = check.available.as_ref().filter(|found| !found.ok) {
-        let node = available.node.as_deref().unwrap_or("the node");
-        let reason = format!("{} is missing on {node}", available.missing.join(", "));
-        return Outcome::without_run(check, Status::ToolUnavailable, reason);
+        return Outcome::without_run(check, Status::ToolUnavailable, available.lack());
     }
     if Instant::now() >= limits.deadline {
         let reason = "the workflow's timeout_ms ended before its turn".to_string();
@@ -116,7 +119,7 @@ async fn run_one(remote: SocketAddr, root: &Path, check: &Check, limits: &Limits
             planned,
             check.check,
             limits.filter,
-            limits.timeout_secs,
+            limits.command,
             &[],
             |_| {},
         )

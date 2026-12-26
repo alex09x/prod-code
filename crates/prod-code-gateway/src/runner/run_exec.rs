@@ -240,12 +240,15 @@ pub async fn run_exec_with_ram(
         command = %req.command.join(" "),
         "🛠️ [EXEC] started"
     );
+    let idle_limit = req.idle_timeout_secs;
+    let idle_limit = (idle_limit > 0).then(|| std::time::Duration::from_secs(idle_limit));
     let finished = runner::exec_stream::stream_exec(
         child,
         RunningEntry::start(&workspace, &req.command),
         framed,
         deadline,
         None,
+        idle_limit,
     )
     .await?;
     let timed_out = finished.timed_out;
@@ -290,6 +293,7 @@ pub async fn run_exec_with_ram(
         command = %req.command.join(" "),
         exit_code = ?exit_code,
         timed_out,
+        idle = finished.idle.is_some_and(|idle| idle.stopped),
         duration_ms,
         "🛠️ [EXEC] finished"
     );
@@ -346,6 +350,9 @@ pub async fn run_exec_with_ram(
         .await;
     }
     crate::sync::artifact_target::record(&workspace, ram_target.as_deref(), &req.env);
+    if let Some(idle) = finished.idle {
+        framed.send(WireMessage::ExecIdle(idle)).await?;
+    }
     framed
         .send(WireMessage::ExecExit(ExecExit {
             exit_code,

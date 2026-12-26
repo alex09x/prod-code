@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use crate::config::HEALTH_PROBE_METHOD;
 use crate::diagnostics::Sent;
 use crate::engine::GenericLspEngine;
 use crate::reader::write_frame_until;
@@ -93,9 +94,35 @@ impl GenericLspEngine {
             "method": method,
             "params": params
         });
+        self.write_message_until(&payload, method, deadline).await
+    }
+
+    /// Sends a request that any server answers at once, if only with an error. Its answer says
+    /// that the server has read everything sent before.
+    pub(crate) async fn write_probe_until(
+        &self,
+        id: &str,
+        deadline: tokio::time::Instant,
+    ) -> Result<()> {
+        let payload = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": HEALTH_PROBE_METHOD,
+            "params": {}
+        });
+        self.write_message_until(&payload, HEALTH_PROBE_METHOD, deadline)
+            .await
+    }
+
+    async fn write_message_until(
+        &self,
+        payload: &serde_json::Value,
+        method: &str,
+        deadline: tokio::time::Instant,
+    ) -> Result<()> {
         write_frame_until(
             &self.stdin,
-            &payload,
+            payload,
             deadline,
             method,
             &Arc::downgrade(&self._child),

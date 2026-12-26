@@ -18,26 +18,47 @@ use prod_code_protocol::{
 use std::sync::{Arc, Mutex};
 use tokio_util::codec::Framed;
 
-type Answer = fn(&ExecRequest) -> (i32, String);
+#[path = "changed_checks_nodes_tests.rs"]
+mod nodes;
 
-/// A node that runs nothing: `answer` gives the exit code and stdout of each command.
+type Answer = fn(&ExecRequest) -> (i32, String);
+type Seen = Arc<Mutex<Vec<String>>>;
+
+/// A node that runs nothing: `answer` gives the exit code and stdout of each command. It has
+/// every tool besides the one it lacks.
 struct Node {
     remote: SocketAddr,
-    commands: Arc<Mutex<Vec<String>>>,
+    commands: Seen,
+    /// The checkouts it got a copy of.
+    copies: Seen,
 }
 
 impl Node {
     async fn start(answer: Answer) -> Self {
+        Self::without("", answer).await
+    }
+
+    async fn without(tool: &'static str, answer: Answer) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let remote = listener.local_addr().unwrap();
         let commands = Arc::new(Mutex::new(Vec::new()));
-        let ran = commands.clone();
+        let copies = Arc::new(Mutex::new(Vec::new()));
+        let seen = (commands.clone(), copies.clone());
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
-                tokio::spawn(serve(socket, answer, ran.clone()));
+                tokio::spawn(serve(socket, (tool, answer), seen.clone()));
             }
         });
-        Self { remote, commands }
+        Self {
+            remote,
+            commands,
+            copies,
+        }
+    }
+
+    fn has_copy_of(&self, root: &Path) -> bool {
+        let root = root.to_str().unwrap();
+        self.copies.lock().unwrap().iter().any(|copy| copy == root)
     }
 
     /// The commands of the checks, without the question about the tools.
@@ -56,11 +77,18 @@ impl Node {
     }
 }
 
-async fn serve(socket: tokio::net::TcpStream, answer: Answer, ran: Arc<Mutex<Vec<String>>>) {
+async fn serve(
+    socket: tokio::net::TcpStream,
+    (lacks, answer): (&'static str, Answer),
+    (ran, copies): (Seen, Seen),
+) {
     let mut wire = Framed::new(socket, ProdCodeCodec::new());
     while let Some(Ok(message)) = wire.next().await {
         let answers = match message {
+            WireMessage::StatusRequest => vec![WireMessage::StatusResponse(serving_python())],
             WireMessage::SyncProbeRequest(request) => {
+                let root = request.client_workspace_root.clone();
+                copies.lock().unwrap().push(root);
                 vec![WireMessage::SyncProbeResponse(SyncProbeResponse {
                     server_workspace_root: request.client_workspace_root,
                     seeded: false,
@@ -83,29 +111,36 @@ async fn serve(socket: tokio::net::TcpStream, answer: Answer, ran: Arc<Mutex<Vec
                     .iter()
                     .any(|arg| arg.starts_with("top=$PWD"));
                 let (exit, output) = if asks {
-                    let needs = request.command.len() - 4;
-                    (0, "yes /bin/tool\n".repeat(needs))
+                    let has = |need: &String| need.rsplit('|').next() != Some(lacks);
+                    let line = |need| if has(need) { "yes /bin/tool\n" } else { "no\n" };
+                    (0, request.command[4..].iter().map(line).collect())
                 } else {
                     let dir = request.subdir.as_deref().unwrap_or(".");
                     let line = format!("{dir}: {}", request.command.join(" "));
                     ran.lock().unwrap().push(line);
                     answer(&request)
                 };
-                vec![
-                    WireMessage::ExecChunk(ExecChunk {
-                        stderr: false,
-                        data: Some(output.into_bytes()),
-                    }),
-                    WireMessage::ExecExit(ExecExit {
-                        exit_code: Some(exit),
-                        duration_ms: 1,
-                        server_workspace_root: request.client_workspace_root.clone(),
-                        timed_out: false,
-                        error: None,
-                        usage: None,
-                        platform: Some("linux aarch64".into()),
-                    }),
-                ]
+                let stopped = exit == STOPPED_FOR_IDLING;
+                let mut answers = vec![WireMessage::ExecChunk(ExecChunk {
+                    stderr: false,
+                    data: Some(output.into_bytes()),
+                })];
+                if stopped {
+                    answers.push(WireMessage::ExecIdle(prod_code_protocol::ExecIdle {
+                        limit_secs: request.idle_timeout_secs,
+                        stopped,
+                    }));
+                }
+                answers.extend([WireMessage::ExecExit(ExecExit {
+                    exit_code: (!stopped).then_some(exit),
+                    duration_ms: 1,
+                    server_workspace_root: request.client_workspace_root.clone(),
+                    timed_out: stopped,
+                    error: None,
+                    usage: None,
+                    platform: Some("linux aarch64".into()),
+                })]);
+                answers
             }
             _ => return,
         };
@@ -116,6 +151,30 @@ async fn serve(socket: tokio::net::TcpStream, answer: Answer, ran: Arc<Mutex<Vec
         }
     }
 }
+
+fn serving_python() -> prod_code_protocol::StatusResponse {
+    prod_code_protocol::StatusResponse {
+        server_pid: 1,
+        uptime_seconds: 1,
+        active_sessions: 0,
+        loaded_workspaces: 0,
+        detected_engines: vec!["python".into()],
+        memory_rss_bytes: None,
+        total_queries: 0,
+        active_queries: 0,
+        load_average_millis: None,
+        cpu_count: None,
+        platform: Some("linux aarch64".into()),
+        running_commands: vec![],
+        host: Default::default(),
+        version: None,
+        git_commit: None,
+        workspace_indexes: vec![],
+    }
+}
+
+/// The exit code with which a test's node says that it stopped the command for its idle limit.
+const STOPPED_FOR_IDLING: i32 = -1;
 
 fn checkout() -> prod_code_testkit::Workspace {
     prod_code_testkit::Workspace::new(&[
@@ -174,6 +233,36 @@ async fn a_failing_project_stays_beside_the_ones_that_pass() {
             "svc-b: go test -json ./internal/calc",
         ]
     );
+}
+
+#[tokio::test]
+async fn an_idle_command_is_told_apart_from_a_node_that_ignores_the_limit() {
+    let ws = checkout();
+    let step = json!({"id":"s","tool":"verify_changed","args":{
+        "files":[CHANGED[0]],"checks":["test"],"timeout_secs":600,"idle_timeout_secs":60
+    }});
+    let node = Node::start(|request| {
+        assert_eq!((request.timeout_secs, request.idle_timeout_secs), (600, 60));
+        (STOPPED_FOR_IDLING, "building\n".into())
+    })
+    .await;
+    let answer = node.run(&ws.root(), step.clone()).await;
+    let result = &answer["value"]["results"][0];
+    assert_eq!(result["status"], "timed_out", "{answer}");
+    assert_eq!(result["stopped_by"], "idle_timeout_secs");
+    let why = result["diagnostics"][0].as_str().unwrap();
+    assert!(
+        why.contains("[idle-timeout]") && why.contains("60 s"),
+        "{why}"
+    );
+
+    let old = Node::start(|_| (0, go_event("pass", "TestA"))).await;
+    let answer = old.run(&ws.root(), step).await;
+    let result = &answer["value"]["results"][0];
+    assert_eq!(result["status"], "passed", "{answer}");
+    assert_eq!(result["stopped_by"], Value::Null);
+    let warning = result["diagnostics"][0].as_str().unwrap();
+    assert!(warning.contains("[idle-timeout-unsupported]"), "{warning}");
 }
 
 #[tokio::test]
@@ -325,6 +414,11 @@ async fn only_files_and_kinds_of_checks_are_taken() {
             "requires checks",
         ),
         ("plan_checks", json!({"files":[]}), "1 to 200"),
+        (
+            "verify_changed",
+            json!({"files":["a.go"],"checks":["test"],"idle_timeout_secs":0}),
+            "must be 1..=600",
+        ),
         (
             "plan_checks",
             json!({"files":["../x.go"]}),

@@ -183,7 +183,7 @@ fn go_package(tree: &Tree, project: &str, dir: &str) -> bool {
 }
 
 /// The integration-test target `path` is, as the planner of `code_test` finds it.
-fn test_target(tree: &Tree, package: &str, path: &str) -> Option<String> {
+pub(super) fn test_target(tree: &Tree, package: &str, path: &str) -> Option<String> {
     let mut command = vec!["--workspace".to_string()];
     crate::verify::plan::rust_test_file::narrow_rust_test_file(
         &mut command,

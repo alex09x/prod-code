@@ -26,6 +26,8 @@ pub struct SessionView {
     pub accounted: Arc<SharedWorkspace>,
     pub is_single_owner: Arc<AtomicBool>,
     pub(crate) private_ridx: tokio::sync::OnceCell<Arc<prod_code_engine_generic::GenericLspEngine>>,
+    /// Learns of the files that this session's client changes.
+    pub(crate) search: Option<crate::search::SearchIndexes>,
     pub(crate) validation_guard: Option<tokio::sync::OwnedMutexGuard<()>>,
     pub(crate) lease: Option<WorkspaceLease>,
     pub(crate) owner: Option<WorktreeOwner>,

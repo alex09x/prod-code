@@ -31,6 +31,7 @@ command.
 | `dependents` | `true` adds the Rust packages and Go packages that use the changed ones directly |
 | `filter` | A test name, passed to every selected test run |
 | `timeout_secs` | Limit of each command, 100 by default and at most 600 |
+| `idle_timeout_secs` | Stops a command that makes no progress for this long, 1 to 600. There is no such limit by default |
 
 `timeout_ms` limits the whole call. A plan with a `verify` or `verify_changed` step can
 set it up to 600000. Checks that have no time left are reported as `not_started`.
@@ -39,6 +40,39 @@ MCP clients end a call after a few minutes. When `timeout_ms` is above 240000 an
 plan is still running after 240 seconds, the call answers with a run ID. The plan goes
 on, and `code_run_result` with this ID returns its report. The server setting
 `PROD_CODE_DETACH_SECS` changes the 240 seconds.
+
+## Slow or stuck
+
+A healthy build on a busy node can need more than 100 seconds. With `idle_timeout_secs`
+you can raise `timeout_secs`, and a stuck command still ends early:
+
+```json
+{"apply": true, "timeout_ms": 600000, "steps": [{"id": "verify", "tool": "verify_changed", "args": {
+  "files": ["crates/demo/src/lib.rs"], "checks": ["test"],
+  "timeout_secs": 540, "idle_timeout_secs": 60
+}}]}
+```
+
+Output is progress, and so is the work of the command's processes. For each second of
+the limit it takes 30 ms of CPU time, 32 KiB written, or 256 KiB read from the disk. A
+compiler that prints nothing for minutes goes on. A script that waits, such as
+`until curl -s localhost:8080; do sleep 1; done`, is stopped. A loop that asks several
+times a second or starts a big program each time can count as work.
+
+A command can also wait for work that others do. While `sccache`, `docker` or
+`xcodebuild` runs in it, the compilers of the cache, the containers or the apps in the
+simulator count. A Mitts or Cargo build that waits for other builds goes on as long as
+they work. Other servers are not seen, for example a Gradle daemon or a machine behind
+`ssh`. A test that only waits looks idle too, and pytest holds back what a test prints
+until it ends.
+
+The time starts with the command. Waiting for the node, the sync and the plan are
+limited by `timeout_ms` only. The node looks every few seconds, so the command can end a
+tenth of the limit later. Everything it has started ends with it.
+
+A node with an older prod-code does not know the limit. The result then has a warning
+`idle-timeout-unsupported`, and `timeout_secs` alone limited the command. `code_exec`
+takes the same argument, and `prod-code exec` the option `--idle-timeout-secs`.
 
 ## Seeing the plan first
 
@@ -64,17 +98,26 @@ results names it.
 
 | | `format` | `check` | `lint` | `test` |
 | --- | --- | --- | --- | --- |
-| Rust | `cargo fmt --check`, packages | `check`, packages | `clippy`, packages | packages, or one integration test target |
+| Rust | `cargo fmt --check`, packages | `check`, packages | `clippy`, packages | packages, or one integration test target. With `filter`: see below |
 | Go | `gofmt -l`, files | `go build`, packages | `golangci-lint` or `go vet`, packages | `go test`, packages |
 | Python | `ruff format` or `black`, files | `basedpyright`, files | `ruff check`, files | `pytest` or `unittest`, test files |
 | JavaScript, TypeScript | `prettier` or `biome`, files | `tsc --noEmit`, project | `eslint` or `biome`, files | Vitest and Jest: tests related to the files. Bun and Mocha: test files. `test` script: project |
 | C, C++ | `clang-format`, files | CMake, Meson or Make build, project | `clang-tidy`, source files | CTest or Meson, project |
 | Swift | `swiftformat` or `swift format`, files | `swift build` or Xcode, project | `swiftlint`, files | `swift test` of the target, or Xcode |
 
+When the change is in one Rust package and `filter` is the whole name of a test in it,
+only the test targets with this test are built. For a part of a name, or when a macro or
+generated code can make a test of that name, the whole package is.
+
 Rust commands run with Mitts, or with Cargo when `prod-code.toml` says so. Python uses
 `uv run` in a uv project, and JavaScript the package manager of the lockfile. A format
 check changes no file. For languages with several formatters or linters it runs the one
 the project's files name. Without one, the check is `unsupported`.
+
+A check runs on the node of its checkout. When this node lacks the tool, the other nodes
+are asked, and the check goes to one that has it. `available` then names that node, and
+`instead_of` what the other one lacks. A pinned checkout stays on its node, and
+`--remote` with a list keeps the check within the list.
 
 `[commands.<language>]` in `prod-code.toml` replaces a command as it does for
 `code_test`. It takes `format` besides `test`, `check`, `lint` and `bench`.
@@ -106,8 +149,8 @@ others. In Rust, Go, C, C++ and Swift, `lint` and `test` wait for `check` and ar
 | `passed`, `failed` | The tool ran to its end |
 | `no_tests_matched` | The filter or the named test file selected no test |
 | `no_tests` | The run succeeded and the code has no tests |
-| `tool_unavailable` | The node lacks the tool or its module, for example `pytest` |
-| `timed_out` | The command was stopped at `timeout_secs` |
+| `tool_unavailable` | The node lacks the tool or its module, for example `pytest`, and no other node that the checkout may use has it |
+| `timed_out` | The command was stopped. `stopped_by` names the limit: `timeout_secs` or `idle_timeout_secs` |
 | `not_confirmed` | No answer came back. The command may still run |
 | `not_started` | An earlier check failed, the time was over, or the node refused to run it, for example with a full disk |
 

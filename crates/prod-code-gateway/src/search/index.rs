@@ -8,12 +8,14 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+mod passages;
 mod refresh;
+use super::background::Vectors;
 use super::collect::{canonical_root, normalize_relative_path, unindexed_language_of};
 use super::graph::WorkspaceIndex;
 use super::parser::language_of;
 use super::scoring::rank_with;
-use super::types::{EMBED_BATCH, Found};
+use super::types::Found;
 use crate::embed::Embed;
 use prod_code_protocol::DenseStatus;
 use refresh::{file_name, note_skipped, skipped_summary};
@@ -22,7 +24,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 /// The embedding model: not looked for yet, loaded, or known to be missing.
 pub(crate) enum Model {
@@ -30,6 +31,9 @@ pub(crate) enum Model {
     Ready(Box<dyn Embed>),
     Missing,
 }
+
+/// Processor threads of the model that embeds a question, which somebody waits for.
+const QUERY_THREADS: usize = 8;
 
 /// Every workspace's index, built lazily and kept until the gateway stops. Cloning shares it.
 #[derive(Clone)]
@@ -49,13 +53,19 @@ pub(crate) struct Inner {
     pub(crate) by_workspace: Mutex<HashMap<PathBuf, WorkspaceIndex>>,
     /// Embeds questions; only a search takes it.
     pub(crate) query_model: Mutex<Model>,
-    /// Embeds declarations; only the background pass (and `embed_pending`) takes it.
+    /// Files written or deleted since the last query of each workspace that has an index, to be
+    /// read again on the next one. Beside the indexes, so that a sync never waits for a query.
+    changed: Mutex<HashMap<PathBuf, Vec<String>>>,
+    /// Embeds declarations; only the background pass (and `embed_pending`) takes it, from the
+    /// choice of the texts until their vectors are known.
     pub(crate) passage_model: Mutex<Model>,
     /// Workspaces a background pass is embedding right now.
     pub(crate) embedding: Mutex<HashSet<PathBuf>>,
     /// The model for declarations is missing or failed to load, which it then stays. A flag of
     /// its own, so a search learns it without waiting for the model a batch may hold (#1485).
     pub(crate) passages_missing: std::sync::atomic::AtomicBool,
+    /// The vectors of all workspaces, by the text they were computed from.
+    pub(crate) vectors: Mutex<Vectors>,
     /// Unique file-entry identities, including across workspace eviction and recreation.
     pub(crate) next_generation: AtomicU64,
 }
@@ -94,6 +104,8 @@ impl SearchIndexes {
                 passage_model: Mutex::new(passages),
                 embedding: Mutex::new(HashSet::new()),
                 passages_missing: std::sync::atomic::AtomicBool::new(passages_missing),
+                vectors: Mutex::default(),
+                changed: Mutex::default(),
                 next_generation: AtomicU64::new(0),
             }),
         }
@@ -115,19 +127,25 @@ impl SearchIndexes {
         let found = {
             let mut guard = self.inner.lock_indexes();
             let index = guard.entry(root.clone()).or_default();
+            // Taken before the files are read: one that changes meanwhile is read again next time.
+            let changed = std::mem::take(self.inner.changed().entry(root.clone()).or_default());
             if !index.built {
                 refresh(&root, index, &self.inner.next_generation);
                 index.built = true;
-            } else if !index.pending.is_empty() {
-                let pending = std::mem::take(&mut index.pending);
-                for rel in pending {
+                self.inner.take_known_vectors(index);
+            } else if !changed.is_empty() {
+                // The entries of before keep their vectors known until the new ones have them.
+                let mut replaced = Vec::new();
+                for rel in changed {
                     if language_of(file_name(&rel)).is_some() {
-                        reindex_one(&root, index, &rel, &self.inner.next_generation);
+                        let generations = &self.inner.next_generation;
+                        replaced.push(reindex_one(&root, index, &rel, generations));
                     } else {
                         note_skipped(&root, index, &rel);
                     }
                 }
                 index.rebuild_graph();
+                self.inner.take_known_vectors(index);
             }
             let embedded = index.declarations().filter(|d| d.vector.is_some()).count();
             let with_vectors = query_vector.as_deref().filter(|_| embedded > 0);
@@ -157,48 +175,10 @@ impl SearchIndexes {
         found
     }
 
-    /// Starts a background pass that embeds every declaration of the workspace still without a
-    /// vector, unless one is already running for it.
-    fn embed_in_background(&self, root: &Path) {
-        {
-            let mut running = self
-                .inner
-                .embedding
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if !running.insert(root.to_path_buf()) {
-                return;
-            }
-        }
-        let inner = Arc::clone(&self.inner);
-        let root = root.to_path_buf();
-        std::thread::spawn(move || {
-            let started = Instant::now();
-            let mut done = 0usize;
-            loop {
-                let n = inner.embed_pending(&root, EMBED_BATCH);
-                if n == 0 {
-                    break;
-                }
-                done += n;
-            }
-            tracing::info!(
-                "embedded {done} declaration(s) of {} in {:.1}s",
-                root.display(),
-                started.elapsed().as_secs_f64()
-            );
-            inner
-                .embedding
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&root);
-        });
-    }
-
     /// Embeds up to `max` declarations of the workspace that have no vector yet, in the calling
     /// thread. Returns how many got one.
     pub fn embed_pending(&self, root: &Path, max: usize) -> usize {
-        self.inner.embed_pending(&canonical_root(root), max)
+        self.inner.embed_pending(&canonical_root(root), max).0
     }
 
     /// Records that these workspace-relative paths were written or deleted, so the next query
@@ -211,8 +191,9 @@ impl SearchIndexes {
         let root = canonical_root(root);
         let paths: Vec<_> = paths.into_iter().collect();
         self.files.invalidate(&root, &paths);
-        let mut guard = self.inner.lock_indexes();
-        let Some(index) = guard.get_mut(&root) else {
+        let mut changed = self.inner.changed();
+        // The first query of a workspace reads all its files.
+        let Some(changed) = changed.get_mut(&root) else {
             return;
         };
         for path in paths {
@@ -221,8 +202,22 @@ impl SearchIndexes {
             };
             let name = file_name(&rel);
             if language_of(name).is_some() || unindexed_language_of(name).is_some() {
-                index.pending.push(rel);
+                changed.push(rel);
             }
+        }
+    }
+
+    /// Records that these files of the tree at `root`, relative to it, were written or deleted.
+    /// The tree may be a project inside of a workspace that has the index.
+    pub fn files_changed(&self, root: &Path, files: &[impl AsRef<Path>]) {
+        let root = canonical_root(root);
+        for workspace in root.ancestors() {
+            let inside = root.strip_prefix(workspace).unwrap_or(Path::new(""));
+            let paths = files.iter().map(|file| inside.join(file));
+            self.invalidate(
+                workspace,
+                paths.map(|path| path.to_string_lossy().into_owned()),
+            );
         }
     }
 
@@ -231,6 +226,7 @@ impl SearchIndexes {
         let root = canonical_root(root);
         self.files.forget(&root);
         self.inner.lock_indexes().remove(&root);
+        self.inner.changed().remove(&root);
     }
 }
 
@@ -246,8 +242,12 @@ impl Inner {
         self.by_workspace.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn changed(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, Vec<String>>> {
+        self.changed.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub(crate) fn query_vector(&self, query: &str) -> Option<Vec<f32>> {
-        match &mut *loaded(&self.query_model, "questions") {
+        match &mut *loaded(&self.query_model, "questions", QUERY_THREADS) {
             Model::Ready(model) => model
                 .query(query)
                 .map_err(|err| tracing::warn!("embedding the query failed: {err:#}"))
@@ -255,71 +255,18 @@ impl Inner {
             _ => None,
         }
     }
-
-    pub(crate) fn embed_pending(&self, root: &Path, max: usize) -> usize {
-        // What to embed, taken under the index lock and computed without it, so queries go on.
-        let batch: Vec<(String, u64, usize, String)> = {
-            let guard = self.lock_indexes();
-            let Some(index) = guard.get(root) else {
-                return 0;
-            };
-            index
-                .files
-                .iter()
-                .flat_map(|(rel, entry)| {
-                    entry
-                        .decls
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, d)| d.vector.is_none())
-                        .map(move |(i, d)| (rel.clone(), entry.generation, i, d.passage()))
-                })
-                .take(max)
-                .collect()
-        };
-        if batch.is_empty() {
-            return 0;
-        }
-        let texts: Vec<String> = batch.iter().map(|(_, _, _, text)| text.clone()).collect();
-        let vectors = match &mut *loaded(&self.passage_model, "declarations") {
-            Model::Ready(model) => match model.passages(&texts) {
-                Ok(vectors) => vectors,
-                Err(err) => {
-                    tracing::warn!("embedding declarations failed: {err:#}");
-                    return 0;
-                }
-            },
-            Model::Missing => {
-                self.passages_missing.store(true, Ordering::Release);
-                return 0;
-            }
-            Model::Unloaded(_) => return 0,
-        };
-        let mut guard = self.lock_indexes();
-        let Some(index) = guard.get_mut(root) else {
-            return 0;
-        };
-        let mut installed = 0;
-        for ((rel, generation, i, _), vector) in batch.into_iter().zip(vectors) {
-            // A replacement entry has new declarations; they wait for the next batch.
-            if let Some(entry) = index.files.get_mut(&rel)
-                && entry.generation == generation
-                && let Some(decl) = entry.decls.get_mut(i)
-            {
-                decl.vector = Some(vector);
-                installed += 1;
-            }
-        }
-        installed
-    }
 }
 
 /// The model in `slot`, loaded on first use; `purpose` names it in the log. `Missing` when there
 /// is none or it failed; the failure is logged once per slot and the search stays lexical.
-fn loaded<'a>(slot: &'a Mutex<Model>, purpose: &str) -> std::sync::MutexGuard<'a, Model> {
+fn loaded<'a>(
+    slot: &'a Mutex<Model>,
+    purpose: &str,
+    threads: usize,
+) -> std::sync::MutexGuard<'a, Model> {
     let mut model = slot.lock().unwrap_or_else(|e| e.into_inner());
     if let Model::Unloaded(dir) = &*model {
-        *model = match crate::embed::OnnxEmbedder::load(dir) {
+        *model = match crate::embed::OnnxEmbedder::load(dir, threads) {
             Ok(loaded) => {
                 tracing::info!(
                     "embedding model for {purpose} loaded from {}",

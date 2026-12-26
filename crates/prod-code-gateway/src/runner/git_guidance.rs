@@ -81,6 +81,7 @@ mod tests {
             command: command.iter().map(ToString::to_string).collect(),
             env: Vec::new(),
             timeout_secs: 10,
+            idle_timeout_secs: 0,
             pull_changes: false,
             subdir: None,
             client_agent: None,

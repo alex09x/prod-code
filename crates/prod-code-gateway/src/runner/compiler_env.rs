@@ -19,15 +19,22 @@ use crate::*;
 /// is not told keeps answering from the text it had before the command, and every position in a
 /// file the command moved is off by however many lines it moved — silently, because the file it
 /// is asked about is opened fresh by the client and only the *other* files come from its copy.
-/// Tells the language servers that read the tree themselves (Rust Intelligence, gopls, the
-/// generic ones, editors' servers) what a command wrote or removed, as a sync tells them;
-/// without it they answer from the files as they were before the command.
+/// Tells the search index and the language servers that read the tree themselves (Rust
+/// Intelligence, gopls, the generic ones, editors' servers) what a command wrote or removed, as
+/// a sync tells them; without it they answer from the files as they were before the command.
 pub(crate) async fn notify_language_servers(
     workspace_manager: &WorkspaceManager,
     server_workspace: &std::path::Path,
     files: &[FileDelta],
 ) {
     use crate::workspace::types::WatchedChange;
+    if let Some(search) = workspace_manager.search() {
+        let files: Vec<&str> = files
+            .iter()
+            .map(|file| file.relative_path.as_str())
+            .collect();
+        search.files_changed(server_workspace, &files);
+    }
     let watched: Vec<(std::path::PathBuf, WatchedChange)> = files
         .iter()
         .map(|file| {

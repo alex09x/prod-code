@@ -32,7 +32,7 @@ pub use cluster::{
     QueryMetric, ReadFileRequest, ReadFileResponse, client_host, detect_client_agent, platform,
 };
 pub use drop_copy::{DropOutcome, DropWorkspaceRequest, DropWorkspaceResponse};
-pub use exec::{ExecChanges, ExecChunk, ExecExit, ExecRequest, ExecUsage};
+pub use exec::{ExecChanges, ExecChunk, ExecExit, ExecIdle, ExecRequest, ExecUsage};
 pub use handshake::{
     ANALYZER_PANIC_CODE, ClientCapabilities, HandshakeRequest, HandshakeResponse, PURPOSE_EDITOR,
     PURPOSE_VALIDATION, ServerCapabilities,

@@ -190,25 +190,11 @@ pub async fn route_in(
     path: &str,
     placement_file: Option<&Path>,
 ) -> Result<SocketAddr> {
-    let hint = root.join(path);
-    let (project, _) = crate::sync::engine_project(root, &hint);
     let engine = engine_for_path(root, path);
     let Some(engine) = engine else {
         return Ok(default);
     };
-    // Only the selected Go project contributes cgo requirements. A Rust root may
-    // contain unrelated Go utilities which must not constrain Rust requests.
-    let os = if engine == "go" {
-        let project_root = hint
-            .ancestors()
-            .take_while(|dir| dir.starts_with(root))
-            .find(|dir| dir.join("go.mod").is_file())
-            .map(Path::to_path_buf)
-            .or_else(|| project.map(|project| root.join(project)));
-        crate::sync::macos_only_cgo(project_root.as_deref().unwrap_or(root)).map(|_| "macos")
-    } else {
-        None
-    };
+    let os = needed_os(root, path, engine);
     if node_fits(default, Some(engine), os).await {
         return Ok(default);
     }
@@ -223,6 +209,26 @@ pub async fn route_in(
             }
         })
         .with_context(|| format!("`{path}` is in a {engine} project"))
+}
+
+/// The operating system that the project of `path` needs: macOS for a Go module with cgo code that
+/// includes macOS headers. Only that project counts. A Rust root may contain unrelated Go
+/// utilities, which must not constrain Rust requests.
+pub(crate) fn needed_os(root: &Path, path: &str, engine: &str) -> Option<&'static str> {
+    if engine != "go" {
+        return None;
+    }
+    let hint = root.join(path);
+    let project = hint
+        .ancestors()
+        .take_while(|dir| dir.starts_with(root))
+        .find(|dir| dir.join("go.mod").is_file())
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            let (project, _) = crate::sync::engine_project(root, &hint);
+            project.map(|project| root.join(project))
+        });
+    crate::sync::macos_only_cgo(project.as_deref().unwrap_or(root)).map(|_| "macos")
 }
 
 /// The engine of the nested project `path` is in, when that is not the checkout's own project:

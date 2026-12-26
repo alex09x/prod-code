@@ -76,6 +76,9 @@ impl Outcome {
         if let Some(missing) = missing {
             value["reason"] = json!(missing);
         }
+        if let Some(limit) = report.stopped_by() {
+            value["stopped_by"] = json!(limit);
+        }
         if check.check == VerifyKind::Test {
             value["tests"] = json!({"passed":report.tests_passed,"failed":report.tests_failed});
         }

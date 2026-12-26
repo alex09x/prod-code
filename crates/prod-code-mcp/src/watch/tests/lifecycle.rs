@@ -22,13 +22,55 @@ fn changed(root: &Path, before: u64) -> u64 {
     }
 }
 
+fn watches(lease: &Lease) -> bool {
+    lease.0.watcher.get().is_some_and(Option::is_some)
+}
+
+/// The system service that reports file changes may hang. The caller goes on after a moment and
+/// syncs before every query, until the watcher runs.
+#[test]
+fn a_watcher_that_starts_late_holds_nobody_up_and_works_once_it_runs() {
+    let ws = prod_code_testkit::Workspace::new(&[("a.rs", "a")]);
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let start = move |state| {
+        held.recv().unwrap();
+        start_watcher(state)
+    };
+    let tracked = Tracked::watched_by(&ws.root(), start, Duration::from_millis(20));
+    let without = tracked.generation();
+    assert!(tracked.watcher.get().is_none(), "it has not started");
+    assert!(tracked.generation() > without, "every query syncs");
+
+    release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let until = |done: &dyn Fn() -> bool, what: &str| {
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    until(
+        &|| tracked.watcher.get().is_some_and(Option::is_some),
+        "the watcher must start",
+    );
+    let quiet = || {
+        let before = tracked.generation();
+        std::thread::sleep(Duration::from_millis(150));
+        tracked.generation() == before
+    };
+    until(&quiet, "an unchanged tree must not sync again");
+    let before = tracked.generation();
+    std::fs::write(ws.path("b.rs"), "b").unwrap();
+    until(&|| tracked.generation() > before, "a write must be seen");
+}
+
 #[test]
 fn retired_watchers_release_their_real_owners() {
     let mut retired = Vec::new();
     for _ in 0..20 {
         let ws = prod_code_testkit::Workspace::new(&[("a.rs", "a")]);
         let lease = lease(&ws.root());
-        assert!(lease.0._watcher.is_some());
+        assert!(watches(&lease));
         retired.push(Arc::downgrade(&lease.0));
     }
     let live = prod_code_testkit::Workspace::new(&[("a.rs", "a")]);
@@ -64,7 +106,7 @@ fn evicted_watch_tokens_cannot_acknowledge_a_new_incarnation() {
     );
     mark_synced(&ws.root(), fresh);
     assert!(!sync_due(&ws.root(), fresh));
-    assert!(pinned.0._watcher.is_some());
+    assert!(watches(&pinned));
 }
 
 #[test]

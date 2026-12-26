@@ -48,8 +48,6 @@ pub struct WorkspaceIndex {
     /// Set until the first full walk; afterwards the index is kept current by the sync layer
     /// telling us which files it wrote, so a query never walks the tree.
     pub(crate) built: bool,
-    /// Files the sync layer touched since the last query, to be reindexed on the next one.
-    pub(crate) pending: Vec<String>,
     /// Source files in a language the index does not read, relative path to language, kept
     /// current like `files` so a search can report what it skipped.
     pub(crate) skipped: BTreeMap<String, &'static str>,

@@ -21,6 +21,7 @@ use super::detect::GO_LINT_SCRIPT;
 use super::types::{
     CppBuild, JsTestRunner, ProjectTools, PythonRuntime, PythonTestRunner, VerifyKind,
 };
+use basic::{CMAKE_CONFIGURE, MESON_SETUP};
 pub use basic::{clang_tidy_script, fix_command, plan_command_basic, strs};
 pub use scope::{
     cargo_package_name, has_xcode_project, is_xcodegen_spec, member_dir_named, narrow_scope,
@@ -184,23 +185,22 @@ pub fn plan_command_with(
         ("go", VerifyKind::Lint) => strs(&["sh", "-c", GO_LINT_SCRIPT, "sh", "./..."]),
         ("cpp", VerifyKind::Lint) => strs(&["sh", "-c", &clang_tidy_script(tools.cpp, false)?]),
         ("cpp", VerifyKind::Check) => match tools.cpp {
-            CppBuild::CMake => strs(&[
-                "sh",
-                "-c",
-                "cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON >/dev/null && cmake --build build",
-            ]),
-            CppBuild::Meson => strs(&[
-                "sh",
-                "-c",
-                "[ -d build ] || meson setup build >/dev/null; meson compile -C build",
-            ]),
+            CppBuild::CMake => {
+                let script = format!("{CMAKE_CONFIGURE} && cmake --build build");
+                strs(&["sh", "-c", &script])
+            }
+            CppBuild::Meson => {
+                let script = format!("{MESON_SETUP} && meson compile -C build");
+                strs(&["sh", "-c", &script])
+            }
             CppBuild::Make => strs(&["make"]),
         },
         ("cpp", VerifyKind::Test) => match tools.cpp {
             CppBuild::CMake => {
-                // ctest runs whatever binaries exist: build first so edits are tested.
-                let mut script = String::from(
-                    "cmake --build build >/dev/null && ctest --test-dir build --output-on-failure",
+                // ctest runs whatever binaries exist: build first so edits are tested. A fresh
+                // copy has no build directory, and nobody has to ask for `check` first.
+                let mut script = format!(
+                    "{{ [ -f build/CMakeCache.txt ] || {CMAKE_CONFIGURE}; }} && cmake --build build >/dev/null && ctest --test-dir build --output-on-failure",
                 );
                 if let Some(f) = filter {
                     script.push_str(&format!(" -R '{}'", f.replace('\'', "'\\''")));
@@ -208,10 +208,10 @@ pub fn plan_command_with(
                 strs(&["sh", "-c", &script])
             }
             CppBuild::Meson => {
-                let mut c = strs(&["meson", "test", "-C", "build", "--print-errorlogs"]);
-                if let Some(f) = filter {
-                    c.push(f.to_string());
-                }
+                let script =
+                    format!("{MESON_SETUP} && exec meson test -C build --print-errorlogs \"$@\"");
+                let mut c = strs(&["sh", "-c", &script, "sh"]);
+                c.extend(filter.map(String::from));
                 c
             }
             CppBuild::Make => strs(&["make", "test"]),

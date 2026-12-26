@@ -105,7 +105,7 @@ fn wave2_cpp_and_zig_plans() {
             vec![
                 "sh",
                 "-c",
-                "cmake --build build >/dev/null && ctest --test-dir build --output-on-failure",
+                "{ [ -f build/CMakeCache.txt ] || cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON >/dev/null; } && cmake --build build >/dev/null && ctest --test-dir build --output-on-failure",
             ],
         ),
         (
@@ -113,9 +113,14 @@ fn wave2_cpp_and_zig_plans() {
             vec![
                 "sh",
                 "-c",
-                "[ -d build ] || meson setup build >/dev/null; meson compile -C build",
+                "{ [ -d build ] || meson setup build >/dev/null; } && meson compile -C build",
             ],
-            vec!["meson", "test", "-C", "build", "--print-errorlogs"],
+            vec![
+                "sh",
+                "-c",
+                "{ [ -d build ] || meson setup build >/dev/null; } && exec meson test -C build --print-errorlogs \"$@\"",
+                "sh",
+            ],
         ),
         (CppBuild::Make, vec!["make"], vec!["make", "test"]),
     ] {
@@ -135,9 +140,9 @@ fn wave2_cpp_and_zig_plans() {
             CppBuild::CMake => vec![
                 "sh",
                 "-c",
-                "cmake --build build >/dev/null && ctest --test-dir build --output-on-failure -R 'it'\\''s'",
+                "{ [ -f build/CMakeCache.txt ] || cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON >/dev/null; } && cmake --build build >/dev/null && ctest --test-dir build --output-on-failure -R 'it'\\''s'",
             ],
-            CppBuild::Meson => vec!["meson", "test", "-C", "build", "--print-errorlogs", "it's"],
+            CppBuild::Meson => [test, vec!["it's"]].concat(),
             CppBuild::Make => vec!["make", "test"],
         };
         assert_eq!(

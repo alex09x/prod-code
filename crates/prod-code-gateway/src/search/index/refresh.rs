@@ -100,24 +100,21 @@ pub(super) fn skipped_summary(skipped: &BTreeMap<String, &'static str>) -> Vec<S
         .collect()
 }
 
-/// Reindexes one file after the sync layer wrote or removed it.
+/// Reindexes one file after the sync layer wrote or removed it. Returns the entry it had.
 pub(crate) fn reindex_one(
     root: &Path,
     index: &mut WorkspaceIndex,
     rel: &str,
     generations: &AtomicU64,
-) {
+) -> Option<FileEntry> {
     let Some(path) = source_path(root, rel) else {
-        index.files.remove(rel);
-        return;
+        return index.files.remove(rel);
     };
     let Ok(meta) = std::fs::metadata(&path) else {
-        index.files.remove(rel);
-        return;
+        return index.files.remove(rel);
     };
     if meta.len() > MAX_FILE_BYTES {
-        index.files.remove(rel);
-        return;
+        return index.files.remove(rel);
     }
     let stamp = (
         meta.len(),
@@ -128,8 +125,7 @@ pub(crate) fn reindex_one(
             .unwrap_or(0),
     );
     let Ok(text) = std::fs::read_to_string(&path) else {
-        index.files.remove(rel);
-        return;
+        return index.files.remove(rel);
     };
     let decls = declarations_in(rel, &text)
         .into_iter()
@@ -142,5 +138,5 @@ pub(crate) fn reindex_one(
             generation: generations.fetch_add(1, Ordering::Relaxed),
             decls,
         },
-    );
+    )
 }

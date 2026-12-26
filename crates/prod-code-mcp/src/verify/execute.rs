@@ -13,7 +13,7 @@ use std::path::Path;
 
 use anyhow::{Result, anyhow};
 
-use crate::exec::{TailBuffer, run_remote_rooted};
+use crate::exec::{TailBuffer, TimeLimits, run_remote_rooted};
 use crate::verify::parse::selection::FilteredRun;
 use crate::verify::parse::{event_of_line, parse_verification_output, relativize_diagnostics};
 use crate::verify::plan::scoped::{ScopedVerification, plan_scoped};
@@ -75,7 +75,7 @@ pub(crate) async fn run_planned(
     planned: ScopedVerification,
     kind: VerifyKind,
     filter: Option<&str>,
-    timeout_secs: u64,
+    limits: impl Into<TimeLimits>,
     extra_env: &[(String, String)],
     mut on_event: impl FnMut(RunEvent),
 ) -> Result<VerifyReport> {
@@ -103,7 +103,7 @@ pub(crate) async fn run_planned(
         subdir.as_deref(),
         command.clone(),
         env,
-        timeout_secs,
+        limits,
         false,
         |root| {
             let _ = server_root.set(root.to_string());
@@ -174,6 +174,11 @@ pub(crate) async fn run_planned(
     }
     if failed && let Some(warning) = outcome.sync_warning() {
         diagnostics.insert(0, sync_diagnostic(warning));
+    }
+    if let Some(note) = outcome.idle.note() {
+        let mut diagnostic = sync_diagnostic(note);
+        diagnostic.code = outcome.idle.code().map(str::to_string);
+        diagnostics.insert(0, diagnostic);
     }
     // Whatever the result, a build on a copy that may be stale says so.
     if let Some(warning) = outcome.stale_mirror_warning() {

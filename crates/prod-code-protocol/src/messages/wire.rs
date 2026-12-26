@@ -15,7 +15,7 @@ use super::cluster::{
     MetricsResponse, PlaceRequest, PlaceResponse, ReadFileRequest, ReadFileResponse,
 };
 use super::drop_copy::{DropWorkspaceRequest, DropWorkspaceResponse};
-use super::exec::{ExecChanges, ExecChunk, ExecExit, ExecRequest};
+use super::exec::{ExecChanges, ExecChunk, ExecExit, ExecIdle, ExecRequest};
 use super::handshake::{HandshakeRequest, HandshakeResponse};
 use super::pin::{NodePinRequest, NodePinResponse};
 use super::pull::{PullFileRequest, PullFileResponse};
@@ -56,6 +56,8 @@ pub enum WireMessage {
     ExecChunk(ExecChunk),
     /// The command finished (or could not be started).
     ExecExit(ExecExit),
+    /// What the idle limit of an `ExecRequest` came to; sent only for a request that has one.
+    ExecIdle(ExecIdle),
     /// Files the command changed on the server (only with `pull_changes`).
     ExecChanges(ExecChanges),
     /// Run a command per hypothesis in shadows of the workspace (roadmap 7.4).

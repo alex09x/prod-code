@@ -90,6 +90,8 @@ pub(crate) async fn run_announcing(
         }),
         cli.max_concurrent_engine_loads,
     ));
+    let search = state.search_indexes.clone();
+    state.workspace_manager.record_search(search);
     state.engine_allowlist = cli
         .engines
         .iter()

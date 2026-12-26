@@ -26,6 +26,11 @@ pub struct ExecRequest {
     /// Kill the command after this many seconds; 0 means the server default.
     #[serde(default)]
     pub timeout_secs: u64,
+    /// Also kill the command when it makes no progress for this many seconds: no output, and no
+    /// CPU time or I/O of its processes. 0 means no such limit. A gateway that applied the limit
+    /// says so with [`ExecIdle`]; an older one ignores it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub idle_timeout_secs: u64,
     /// After the command, send back files it created, changed or deleted (`ExecChanges`), so
     /// formatters, code generators and lockfile updates land in the client's checkout.
     #[serde(default)]
@@ -38,6 +43,18 @@ pub struct ExecRequest {
     pub client_agent: Option<String>,
     #[serde(default)]
     pub client_host: Option<String>,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
+/// Sent before `ExecExit` for a request with `idle_timeout_secs`: the limit was in force, and
+/// whether it ended the command. The exit then has `timed_out` too.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExecIdle {
+    pub limit_secs: u64,
+    pub stopped: bool,
 }
 
 /// Files the command changed in the server workspace, sent before `ExecExit` when

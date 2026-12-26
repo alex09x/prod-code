@@ -32,6 +32,10 @@ pub fn execution_tools() -> Vec<McpTool> {
                         "type": "integer",
                         "description": "Kill the command after this many seconds (default 3600)"
                     },
+                    "idle_timeout_secs": {
+                        "type": "integer",
+                        "description": "Also kill it when it makes no progress for this many seconds: no output, and no CPU time or I/O of its processes. A quiet compiler counts as progress"
+                    },
                     "cwd": {
                         "type": "string",
                         "description": "Directory inside the workspace to run in (relative to the workspace root); default: the root"

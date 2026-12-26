@@ -244,6 +244,7 @@ pub async fn run_remote_exec_with_ram(
                     RemoteExecCommand::Test | RemoteExecCommand::Bench
                 ),
         )),
+        None,
     )
     .await?;
     let timed_out = finished.timed_out;

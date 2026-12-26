@@ -68,6 +68,9 @@ impl ServerState {
             .parent()
             .map(|p| p.join("metrics"))
             .unwrap_or_else(|| storage_root.join("metrics"));
+        let search_indexes = search::SearchIndexes::with_model_dir(embed::model_dir(&storage_root));
+        let workspace_manager = WorkspaceManager::new();
+        workspace_manager.record_search(search_indexes.clone());
         Self {
             start_time: Instant::now(),
             server_pid: std::process::id(),
@@ -75,9 +78,9 @@ impl ServerState {
             active_sessions: AtomicUsize::new(0),
             shadow_root: shadow::default_root(&storage_root),
             _shadow_root_owner: None,
-            search_indexes: search::SearchIndexes::with_model_dir(embed::model_dir(&storage_root)),
+            search_indexes,
             storage_root,
-            workspace_manager: Arc::new(WorkspaceManager::new()),
+            workspace_manager: Arc::new(workspace_manager),
             advertise: tokio::sync::RwLock::new(String::new()),
             peers: tokio::sync::RwLock::new(std::collections::BTreeSet::new()),
             cluster: tokio::sync::RwLock::new(std::collections::HashMap::new()),

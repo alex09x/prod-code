@@ -101,6 +101,38 @@ async fn shadow_subdirectories_environment_and_tail_limits_have_exact_results() 
     );
 }
 
+/// A shadow run is a command of a client like any other: whoever asks the node whether it is
+/// busy sees it.
+#[tokio::test]
+async fn a_shadow_run_is_listed_while_it_runs() {
+    let (_temp, state, _) = storage();
+    let mark = "sleep 1; : shadow-run-that-is-listed";
+    let listed = || {
+        let commands = crate::state::process::running_commands();
+        commands
+            .iter()
+            .any(|command| command.command.contains(mark))
+    };
+    let mut req = request();
+    req.command = ["sh", "-c", mark].map(String::from).to_vec();
+    let (mut client, mut server) = connection();
+    let run = run_shadow(&state, &mut server, req);
+    let watch = async {
+        let mut seen = false;
+        loop {
+            tokio::select! {
+                answer = client.next() => break (seen, answer.unwrap().unwrap()),
+                _ = tokio::time::sleep(Duration::from_millis(50)) => seen |= listed(),
+            }
+        }
+    };
+    let (result, (seen, answer)) = tokio::join!(run, watch);
+    result.unwrap();
+    assert!(matches!(answer, WireMessage::ShadowRunResponse(_)));
+    assert!(seen, "nobody saw the command while it ran");
+    assert!(!listed(), "it is listed after its end");
+}
+
 #[tokio::test]
 async fn transport_security_production_wiring_scrubs_shadow_children() {
     crate::test_cache_support::isolated!();

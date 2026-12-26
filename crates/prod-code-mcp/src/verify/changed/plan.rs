@@ -197,6 +197,11 @@ fn add_checks(plan: &mut Plan, tree: &Tree, request: &Request, selection: &Selec
             }
         };
         for command in commands {
+            let mut why = why(selection);
+            if command.by_filter {
+                // For whoever expects the whole package to be compiled by a test run.
+                why.push_str(", and the filter names a test of these targets only");
+            }
             let id = format!("c{}", plan.checks.len() + 1);
             for path in &mut plan.paths {
                 let covers = selection.causes.contains(&path.path)
@@ -221,9 +226,10 @@ fn add_checks(plan: &mut Plan, tree: &Tree, request: &Request, selection: &Selec
                 shown: super::command_line(&command.argv, command.extent == "configured"),
                 command: command.argv,
                 configured_by: trusted.source(selection.language, kind),
-                why: why(selection),
+                why,
                 tools: trusted.tools.clone(),
                 available: None,
+                node: None,
             });
         }
     }

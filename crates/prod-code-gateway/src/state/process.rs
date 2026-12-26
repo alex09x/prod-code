@@ -142,6 +142,14 @@ impl Drop for RunningEntry {
     }
 }
 
+/// Whether this node runs a command for a client now.
+pub(crate) fn command_running() -> bool {
+    !RUNNING_COMMANDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_empty()
+}
+
 /// The commands running now, as a status answer reports them.
 pub(crate) fn running_commands() -> Vec<prod_code_protocol::RunningCommand> {
     RUNNING_COMMANDS

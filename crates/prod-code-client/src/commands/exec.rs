@@ -279,7 +279,7 @@ pub async fn run_exec(
     remote: SocketAddr,
     command: Vec<String>,
     env_args: Vec<String>,
-    timeout_secs: u64,
+    limits: prod_code_mcp::exec::TimeLimits,
     pull_changes: bool,
 ) -> Result<()> {
     use std::io::Write;
@@ -306,7 +306,7 @@ pub async fn run_exec(
         subdir.as_deref(),
         command.clone(),
         env_pairs,
-        timeout_secs,
+        limits,
         pull_changes,
         |is_stderr, data| {
             printed += data.len();
@@ -354,7 +354,11 @@ pub async fn run_exec(
     if let Some(warning) = upload_warning {
         eprintln!("[prod-code exec] {warning}");
     }
-    if let Some(hint) = prod_code_mcp::exec::silent_timeout_hint(exit.timed_out, printed) {
+    if let Some(note) = outcome.idle.note() {
+        eprintln!("[prod-code exec] {note}");
+    }
+    let past_deadline = exit.timed_out && !outcome.idle.stopped();
+    if let Some(hint) = prod_code_mcp::exec::silent_timeout_hint(past_deadline, printed) {
         eprintln!("[prod-code exec] {hint}");
     }
     // The node that ran it, as the gateway confirmed on this command's connection (#1793).

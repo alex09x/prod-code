@@ -8,9 +8,11 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+mod command_work;
 pub mod compiler_env;
 pub(crate) mod exec_stream;
 mod git_guidance;
+pub(crate) mod idle;
 pub mod json_stream;
 pub mod missing_mitts;
 pub mod process_group;

@@ -94,6 +94,10 @@ def end_indexing():
     INDEXED[0] = True
     send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "index", "value": {"kind": "end"}}})
 
+def end_listing():
+    INDEXED[0] = True
+    send({"jsonrpc": "2.0", "method": "window/logMessage", "params": {"type": 3, "message": "Found 2 source files"}})
+
 def start_indexing():
     send({"jsonrpc": "2.0", "id": 7000, "method": "window/workDoneProgress/create", "params": {"token": "index"}})
     send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "index", "value": {"kind": "begin", "title": "indexing", "percentage": 0}}})
@@ -112,6 +116,12 @@ while True:
             seen_file.write(method + "\n")
     if method == "textDocument/didOpen":
         LINES[message["params"]["textDocument"]["uri"]] = len(message["params"]["textDocument"]["text"].splitlines())
+    if os.environ.get("FAKE_LISTING"):
+        if method == "initialized":
+            end_listing()
+        if method == "workspace/didChangeWatchedFiles" and any(event["type"] == 1 for event in message["params"]["changes"]):
+            INDEXED[0] = False
+            threading.Timer(float(os.environ["FAKE_LISTING"]), end_listing).start()
     if method == "initialize":
         INITIALIZE_COUNT += 1
         configured = os.environ.get("FAKE_INITIALIZE_RESPONSE")
@@ -365,6 +375,43 @@ async fn a_server_request_with_the_id_of_a_question_is_not_its_answer() {
         answer["result"]["contents"]["value"], "answered after the client answered null",
         "{answer}"
     );
+}
+
+/// basedpyright lists the files of its project again after a file was added, and answers without
+/// that file until then. A question that comes with the same sync waits for the new list.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_question_waits_until_the_server_has_listed_a_new_file() {
+    let (dir, script) = workspace();
+    let mut settings = config(&script);
+    let env = ("FAKE_LISTING".to_string(), "0.5".to_string());
+    settings.env.extend([env]);
+    settings.ready = prod_code_protocol::readiness::ReadySignal::Log(
+        prod_code_protocol::readiness::pyright_found_sources,
+    );
+    let engine = GenericLspEngine::spawn(dir.path(), settings).await.unwrap();
+    for (kind, name, waits) in [
+        (1, "new.py", true),
+        (2, "new.py", false),
+        (1, "a.txt", false),
+    ] {
+        let uri = url::Url::from_file_path(dir.path().join(name)).unwrap();
+        let events = serde_json::json!({ "changes": [{ "uri": uri.as_str(), "type": kind }] });
+        engine
+            .send_notification("workspace/didChangeWatchedFiles", events)
+            .await
+            .unwrap();
+        let busy = engine.busy().map(|busy| busy.title);
+        assert_eq!(busy.is_some(), waits, "{kind} {name}: {busy:?}");
+        if waits {
+            let query = serde_json::json!({ "query": "indexed" });
+            let answer = engine
+                .send_request("workspace/symbol", query)
+                .await
+                .unwrap();
+            let found = answer["result"].as_array().map(Vec::len);
+            assert_eq!(found, Some(1), "{answer}");
+        }
+    }
 }
 
 /// A question answered from the index waits until the server has ended its indexing progress,
@@ -2216,7 +2263,7 @@ fn python_settings_follow_the_project_into_its_virtual_environment() {
     let analysis = prod_code_engine_generic::settings_for_section(dir.path(), "python.analysis");
     assert_eq!(
         analysis.get("diagnosticMode").and_then(|m| m.as_str()),
-        Some("workspace"),
+        Some("openFilesOnly"),
         "the analysis settings are handed over whole: {analysis}"
     );
 

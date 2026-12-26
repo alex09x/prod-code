@@ -131,6 +131,16 @@ impl VerifyReport {
             .any(|d| d.code.as_deref() == Some(NO_TESTS_MATCHED))
     }
 
+    /// The limit that ended the run, by the name of its argument.
+    pub fn stopped_by(&self) -> Option<&'static str> {
+        let idle = |d: &Diagnostic| d.code.as_deref() == Some(crate::exec::IDLE_TIMEOUT);
+        match (self.timed_out, self.diagnostics.iter().any(idle)) {
+            (true, true) => Some("idle_timeout_secs"),
+            (true, false) => Some("timeout_secs"),
+            (false, _) => None,
+        }
+    }
+
     pub fn is_toolchain_msrv_rejection(&self) -> bool {
         if self.ok() {
             return false;

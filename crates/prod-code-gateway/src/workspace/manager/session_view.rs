@@ -112,6 +112,7 @@ impl WorkspaceManager {
             workspace,
             is_single_owner,
             private_ridx: Default::default(),
+            search: self.search().cloned(),
             validation_guard: None,
             lease: Some(lease),
             owner: Some(WorktreeOwner {

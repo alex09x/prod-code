@@ -57,7 +57,7 @@ pub(crate) fn spawn_probe_task(
             }
 
             // 2. Server readiness: indexing / loading in progress
-            if readiness.busy().is_some() {
+            if readiness.working() {
                 continue;
             }
 
@@ -73,7 +73,7 @@ pub(crate) fn spawn_probe_task(
             // Re-verify that no concurrent activity or in-flight requests occurred
             if in_flight_requests.load(Ordering::Acquire) > 0
                 || probe_ordinary_epoch.load(Ordering::Acquire) != activity_before_wait
-                || readiness.busy().is_some()
+                || readiness.working()
             {
                 continue;
             }

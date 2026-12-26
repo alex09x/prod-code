@@ -132,10 +132,16 @@ async fn run_exec_command(
     pull_back: bool,
 ) -> Result<McpToolCallResult> {
     let argv = parse_exec_argv(args)?;
-    let timeout_secs = args
-        .get("timeout_secs")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
+    let seconds = |name: &str| match args.get(name) {
+        None | Some(serde_json::Value::Null) => Ok(0),
+        Some(value) => value
+            .as_u64()
+            .with_context(|| format!("{name} must be a whole number of seconds, got {value}")),
+    };
+    let limits = crate::exec::TimeLimits {
+        total_secs: seconds("timeout_secs")?,
+        idle_secs: seconds("idle_timeout_secs")?,
+    };
     // Bound unencoded tail bytes to reserve room for worst-case JSON escaping (2x) and
     // the JSON-RPC response envelope within MAX_JSONRPC_FRAME_BYTES (60KB).
     const MAX_EXEC_TAIL_BYTES: usize = 20 * 1024;
@@ -153,7 +159,7 @@ async fn run_exec_command(
         subdir.as_deref(),
         argv.clone(),
         env,
-        timeout_secs,
+        limits,
         pull_back,
         |_, data| tail.push(data),
     )
@@ -218,7 +224,11 @@ async fn run_exec_command(
     if let Some(warning) = upload_warning {
         text.push_str(&format!("[{warning}]\n"));
     }
-    if let Some(hint) = crate::exec::silent_timeout_hint(exit.timed_out, tail.total) {
+    if let Some(note) = outcome.idle.note() {
+        text.push_str(&format!("[{note}]\n"));
+    }
+    let past_deadline = exit.timed_out && !outcome.idle.stopped();
+    if let Some(hint) = crate::exec::silent_timeout_hint(past_deadline, tail.total) {
         text.push_str(&format!("[{hint}]\n"));
     }
     let output = tail.text();
@@ -263,6 +273,10 @@ async fn run_exec_command(
         structured.insert("timed_out".into(), exit.timed_out.into());
         if let Some(error) = &exit.error {
             structured.insert("error".into(), error.clone().into());
+        }
+        if let (Some(code), Some(note)) = (outcome.idle.code(), outcome.idle.note()) {
+            let idle = serde_json::json!({ "code": code, "note": note });
+            structured.insert("idle_timeout".into(), idle);
         }
         structured.insert("output".into(), tail.text().into());
         structured.insert("output_bytes".into(), tail.total.into());

@@ -64,8 +64,22 @@ pub fn kill_exec_group(pid: u32) {
     if pid <= 1 {
         return;
     }
-    for target in [-pid, pid] {
-        // SAFETY: `kill` takes plain integers; a positive PID above 1 and its negated group.
+    kill_all(&[-pid, pid]);
+}
+
+/// Kills the command as [`kill_exec_group`] does, and then what it runs outside of its group,
+/// such as a server that a test has started in a session of its own. These are listed first,
+/// because nothing ties them to the command once their parents are gone.
+pub(crate) async fn kill_command(pid: u32) {
+    let outside = tokio::task::spawn_blocking(move || super::command_work::outside_group(pid));
+    let outside = outside.await.unwrap_or_default();
+    kill_exec_group(pid);
+    kill_all(&outside);
+}
+
+fn kill_all(targets: &[libc::pid_t]) {
+    for &target in targets {
+        // SAFETY: `kill` takes plain integers: PIDs above 1 and the negated group of a command.
         if unsafe { libc::kill(target, libc::SIGKILL) } != 0 {
             let error = std::io::Error::last_os_error();
             if error.raw_os_error() != Some(libc::ESRCH) {

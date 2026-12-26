@@ -10,6 +10,49 @@
 
 use super::*;
 
+/// The search index is told of the files of an open session. The session is that of a project
+/// inside of the workspace that was searched.
+#[tokio::test]
+async fn files_that_a_session_sends_are_searched() {
+    let storage = tempfile::tempdir().unwrap();
+    let root = storage.path().join("ws");
+    let project = root.join("tools/zoo");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("a.rs"), "pub fn paint_the_fence() {}\n").unwrap();
+    let indexes = crate::search::SearchIndexes::new();
+    let names = |query: &str| {
+        let hits = indexes.search(&root, query, 5, None).hits;
+        hits.into_iter().map(|hit| hit.name).collect::<Vec<_>>()
+    };
+    assert_eq!(names("fence"), ["paint_the_fence"]);
+
+    let manager = workspace::WorkspaceManager::new();
+    manager.record_search(indexes.clone());
+    let engine = "generic-lsp".to_string();
+    let workspace =
+        workspace::SharedWorkspace::new(project.clone(), engine, None, None, None, None);
+    let lease = workspace::WorkspaceLease::acquire(Arc::new(workspace));
+    let view = manager.register_session_view(1, project, lease).await;
+    let (raw_tx, mut raw_rx) = rapidfire::mpsc::bounded(8);
+    let out_tx = SharedOutputSender::new(raw_tx, std::time::Duration::from_secs(1));
+    let request = SyncRequest {
+        client_workspace_root: "/tmp/ws/tools/zoo".to_string(),
+        symlinks: None,
+        files: vec![
+            delta("a.rs", Some("pub fn water_the_zebra() {}\n"), false),
+            delta("b.rs", Some("pub fn feed_the_zebra() {}\n"), false),
+        ],
+        clean_others: false,
+        base_workspace_name: Some("ws".to_string()),
+    };
+    handle_session_sync(request, &view, &out_tx).await;
+    raw_rx.recv().await.unwrap();
+    let mut found = names("zebra");
+    found.sort();
+    assert_eq!(found, ["feed_the_zebra", "water_the_zebra"]);
+    assert_eq!(names("fence"), [""; 0]);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn session_sync_rejects_absolute_parent_and_symlink_paths() {

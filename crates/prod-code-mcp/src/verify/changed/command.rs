@@ -11,6 +11,8 @@
 //! The command for one kind of check on what was selected of a project. Every command starts as
 //! the one the ordinary planner gives for the whole project and is then limited.
 
+mod rust;
+
 use super::select::Selection;
 use super::tree::{Tree, join, name_of};
 use crate::verify::plan::js_scope::test_selection;
@@ -19,6 +21,7 @@ use crate::verify::plan::{
     plan_xcodegen_command, strs,
 };
 use crate::verify::types::{JsTestRunner, ProjectTools, VerifyKind};
+use rust::rust;
 
 /// A command and how much of the project it covers.
 pub(super) struct Command {
@@ -26,6 +29,8 @@ pub(super) struct Command {
     pub extent: &'static str,
     pub targets: Vec<String>,
     pub tests: Vec<String>,
+    /// The filter names a test of these targets alone, so the others of the package are left out.
+    pub by_filter: bool,
 }
 
 /// Why there is no command: `unsupported` or `not_selected`, and the reason.
@@ -77,7 +82,7 @@ pub(super) fn commands(
         return Err(unsupported("its test runner takes no name filter"));
     }
     let commands = match language {
-        "rust" => rust(selection, kind, base)?,
+        "rust" => rust(tree, selection, kind, base, filter)?,
         "go" => vec![go(selection, kind, base)?],
         "python" => vec![python(selection, kind, base, filter)?],
         "typescript" => vec![typescript(tree, selection, kind, tools, base, filter)?],
@@ -110,6 +115,7 @@ fn one(argv: Vec<String>, extent: &'static str, targets: Vec<String>) -> Command
         extent,
         targets,
         tests: Vec::new(),
+        by_filter: false,
     }
 }
 
@@ -144,50 +150,6 @@ fn all_tests(
     Err(nothing(
         "no test could be matched to the change, and the checkout's whole test suite is not run unasked; scope \"project\" runs it",
     ))
-}
-
-fn rust(selection: &Selection, kind: VerifyKind, base: Vec<String>) -> Commands {
-    if selection.whole {
-        return Ok(vec![one(base, "workspace", vec![])]);
-    }
-    let packages = |names: Vec<String>| names.into_iter().flat_map(|name| ["-p".to_string(), name]);
-    let mark = if kind == VerifyKind::Format {
-        "--all"
-    } else {
-        "--workspace"
-    };
-    let limited = |names: Vec<String>, extra: Vec<String>| {
-        let mut argv = base.clone();
-        replace(&mut argv, mark, packages(names).chain(extra));
-        argv
-    };
-    if selection.packages().is_empty() {
-        return Err(nothing("no package of this workspace was selected"));
-    }
-    if kind != VerifyKind::Test {
-        let names = vec(&selection.packages());
-        return Ok(vec![one(limited(names.clone(), vec![]), "package", names)]);
-    }
-    let mut commands = Vec::new();
-    if !selection.units.is_empty() {
-        let names = vec(&selection.units);
-        commands.push(one(limited(names.clone(), vec![]), "package", names));
-    }
-    for (package, targets) in &selection.test_targets {
-        let tests = targets
-            .iter()
-            .flat_map(|name| strs(&["--test", name]))
-            .collect();
-        commands.push(Command {
-            tests: vec(targets),
-            ..one(
-                limited(vec![package.clone()], tests),
-                "test target",
-                vec![package.clone()],
-            )
-        });
-    }
-    Ok(commands)
 }
 
 fn go(

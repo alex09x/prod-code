@@ -14,6 +14,7 @@
 mod admission;
 mod destination;
 mod layout;
+mod limits;
 pub mod platform;
 mod progress;
 pub mod runner;
@@ -39,6 +40,7 @@ mod upload_tests;
 
 pub use destination::{last_exec_node, pull_node, pull_node_with, remember_exec_node};
 pub use layout::layout_only;
+pub use limits::{IDLE_TIMEOUT, IdleOutcome, TimeLimits};
 pub use platform::{platform_warning, subdir_of};
 pub use runner::{run_polyglot_remote, run_remote, run_remote_rooted};
 pub use silence::silent_timeout_hint;
