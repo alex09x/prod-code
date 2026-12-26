@@ -67,6 +67,8 @@ pub async fn run_shadow(
         results: Vec::new(),
         error: Some(error),
     };
+    // The cleanup of idle copies leaves this one alone.
+    let _in_use = crate::workspace::WorkspaceUse::enter(&workspace);
     let refusal = if !workspace.is_dir() {
         Some(format!(
             "workspace {workspace_str} is not synced to this gateway"

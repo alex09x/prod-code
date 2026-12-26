@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use futures_util::FutureExt as _;
+
 use super::fixtures::loaded;
 use crate::workspace::base_link;
 use crate::workspace::exec_created::{EXEC_CREATED_MARKER, present_paths, record_exec_created};
@@ -236,6 +238,44 @@ async fn a_node_told_to_keep_main_copies_keeps_them_on_a_low_disk() {
     let swept = prune_for_space(storage, WANTED, false, &manager, |_| Some(FULL)).await;
     assert_eq!(why(&swept, &main), Some(Why::Setting));
     assert!(main.exists());
+}
+
+/// Clients use copies while the sweep puts them in order. The time of the last use was read at
+/// every comparison, so a sort of more than 20 copies got answers that contradict each other. It
+/// ended the janitor with a panic.
+#[tokio::test]
+async fn copies_that_are_used_while_the_sweep_sorts_them_do_not_end_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = temp.path();
+    let copies: Vec<PathBuf> = (0..80)
+        .map(|n| copy(storage, &format!("app--{n:08x}"), 30 + n, false))
+        .collect();
+    let manager = WorkspaceManager::new();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let ordering = std::sync::atomic::Ordering::Relaxed;
+    std::thread::scope(|threads| {
+        for client in 0..2 {
+            let (copies, done) = (&copies, &done);
+            threads.spawn(move || {
+                for turn in (client..).step_by(7) {
+                    if done.load(ordering) {
+                        break;
+                    }
+                    age(&copies[turn as usize % copies.len()], turn % 1000);
+                }
+            });
+        }
+        // Nothing may be removed, so a sweep is done at once.
+        let sweep = |_| {
+            let sweep = prune_for_space(storage, WANTED, false, &manager, |_| Some(LOW));
+            let sweep = std::panic::AssertUnwindSafe(sweep).catch_unwind();
+            sweep.now_or_never().unwrap()
+        };
+        let swept: Vec<_> = (0..60).map(sweep).collect();
+        done.store(true, ordering);
+        let whole = |sweep: Result<SpaceSweep, _>| sweep.is_ok_and(|s| s.kept.len() == 80);
+        assert!(swept.into_iter().all(whole));
+    });
 }
 
 #[tokio::test]

@@ -161,7 +161,8 @@ pub async fn prune_for_space(
     }
     let now = SystemTime::now();
     let mut candidates = copies(storage_root);
-    candidates.sort_by_key(|(path, worktree)| {
+    // Clients use copies meanwhile, so the order is made from one reading of each.
+    candidates.sort_by_cached_key(|(path, worktree)| {
         let idle = std::cmp::Reverse(idle_for(path, now));
         (!worktree, is_pinned(path), idle)
     });

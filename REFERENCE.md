@@ -472,7 +472,10 @@ stays resident until idle for thirty minutes (`--idle-evict-secs`). Worktree cop
 after one hour without use (`--prune-worktree-secs` or `--prune-worktree-days`), those of main
 checkouts after a day (`--prune-workspace-secs`). The copy of a worktree pinned to the node stays
 for three days, one day when less than 15% of the disk is free (`--prune-below-free-percent`), and
-one hour when the node refuses commands for lack of space. A pinned main checkout keeps its copy.
+one hour when the node refuses commands for lack of space. The copy of a pinned main checkout stays
+while at least 15% of the disk is free. With less it goes after a day without use, and after an hour
+when the node refuses commands. It stays when the node has a worktree copy that belongs to it, or
+when a command has made files in it that are neither build output nor installed dependencies.
 
 **Validation isolation depends on the engine.** Validating an edit opens the proposed text in the
 analyzer and closes it again; in the analyzer every other query uses, a proposal that changes
@@ -611,7 +614,7 @@ Rust's check, lint, test and bench commands run with Mitts; a project that wants
 all six. Tooling is detected from the checkout (lock
 files, `package.json`, `pyproject`, `CMakeLists`…). Dependencies live on the node: run
 `prod-code exec -- bun install`, `-- uv sync` or `-- npm ci` once per checkout and the
-language servers and test runners use them.
+language servers and test runners use them. Run it again when the node has removed an idle copy.
 
 Retrieve compiled outputs with the same checkout identity used for execution:
 
