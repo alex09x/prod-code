@@ -13,7 +13,7 @@ use std::path::Path;
 
 use anyhow::{Result, anyhow};
 
-use crate::exec::{TailBuffer, TimeLimits, run_remote_rooted};
+use crate::exec::{Destination, TailBuffer, TimeLimits, run_remote_rooted};
 use crate::verify::parse::selection::FilteredRun;
 use crate::verify::parse::{event_of_line, parse_verification_output, relativize_diagnostics};
 use crate::verify::plan::scoped::{ScopedVerification, plan_scoped};
@@ -70,7 +70,7 @@ pub async fn run_verify_with(
 /// Runs a command that was planned already; `filter` is the test filter it carries.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_planned(
-    remote: SocketAddr,
+    destination: impl Into<Destination>,
     root: &Path,
     planned: ScopedVerification,
     kind: VerifyKind,
@@ -98,7 +98,7 @@ pub(crate) async fn run_planned(
     // Streamed diagnostics name files the way the final report does (#1479).
     let server_root = std::sync::OnceLock::<String>::new();
     let outcome = run_remote_rooted(
-        remote,
+        destination,
         root,
         subdir.as_deref(),
         command.clone(),

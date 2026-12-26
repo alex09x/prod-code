@@ -41,6 +41,11 @@ async fn python_test_on(nodes: &[&Node], policy: crate::cluster::NodePolicy) -> 
         deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(20),
     };
     let outcomes = run(own, &root, &plan, &limits).await;
+    // Neither a question about tools nor a check on another node takes the project there.
+    let checkout = crate::cluster::routing::placement_workspace(&root);
+    for project in [format!("{checkout}#python"), checkout] {
+        assert_eq!(crate::cluster::remembered_node(&project), None, "{project}");
+    }
     // Only the node of the checkout and the one that ran the check have a copy.
     for node in &nodes[1..] {
         assert_eq!(node.has_copy_of(&root), !node.ran().is_empty());
@@ -57,6 +62,7 @@ async fn a_check_goes_to_a_node_that_has_its_tool() {
     let other = Node::start(|_| (0, "1 passed in 0.01s\n".into())).await;
     let (available, result) = python_test_on(&[&own, &bare, &other], Default::default()).await;
     assert_eq!(result["status"], "passed", "{result}");
+    assert_eq!(result["node"], other.remote.to_string());
     assert_eq!(other.ran().len(), 1, "{:?}", other.ran());
     assert!(own.ran().is_empty() && bare.ran().is_empty());
     let lacks = format!("the Python module pytest is missing on {}", own.remote);

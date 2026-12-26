@@ -160,7 +160,7 @@ fn eval_ranking_on_this_repository() {
         ),
         (
             "kill the command when it takes too long",
-            &["kill_exec_group", "kill_exec_tree"],
+            &["kill_exec_group", "kill_command"],
         ),
         (
             "split an identifier into its words whatever its casing",

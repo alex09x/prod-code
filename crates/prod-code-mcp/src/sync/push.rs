@@ -171,6 +171,7 @@ async fn push_workspace_sync_inner(
                 }
             }
             super::receipt::remember(root, identity);
+            crate::gone_checkouts::remove_when_due();
             return Ok(outcome);
         }
     }

@@ -136,3 +136,4 @@ back as well, because the checkpoint is saved first.
 
 The last 50 checkpoints of each checkout are kept beside the other state of prod-code
 in the user's directory, readable by the user only. They are not sent to a build node.
+Those of a deleted checkout go a month after the last one was saved.

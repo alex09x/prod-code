@@ -16,6 +16,7 @@ use futures_util::SinkExt;
 use prod_code_protocol::{ExecRequest, RemoteExecRequest, RemoteExecStream, WireMessage};
 
 use super::admission::{Started, start};
+use super::destination::Destination;
 use super::layout::rust_formatter;
 use super::limits::{IdleOutcome, TimeLimits};
 use super::progress::Prepared;
@@ -55,7 +56,7 @@ pub async fn run_remote(
 /// command's first output, so streamed paths can be made local as they arrive (#1479).
 #[allow(clippy::too_many_arguments)]
 pub async fn run_remote_rooted(
-    remote: SocketAddr,
+    destination: impl Into<Destination>,
     root: &Path,
     subdir: Option<&str>,
     command: Vec<String>,
@@ -66,7 +67,7 @@ pub async fn run_remote_rooted(
     on_output: impl FnMut(bool, &[u8]),
 ) -> Result<RemoteOutcome> {
     run_remote_rooted_inner(
-        remote,
+        destination.into(),
         root,
         subdir,
         command,
@@ -93,7 +94,7 @@ pub(crate) async fn run_remote_for_tool(
     on_output: impl FnMut(bool, &[u8]),
 ) -> Result<RemoteOutcome> {
     run_remote_rooted_inner(
-        remote,
+        remote.into(),
         root,
         subdir,
         command,
@@ -109,7 +110,7 @@ pub(crate) async fn run_remote_for_tool(
 
 #[allow(clippy::too_many_arguments)]
 async fn run_remote_rooted_inner(
-    remote: SocketAddr,
+    destination: Destination,
     root: &Path,
     subdir: Option<&str>,
     command: Vec<String>,
@@ -141,7 +142,14 @@ async fn run_remote_rooted_inner(
         prepared,
         mut monitor,
         first,
-    } = Box::pin(start(remote, root, &identity, request, &mut on_output)).await?;
+    } = Box::pin(start(
+        destination.node(),
+        root,
+        &identity,
+        request,
+        &mut on_output,
+    ))
+    .await?;
     let Prepared {
         mut framed,
         server_root,
@@ -187,8 +195,8 @@ async fn run_remote_rooted_inner(
             }
             Some(Ok(WireMessage::ExecIdle(said))) => idle = Some(said),
             Some(Ok(WireMessage::ExecExit(exit))) => {
-                let ws_name = identity.base.as_deref().unwrap_or(&identity.name);
-                crate::cluster::remember_placement(ws_name, remote);
+                let places = crate::cluster::PlacementStore::user();
+                destination.remember(&places, root, subdir.unwrap_or("."), remote);
                 let _ = framed
                     .send(WireMessage::Disconnect {
                         reason: "exec finished".to_string(),

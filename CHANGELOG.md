@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+- The client removes what it keeps of deleted checkouts. It has a record of every checkout for each node, and nobody told it when an agent or a test deleted one: on one workstation 12,330 checkouts took 2.6 GB after twelve weeks. Once a day it looks which checkouts are gone. Their records go eight days after the last use, and the checkpoints of their edits a month after the last one. Records of older clients do not say where their checkout is. They go after a month without use, and the next sync then compares all files once.
+- A command or a check that runs on another node no longer takes the checkout along. The checkout was remembered on the node of its last command, also when the command had named that node with `--remote` or `--pin-node`, when only that node had the tool of a check, or when only a project of another language inside the checkout ran there. The next question then started on a node without a warm copy.
+- `verify_changed` names the node of a check that ran on another one, in `node`.
+- A shadow run that is stopped takes along what it has started in a session of its own, as commands do. Such a process held the output open, and the run did not answer.
+
 ## v0.8.0
 
 ### Added

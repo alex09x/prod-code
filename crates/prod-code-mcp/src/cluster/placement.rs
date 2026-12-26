@@ -72,6 +72,28 @@ impl PlacementStore {
             .get(workspace_name)
             .copied()
     }
+
+    /// Everything a node is remembered for.
+    pub(crate) fn names(&self) -> Vec<String> {
+        let placement = self.path.as_deref().map(load_placement);
+        placement
+            .into_iter()
+            .flat_map(|placement| placement.workspaces.into_keys())
+            .collect()
+    }
+
+    /// Forgets every name for which `stays` is false.
+    pub(crate) fn retain(&self, stays: impl Fn(&str) -> bool) {
+        let _guard = placement_lock().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(path) = self.path.as_deref() {
+            let mut placement = load_placement_unlocked(path);
+            let before = placement.workspaces.len();
+            placement.workspaces.retain(|name, _| stays(name));
+            if placement.workspaces.len() < before {
+                save_placement_unlocked(path, &placement);
+            }
+        }
+    }
 }
 
 static PLACEMENT_FILE_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();

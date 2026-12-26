@@ -88,6 +88,11 @@ impl NodePolicy {
         }
     }
 
+    /// Whether work can run on one gateway only.
+    pub(crate) fn names_one(&self) -> bool {
+        self.mode == PinMode::Strict || self.allowed().len() == 1
+    }
+
     /// Every address work may run on, in configured order; empty when unpinned.
     pub fn allowed(&self) -> Vec<SocketAddr> {
         let mut out = Vec::new();

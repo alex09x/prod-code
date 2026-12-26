@@ -77,7 +77,9 @@ pub async fn pick_node_with(
         if let Some(selected) =
             super::coordinator::choose(nodes, workspace_name, engine, os, previous).await?
         {
-            if previous != Some(selected)
+            // One node is no choice, and may be named for this command alone.
+            if nodes.len() > 1
+                && previous != Some(selected)
                 && let Some(s) = store
             {
                 s.remember(workspace_name, selected);

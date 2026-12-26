@@ -14,7 +14,7 @@
 
 use super::outcome::{Outcome, Status};
 use super::{Check, Plan};
-use crate::exec::TimeLimits;
+use crate::exec::{Destination, TimeLimits};
 use crate::verify::plan::scoped::ScopedVerification;
 use crate::verify::types::VerifyKind;
 use anyhow::Result;
@@ -35,14 +35,19 @@ pub(crate) struct Limits<'a> {
 
 /// The node that runs `check`: the one that serves the language of its project, or another one
 /// that was found to have its tool.
-pub(super) async fn node_for(remote: SocketAddr, root: &Path, check: &Check) -> Result<SocketAddr> {
+pub(super) async fn node_for(
+    remote: SocketAddr,
+    root: &Path,
+    check: &Check,
+) -> Result<Destination> {
     if let Some(node) = check.node {
-        return Ok(node);
+        return Ok(Destination::visit(node));
     }
     if check.project == "." {
-        return Ok(remote);
+        return Ok(remote.into());
     }
-    crate::cluster::route_for_path(remote, root, Some(&check.project)).await
+    let node = crate::cluster::route_for_path(remote, root, Some(&check.project)).await?;
+    Ok(node.into())
 }
 
 /// The outcome of every check of `plan`, in its order.

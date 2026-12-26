@@ -113,7 +113,7 @@ fn cache_dir() -> PathBuf {
     cache_dir
 }
 
-pub(super) fn worktree_cache_id(root: &Path) -> String {
+pub(crate) fn worktree_cache_id(root: &Path) -> String {
     let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     format!(
         "{:016x}",

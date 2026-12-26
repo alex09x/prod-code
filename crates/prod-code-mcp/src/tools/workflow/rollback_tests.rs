@@ -245,6 +245,10 @@ async fn checkpoints_are_kept_per_checkout() {
         let dir = dir.unwrap().unwrap().path();
         assert_eq!(mode(&dir), 0o700);
         assert_eq!(mode(&dir.join(format!("{first}.json"))), 0o600);
+        // With this file the client can tell when the checkout is gone.
+        let of = fs::read(dir.join(crate::gone_checkouts::CHECKPOINTS_OF)).unwrap();
+        let of: std::path::PathBuf = serde_json::from_slice(&of).unwrap();
+        assert_eq!(of, checkout.dir.path().canonicalize().unwrap());
     }
 }
 

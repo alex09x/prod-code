@@ -119,9 +119,9 @@ the project's files name. Without one, the check is `unsupported`.
 
 A check runs on the node of its checkout. When this node lacks the tool, the other nodes
 are asked, and the check goes to one that has it. `plan_checks` names that node in
-`available.node`, and in `available.instead_of` what the other one lacks. The results of
-`verify_changed` do not name it. A pinned checkout stays on its node, and `--remote` with
-a list keeps the check within the list.
+`available.node`, and in `available.instead_of` what the other one lacks. The result of
+`verify_changed` names it in `node`. A pinned checkout stays on its node, and `--remote`
+with a list keeps the check within the list.
 
 `[commands.<language>]` in `prod-code.toml` replaces a command as it does for
 `code_test`. It takes `format` besides `test`, `check`, `lint` and `bench`.
