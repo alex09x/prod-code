@@ -28,6 +28,9 @@ pub struct ModuleMove {
     pub rewritten: Vec<(String, String)>,
     /// The files that go away: the moved files at their old paths.
     pub removed: Vec<String>,
+    /// The moved files that are no text, with their new paths.
+    #[serde(skip)]
+    pub carried: Vec<(PathBuf, PathBuf)>,
     /// One line per path or import that was spelled anew.
     pub notes: Vec<String>,
     /// Paths the analyzer reported where the file does not name the module: not rewritten, they
@@ -85,7 +88,9 @@ impl ModuleMove {
             out.push_str(&body);
         }
         if self.diagnostics.is_empty() {
+            let not_looked_for = crate::diagnostics::NOT_LOOKED_FOR;
             out.push_str("\nthe analyzer accepts the result: 0 errors\n");
+            out.push_str(&format!("{not_looked_for}\n"));
         } else {
             out.push_str("\nthe analyzer rejects the result:\n");
             for d in &self.diagnostics {
@@ -135,6 +140,13 @@ impl ModuleMove {
             .get_mut("documentChanges")
             .and_then(|c| c.as_array_mut())
         {
+            for (old, new) in &self.carried {
+                changes.push(serde_json::json!({
+                    "kind": "rename",
+                    "oldUri": prod_code_protocol::path::file_uri(old),
+                    "newUri": prod_code_protocol::path::file_uri(new),
+                }));
+            }
             for old in &self.removed {
                 changes.push(serde_json::json!({
                     "kind": "delete",
@@ -144,10 +156,11 @@ impl ModuleMove {
         }
         crate::refactor::apply_workspace_edit(&self.root, &edit)?;
         // The directories the module left, when nothing else is in them.
-        let mut dirs: Vec<PathBuf> = self
-            .removed
-            .iter()
-            .filter_map(|old| self.root.join(old).parent().map(Path::to_path_buf))
+        let carried = self.carried.iter().map(|(old, _)| old.clone());
+        let left = self.removed.iter().map(|old| self.root.join(old));
+        let mut dirs: Vec<PathBuf> = left
+            .chain(carried)
+            .filter_map(|old| old.parent().map(Path::to_path_buf))
             .collect();
         dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
         dirs.dedup();

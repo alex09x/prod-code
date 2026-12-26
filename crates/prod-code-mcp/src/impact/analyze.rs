@@ -357,6 +357,17 @@ pub async fn analyze_with_budget(
         }
     }
 
+    if !timed_out {
+        let compiled = super::compiled::set_aside_uncompiled(&mut session_pool, root, &mut tests);
+        // What was not asked in time stays selected.
+        let left_out = within_deadline(deadline, compiled).await;
+        let left_out = left_out.unwrap_or_default();
+        if tests.is_empty() && !left_out.is_empty() {
+            // It read as if no test reached the change.
+            incomplete.push(Gap::NotCompiled { tests: left_out });
+        }
+    }
+
     let signature_warnings = if timed_out {
         Vec::new()
     } else {

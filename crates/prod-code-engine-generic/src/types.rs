@@ -262,6 +262,8 @@ pub(crate) struct DocumentState {
 pub(crate) struct OwnedText {
     pub(crate) text: String,
     pub(crate) order: u64,
+    /// Whether the file had this text when it was sent.
+    pub(crate) from_disk: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

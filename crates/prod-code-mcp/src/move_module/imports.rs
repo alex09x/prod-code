@@ -17,7 +17,7 @@ use std::ops::Range;
 
 /// A reference inside a use tree carries its suffix and alias with it. Detach a grouped
 /// branch into its own use at the same lexical scope instead of dropping its binding.
-pub(super) fn rewrite_reference(
+pub(crate) fn rewrite_reference(
     text: &str,
     offset: usize,
     new_path: &str,
@@ -49,40 +49,88 @@ pub(super) fn rewrite_reference(
     let root_tree = import.use_tree()?;
     let import_span = range(import.syntax());
     let prefix = &text[import_span.start..range(root_tree.syntax()).start];
-    let statement = format!("\n{prefix}{branch};");
+    let statement = format!("{prefix}{branch};");
     // Collapse empty ancestor groups when this was their only branch.
     let mut remove = tree;
     loop {
-        let list = remove.syntax().parent().and_then(ast::UseTreeList::cast)?;
-        if list.use_trees().count() > 1 {
-            let removed = range(remove.syntax());
-            let comma = list
-                .syntax()
-                .children_with_tokens()
-                .filter_map(|n| n.into_token())
-                .filter(|t| t.text() == ",")
-                .map(|t| usize::from(t.text_range().start())..usize::from(t.text_range().end()))
-                .collect::<Vec<_>>();
-            let comma = comma
-                .iter()
-                .find(|r| r.start >= removed.end)
-                .or_else(|| comma.iter().rev().find(|r| r.end <= removed.start))?;
+        if let Some(cut) = branch_to_cut(text, &remove) {
+            let line = text[..import_span.start].rfind('\n').map_or(0, |at| at + 1);
+            let indent = &text[line..import_span.start];
+            let indent = if indent.trim().is_empty() { indent } else { "" };
+            let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
             let mut out = text.to_string();
-            out.insert_str(import_span.end, &statement);
-            let mut spans = [removed, comma.clone()];
-            spans.sort_by_key(|r| r.start);
-            for span in spans.into_iter().rev() {
-                out.replace_range(span, "");
-            }
+            out.insert_str(import_span.end, &format!("{ending}{indent}{statement}"));
+            out.replace_range(cut, "");
             return Some(out);
         }
+        let list = remove.syntax().parent().and_then(ast::UseTreeList::cast)?;
         remove = list.syntax().parent().and_then(ast::UseTree::cast)?;
         if remove == root_tree {
             let mut out = text.to_string();
-            out.replace_range(import_span, statement.trim_start_matches('\n'));
+            out.replace_range(import_span, &statement);
             return Some(out);
         }
     }
+}
+
+/// What to take out of `text` for `tree` to leave its braces, with a comma and the blanks beside it.
+/// `None` when nothing else is in them.
+fn branch_to_cut(text: &str, tree: &ast::UseTree) -> Option<Range<usize>> {
+    let list = tree.syntax().parent().and_then(ast::UseTreeList::cast)?;
+    if list.use_trees().count() < 2 {
+        return None;
+    }
+    let removed = range(tree.syntax());
+    let commas = list.syntax().children_with_tokens();
+    let commas = commas.filter_map(|part| part.into_token());
+    let commas = commas.filter(|token| token.text() == ",");
+    let commas: Vec<Range<usize>> = commas.map(|token| token.text_range().into()).collect();
+    let behind = commas.iter().find(|comma| comma.start >= removed.end);
+    let in_front = || commas.iter().rev().find(|comma| comma.end <= removed.start);
+    let comma = behind.or_else(in_front)?;
+    let mut cut = removed.start.min(comma.start)..removed.end.max(comma.end);
+    let rest = &text[cut.end..];
+    let next = rest.trim_start();
+    // The blanks behind the comma go too, or those in front of the last branch.
+    if next.starts_with('}') {
+        cut.start = text[..cut.start].trim_end().len();
+    } else {
+        cut.end += rest.len() - next.len();
+    }
+    Some(cut)
+}
+
+/// Whether `tree` is the `self` in `use a::Kind::{self, One};`.
+pub(crate) fn is_self(tree: &ast::UseTree) -> bool {
+    let is_self = |path: ast::Path| {
+        path.qualifier().is_none() && path.segment().is_some_and(|it| it.self_token().is_some())
+    };
+    tree.rename().is_none() && tree.path().is_some_and(is_self)
+}
+
+/// `text` without the `self` in an import `use path::{self, One};` at its top. The file declares the
+/// last name of `path` itself.
+pub(crate) fn without_self_of(text: &str, path: &str) -> String {
+    let mut out = text.to_string();
+    let imports = parse(text, Edition::CURRENT);
+    let imports: Vec<ast::Use> = imports
+        .syntax()
+        .children()
+        .filter_map(ast::Use::cast)
+        .collect();
+    for import in imports.iter().rev() {
+        let tree = import.use_tree();
+        let tree = tree.filter(|tree| tree.path().is_some_and(|it| it.syntax().text() == path));
+        let list = tree.and_then(|tree| tree.use_tree_list());
+        let Some(itself) = list.and_then(|list| list.use_trees().find(is_self)) else {
+            continue;
+        };
+        out.replace_range(
+            branch_to_cut(text, &itself).unwrap_or(range(import.syntax())),
+            "",
+        );
+    }
+    out
 }
 
 pub(super) fn remove_arriving_imports(

@@ -28,6 +28,19 @@ use anyhow::Result;
 use std::net::SocketAddr;
 use std::path::Path;
 
+#[cfg(test)]
+#[path = "resolve_tests.rs"]
+mod tests;
+
+/// What a bare name means that a Rust module and another item have.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Modules {
+    /// The other item. The module stays the answer when nothing else has the name.
+    ComeLast,
+    /// Either of them.
+    Count,
+}
+
 /// Resolves a (possibly qualified) symbol name to its top-ranked tied candidates and whether
 /// the query was explicitly qualified (`Type::name` / `pkg.Func`).
 pub(crate) async fn resolve_symbol_ties(
@@ -35,6 +48,7 @@ pub(crate) async fn resolve_symbol_ties(
     root: &Path,
     symbol: &str,
     hint: Option<&Path>,
+    modules: Modules,
 ) -> Result<(bool, Vec<SymbolHit>)> {
     let absolute = super::relative::absolute_symbol(remote, root, symbol, hint).await?;
     // The labels of an overload (`update(value:options:)`) are not path segments.
@@ -269,6 +283,13 @@ pub(crate) async fn resolve_symbol_ties(
                 // A bare name is the type's, not an enum's variant of the same name, which Rust
                 // reaches as `Enum::Variant` (#325).
                 score -= 20;
+            } else if modules == Modules::ComeLast
+                && hit.kind == "Module"
+                && hit.path.extension().is_some_and(|ext| ext == "rs")
+            {
+                // And the function's, not that of `mod platform;` beside `fn platform`. A variant,
+                // which has a path of its own, comes behind it all the same.
+                score -= 15;
             }
             if let Some(h) = &hint_str {
                 let p = hit.path.to_string_lossy();
@@ -376,7 +397,28 @@ pub async fn resolve_symbol(
     symbol: &str,
     hint: Option<&Path>,
 ) -> Result<SymbolHit> {
-    let (_, deduped) = resolve_symbol_ties(remote, root, symbol, hint).await?;
+    one_symbol(remote, root, symbol, hint, Modules::ComeLast).await
+}
+
+/// [`resolve_symbol`] for a tool that a module can be meant for as well. A name that it shares with
+/// another item is ambiguous then.
+pub(crate) async fn resolve_symbol_or_module(
+    remote: SocketAddr,
+    root: &Path,
+    symbol: &str,
+    hint: Option<&Path>,
+) -> Result<SymbolHit> {
+    one_symbol(remote, root, symbol, hint, Modules::Count).await
+}
+
+async fn one_symbol(
+    remote: SocketAddr,
+    root: &Path,
+    symbol: &str,
+    hint: Option<&Path>,
+    modules: Modules,
+) -> Result<SymbolHit> {
+    let (_, deduped) = resolve_symbol_ties(remote, root, symbol, hint, modules).await?;
     if deduped.len() > 1 {
         return Err(ambiguous_candidates_error(root, symbol, &deduped));
     }
@@ -396,7 +438,7 @@ pub async fn resolve_symbol_candidates(
     hint: Option<&Path>,
     max_unqualified: usize,
 ) -> Result<Vec<SymbolHit>> {
-    let ties = resolve_symbol_ties(remote, root, symbol, hint);
+    let ties = resolve_symbol_ties(remote, root, symbol, hint, Modules::ComeLast);
     let (is_qualified, deduped) = super::search::while_reading(ties).await?;
     if deduped.len() <= 1 || is_qualified || deduped.len() <= max_unqualified {
         return Ok(deduped);

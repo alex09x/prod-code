@@ -217,7 +217,8 @@ async fn a_multi_file_proposal_with_an_unlinked_file_does_not_validate() {
         "the change as a whole is not clean"
     );
 
-    // An unchanged file to check against that no crate includes is unchecked just the same.
+    // An unchanged file to check against that no crate includes was outside before the change. It
+    // is named as not checked and does not hold the change up.
     let reports = prod_code_mcp::diagnostics::validate_texts(
         remote,
         &root,
@@ -227,7 +228,9 @@ async fn a_multi_file_proposal_with_an_unlinked_file_does_not_validate() {
     .await
     .expect("validation runs");
     assert!(reports[0].ok(), "{}", reports[0].render());
-    assert_refused(&reports[1], "an unlinked file checked against");
+    assert!(reports[1].ok(), "{}", reports[1].render());
+    let why = reports[1].is_platform_excluded().expect("not checked");
+    assert!(why.starts_with("not checked"), "{why}");
 
     // Control: a new module declared by the other proposed file is linked; the change validates.
     let reports = prod_code_mcp::diagnostics::validate_texts(

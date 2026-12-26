@@ -44,16 +44,16 @@ pub struct Busy {
     /// proven final, and asking again later changes nothing by itself (#1969).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreported: bool,
-    /// The index is current and has no data of these targets: uses in them are missing from the
+    /// The index is current and has no data of these targets: uses in them can be missing from the
     /// answer, and waiting changes nothing (#2411).
     /// `unreported` is set too, so that a client that does not know this member does not advise
     /// to ask again soon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_indexed: Option<NotIndexed>,
-    /// The answer did not wait for the changes that the loaded index lacks, and this says which
-    /// these are and what may be missing: "src/a.rs changed and is not in the index yet. This
-    /// answer goes by the saved text of Rust files. ...". `unreported` is set too, as for
-    /// `not_indexed`.
+    /// The loaded index lacks changes that the answer did not wait for, or that waiting does not
+    /// bring in. This says which these are and what may be missing: "src/a.rs changed and is not
+    /// in the index yet. This answer goes by the saved text of Rust files. ...". `unreported` is
+    /// set too, as for `not_indexed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub early: Option<String>,
 }
@@ -85,7 +85,7 @@ impl NotIndexed {
             String::new()
         };
         format!(
-            "the index has no data for {}: uses there are missing from this answer. Look for the name with {grep}{mend}",
+            "the index has no data for {}: uses there can be missing from this answer. Look for the name with {grep}{mend}",
             self.targets
         )
     }
@@ -105,12 +105,16 @@ impl Busy {
         }
     }
 
-    /// The note for an answer that did not wait for the work in `busy`.
-    pub fn early(note: String, busy: Self) -> Self {
+    /// The note for an answer that did not wait for the index to have every change.
+    pub fn early(note: String) -> Self {
         Self {
-            early: Some(note),
+            title: "index without the latest changes".to_string(),
+            message: None,
+            percentage: None,
+            for_ms: 0,
             unreported: true,
-            ..busy
+            not_indexed: None,
+            early: Some(note),
         }
     }
 
@@ -220,9 +224,9 @@ pub const BUSY_NOTIFICATION: &str = "prod-code/indexing";
 
 /// The member of a question's parameters with which a client says that it only reads the answer. It
 /// can then come before the index has the latest changes, with a note. With `true` an answer that
-/// has nothing, or for a search nothing of exactly the name, waits all the same. With
-/// [`READING_ANY`] it does not, where nothing is as good an answer. A tool that writes edits from the answer leaves
-/// the member out, and its question waits.
+/// has no place and no use waits all the same. With [`READING_ANY`] it does not, where nothing is
+/// as good an answer. A tool that writes edits from the answer leaves the member out, and its
+/// question waits.
 pub const READING_MEMBER: &str = "prodCodeReading";
 pub const READING_ANY: &str = "any";
 

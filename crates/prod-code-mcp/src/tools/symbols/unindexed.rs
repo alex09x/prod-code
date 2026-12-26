@@ -11,7 +11,9 @@
 use super::across_projects::{names_word, read_name_scan_text};
 pub(crate) use super::declared_at::declared_at;
 use super::declared_at::{code_declarations, is_cargo_target_root, names_item};
-use super::nested_projects::{MAX_SCANNED_FILES, source_files};
+use super::nested_projects::{
+    MAX_SCANNED_FILES, has_rust_server, is_document, leave_documents_out, source_files,
+};
 use super::types::SymbolHit;
 use crate::tools::execute_lsp_query;
 use std::net::SocketAddr;
@@ -83,6 +85,7 @@ pub(super) fn collect_candidate_files(
             candidate_files.push(path);
         }
     }
+    leave_documents_out(root, &mut candidate_files, hint);
     candidate_files
 }
 
@@ -242,8 +245,24 @@ pub(crate) async fn unindexed_declarations(remote: SocketAddr, root: &Path, name
         .take(MAX_SCANNED_FILES);
     // Half of the time is for the questions below.
     let until = started + UNINDEXED_DECLARATION_BUDGET / 2;
-    let declared = declared_in_files(files, name, until);
+    let mut declared = declared_in_files(files, name, until);
+    let is_named_only = |path: &Path| is_document(path) && has_rust_server(root);
+    declared.sort_by_cached_key(|(path, ..)| is_named_only(path));
     for (path, index, col) in declared.into_iter().take(MAX_UNINDEXED_DECLARATIONS) {
+        let place = |text: &str| {
+            format!(
+                "\n`{name}` is declared at {}:{}:{} (`{}`)",
+                path.strip_prefix(root).unwrap_or(&path).display(),
+                index + 1,
+                col + 1,
+                text.lines().nth(index).unwrap_or("").trim()
+            )
+        };
+        if is_named_only(&path) {
+            let text = read_name_scan_text(&path).unwrap_or_default();
+            out.push_str(&format!("{}, which is no source file.", place(&text)));
+            continue;
+        }
         let Ok(uri) = Url::from_file_path(&path) else {
             continue;
         };
@@ -278,18 +297,16 @@ pub(crate) async fn unindexed_declarations(remote: SocketAddr, root: &Path, name
             // members are not in a function body (#2014).
             "which the analyzer sees but lists no workspace symbols for until the package has a \
              build index: ask by its position or pass its file as `path`"
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            "which the analyzer sees but its index does not list (it has no code that a `#[cfg]` \
+             leaves out on this node, none of a target that did not compile, and no fields, local \
+             variables or items inside a function body): ask by its position"
         } else {
             "which the analyzer sees but its index does not list (an item inside a function body \
              is not indexed): ask by its position"
         };
         let text = read_name_scan_text(&path).unwrap_or_default();
-        out.push_str(&format!(
-            "\n`{name}` is declared at {}:{}:{} (`{}`), {why}.",
-            path.strip_prefix(root).unwrap_or(&path).display(),
-            index + 1,
-            col + 1,
-            text.lines().nth(index).unwrap_or("").trim()
-        ));
+        out.push_str(&format!("{}, {why}.", place(&text)));
     }
     out
 }
@@ -346,5 +363,77 @@ mod tests {
             })
             .collect();
         assert_eq!(places, [("z.rs", 1, 8), ("z.rs", 4, 8), ("a.rs", 2, 9)]);
+    }
+
+    /// The node keeps one server for a checkout. That of Rust was stopped for one of Markdown.
+    #[tokio::test]
+    async fn no_server_is_asked_about_a_document() {
+        let ws = Workspace::new(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n",
+            ),
+            ("src/lib.rs", "pub fn other() {}\n"),
+            ("README.md", "```rust\nfn change() {}\n```\n"),
+            ("page.html", "<script>\nfunction change() {}\n</script>\n"),
+            ("data.json", "{ \"change\": 1 }\n"),
+        ]);
+        let gateway = ScriptedGateway::start(|method, params| {
+            assert_ne!(method, "textDocument/hover", "{params}");
+            json!(null)
+        })
+        .await;
+        let (remote, root) = (gateway.addr(), ws.root());
+        let enough = std::time::Duration::from_secs(120);
+        let hits = find_loaded_within(enough, remote, &root, "change", None).await;
+        assert!(hits.is_empty(), "{hits:?}");
+        let said = unindexed_declarations(remote, &root, "change").await;
+        assert!(
+            said.starts_with(
+                "\n`change` is declared at page.html:2:10 (`function change() {}`), which"
+            ),
+            "{said}"
+        );
+        assert_eq!(gateway.calls(), 0);
+    }
+
+    /// The same for the whole of a lookup. `after` stands in the struct and in documents, and a file
+    /// that declares it had been found when they were asked.
+    #[tokio::test]
+    async fn a_lookup_of_a_field_asks_the_sources_alone() {
+        let ws = Workspace::new(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n",
+            ),
+            ("src/lib.rs", "pub struct Shop {\n    pub after: bool,\n}\n"),
+            ("CHANGELOG.md", "- `after` of a `Shop` is new\n"),
+            ("config.toml", "[Shop]\nafter = true\n"),
+        ]);
+        let gateway = ScriptedGateway::start(|method, params| {
+            let uri = params["textDocument"]["uri"]
+                .as_str()
+                .unwrap_or("src/lib.rs");
+            assert!(uri.ends_with("src/lib.rs"), "{method} {params}");
+            match method {
+                "textDocument/documentSymbol" => json!([prod_code_testkit::answers::nested(
+                    prod_code_testkit::answers::document_symbol("Shop", 23, 1, 3, 12),
+                    vec![prod_code_testkit::answers::document_symbol(
+                        "after", 8, 2, 2, 9
+                    )],
+                )]),
+                "workspace/symbol" => json!([]),
+                _ => json!(null),
+            }
+        })
+        .await;
+        for name in ["after", "Shop::after", "Shop::gone", "gone"] {
+            let hit = super::super::resolve_symbol(gateway.addr(), &ws.root(), name, None).await;
+            assert_eq!(hit.is_ok(), name.ends_with("after"), "{name}: {hit:?}");
+        }
+        let args = json!({ "query": "after" });
+        let listed =
+            crate::tools::symbol_handlers::handle_symbols(gateway.addr(), &ws.root(), &args).await;
+        assert!(format!("{:?}", listed.unwrap()).contains("src/lib.rs:2:9"));
     }
 }

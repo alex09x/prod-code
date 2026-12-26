@@ -127,6 +127,7 @@ where
         root.to_path_buf(),
         to_server_tx.clone(),
         options.write_budget,
+        crate::workspace::ServerFiles::of(Path::new(&command.program)),
     );
     if runs_build_scripts(&command)
         && !prod_code_engine_rust::ProdCodeConfig::load(root)

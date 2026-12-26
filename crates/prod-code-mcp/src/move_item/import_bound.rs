@@ -10,15 +10,15 @@
 
 //! Whether a file already binds a name, so a move does not import it a second time.
 
-use super::imports::{use_statements, use_tree_entries};
+use super::imports::{leaf_names, named_by_self, use_statements, use_tree_entries};
 use super::types::ModulePath;
 
 /// Whether a top-level `use` of `text` already brings `name` into scope, by any path.
 pub(crate) fn imports_name(text: &str, name: &str) -> bool {
     use_statements(text).into_iter().any(|(s, e)| {
-        use_tree_entries(&text[s..e])
-            .iter()
-            .any(|(_, leaf)| leaf == name)
+        let stmt = &text[s..e];
+        let by_self = named_by_self(stmt).is_some_and(|(_, leaf)| leaf == name);
+        by_self || leaf_names(stmt).iter().any(|leaf| leaf == name)
     })
 }
 
@@ -93,5 +93,25 @@ mod tests {
         ));
         assert!(imports_name(text, "Shape"));
         assert!(!imports_name(text, "Other"));
+    }
+
+    /// An enum that moved was imported a second time beside such a line.
+    #[test]
+    fn a_name_is_imported_by_the_self_of_its_braces() {
+        for with in [
+            "use super::a::Shape::{self, *};",
+            "pub use a::{Shape::{self, Round}, b};",
+            "use a :: Shape :: {\n    Round, // the first\n    self,\n};",
+        ] {
+            assert!(imports_name(with, "Shape"), "{with}");
+        }
+        for without in [
+            "use a::Shape::{self as Form, Round};",
+            "use a::Shape::{Round, Flat};",
+            "use a::Shape::*;",
+            "use a::Shape::{b::{self}, *};",
+        ] {
+            assert!(!imports_name(without, "Shape"), "{without}");
+        }
     }
 }

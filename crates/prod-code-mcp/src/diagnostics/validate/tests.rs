@@ -182,6 +182,7 @@ async fn validate_batch_per_file_deadline_does_not_mistake_a_late_reply_for_the_
         engine_loaded: None,
         refreshed: None,
         index_gated: false,
+        goes_by_text: false,
         follows_moves: false,
     };
     let budget = ValidationBudget::new();
@@ -245,6 +246,7 @@ async fn validate_batch_deadline_bounds_repeated_cancellations_and_names_uncheck
                 ("b.rs".into(), "fn proposed_b() {}".into()),
             ],
             &[],
+            &[],
             &budget,
         ),
     )
@@ -306,6 +308,7 @@ async fn validate_batch_slow_baselines_leave_time_for_proposed_diagnostics() {
                 ("a.py".into(), "proposed_a = 1\n".into()),
                 ("b.py".into(), "proposed_b = 1\n".into()),
             ],
+            &[],
             &[],
             &budget,
         ),

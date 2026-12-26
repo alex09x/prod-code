@@ -45,11 +45,26 @@ pub fn index_behind(status: &Value, started: &[String]) -> Option<String> {
         };
         // The error of the run being replaced says why the next one may fail the same way
         // (a build script that cannot run on this node, a dependency it cannot fetch).
-        Some(match root.get("error").and_then(Value::as_str) {
+        Some(match failure_of(root) {
             Some(error) => format!("{behind}; its last build failed: {error}"),
             None => behind,
         })
     })
+}
+
+/// Why the last run of `root` failed. The log of that run is named below the root, not by the path
+/// that it has on the node.
+fn failure_of(root: &Value) -> Option<String> {
+    let error = root.get("error").and_then(Value::as_str)?;
+    let error = error.strip_prefix("ridx index failed: ").unwrap_or(error);
+    let base = root["root"].as_str().unwrap_or("?").trim_end_matches('/');
+    Some(error.replace(&format!("{base}/"), ""))
+}
+
+/// Whether every root of a `ridx/status` result has an index to answer from.
+pub(super) fn is_loaded(status: &Value) -> bool {
+    let roots = status.get("roots").and_then(Value::as_array);
+    roots.is_some_and(|roots| !roots.is_empty() && roots.iter().all(|r| r["indexed"] == true))
 }
 
 /// Whether ridx is compiling the open documents' text of any root (`sessionIndex.building`).
@@ -126,11 +141,7 @@ pub fn loaded_index_busy(
     waited: std::time::Duration,
 ) -> Option<prod_code_protocol::readiness::Busy> {
     let roots = status.get("roots")?.as_array()?;
-    if roots.is_empty()
-        || roots
-            .iter()
-            .any(|root| root.get("indexed").and_then(Value::as_bool) != Some(true))
-    {
+    if !is_loaded(status) {
         return None;
     }
     let flag = |root: &Value, key: &str| root.get(key).and_then(Value::as_bool) == Some(true);
@@ -211,20 +222,20 @@ fn rename_can_wait_for_a_rebuild_without_extending_navigation() {
 /// Why an index answer of a `ridx/status` result cannot become final by waiting: a root whose
 /// last build failed, or a status without its `roots`. A root not built yet is not a failure:
 /// [`index_building`] waits for it.
+///
+/// The changes stay pending after a run that failed. ridx starts the next run in the step that
+/// records another change, so while it builds nothing, nothing is on its way.
 pub fn index_failure(status: &Value) -> Option<String> {
     let Some(roots) = status.get("roots").and_then(Value::as_array) else {
         return Some("ridx/status lists no roots".to_string());
     };
     roots.iter().find_map(|root| {
         let name = root_label(root.get("root").and_then(Value::as_str).unwrap_or("?"));
-        // The error is the last finished run's, kept while a new run builds and after a change
-        // it has not started on: that run is being replaced, and [`index_building`] waits.
-        let flag = |key: &str| root.get(key).and_then(Value::as_bool) == Some(true);
-        if flag("building") || flag("pendingChanges") {
+        // The error is the last finished run's, kept while a new run builds: that run is being
+        // replaced, and [`index_building`] waits.
+        if root.get("building").and_then(Value::as_bool) == Some(true) {
             return None;
         }
-        root.get("error")
-            .and_then(Value::as_str)
-            .map(|error| format!("the ridx index of {name} failed: {error}"))
+        failure_of(root).map(|error| format!("the ridx index of {name} failed: {error}"))
     })
 }

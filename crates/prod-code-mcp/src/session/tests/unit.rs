@@ -52,6 +52,7 @@ async fn raw_session(reply: serde_json::Value) -> LspSession {
         engine_loaded: None,
         refreshed: None,
         index_gated: false,
+        goes_by_text: false,
         follows_moves: false,
     }
 }
@@ -85,6 +86,7 @@ async fn raw_session_disconnect(reason: &'static str) -> LspSession {
         engine_loaded: None,
         refreshed: None,
         index_gated: false,
+        goes_by_text: false,
         follows_moves: false,
     }
 }

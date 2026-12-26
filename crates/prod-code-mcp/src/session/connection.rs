@@ -195,6 +195,7 @@ impl LspSession {
             }),
             refreshed: None,
             index_gated: handshake.index_gated,
+            goes_by_text: false,
             follows_moves: false,
         };
         // Files the gateway lost from its copy (#262) that the sync above did not carry: the
@@ -219,7 +220,10 @@ impl LspSession {
                 }
             }
         });
-        session.request("initialize", init).await?;
+        let server = session.request("initialize", init).await?;
+        // The first version that has this option is the one that reads the files.
+        let option = "/capabilities/experimental/ridx/initializationOptions/checkOnSave";
+        session.goes_by_text = server.pointer(option).is_some();
         session.notify("initialized", serde_json::json!({})).await?;
         Ok(session)
     }

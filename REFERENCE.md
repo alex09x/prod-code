@@ -390,7 +390,7 @@ tool before applying it.
 
 | tool | what it does |
 |---|---|
-| `code_status` · `code_sync` | gateway health, registered engines, loaded workspaces with the Rust index state of each (`building`, `built`, `idle`, `failed`), and running builds/tests; manual delta sync push or pull |
+| `code_status` · `code_sync` | gateway health, registered engines, loaded workspaces with the Rust index state of each (`building`, `built`, `idle` when it has none and builds none, `failed` with the reason when the last build failed and none is going), and running builds/tests; manual delta sync push or pull |
 | `code_drop` | hand back a checkout's copy on every node (`path`, `key` or the configured checkout; `wait_secs`); see [Dropping a checkout's copy](#dropping-a-checkouts-copy-on-the-nodes) |
 | `code_report_issue` | report a bug or missing feature directly to GitHub with sanitized diagnostics and automated issue deduplication |
 

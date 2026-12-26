@@ -63,6 +63,20 @@ pub fn uri_to_root_and_relative<'a>(
     Ok((matched_root, rel.to_string_lossy().replace('\\', "/")))
 }
 
+/// Refuses to move what is a symbolic link: the path is followed, so what it leads to would move,
+/// away from everything else that has it there.
+pub fn refuse_link(uri: &str) -> Result<()> {
+    let path = Url::parse(uri).ok().and_then(|uri| uri.to_file_path().ok());
+    let link = path.filter(|path| path.is_symlink());
+    if let Some(link) = link {
+        bail!(
+            "{} is a symbolic link, and what it leads to would move; nothing was written",
+            link.display()
+        );
+    }
+    Ok(())
+}
+
 #[allow(dead_code)]
 pub fn uri_to_relative(root: &Path, uri: &str) -> Result<String> {
     let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());

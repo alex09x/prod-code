@@ -120,6 +120,7 @@ impl SharedWorkspace {
             unloaded: AtomicBool::new(false),
             rebalance_tx: self.rebalance_tx.clone(),
             manifest_mtimes: self.manifest_mtimes.clone(),
+            server_files: self.server_files.clone(),
             build_scripts_allowed: self.build_scripts_allowed,
         }))
     }

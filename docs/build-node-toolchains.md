@@ -10,14 +10,43 @@ For modules included through `#[path]`, use Rust Intelligence with
 [the external module fix](https://github.com/alex09x/rust-intelligence/pull/33).
 The 0.3.27 release can miss a new file when the parent declaration arrives
 in an earlier sync. The [CI installer](../scripts/ci/install-ridx.sh) uses
-[Rust Intelligence 0.5.1](https://github.com/alex09x/rust-intelligence/releases/tag/v0.5.1).
-Check that `ridx --version` reports commit `72add3b7` for that release.
-Install the matching `ridx-driver` beside it; 0.5.1 builds both with Rust 1.100.0, so the driver needs that toolchain with `rustc-dev`. The gateway puts the service
-user's tool directories first, so check for an older installation there.
+[Rust Intelligence 0.6.0](https://github.com/alex09x/rust-intelligence/releases/tag/v0.6.0).
+Check that `ridx --version` reports commit `c24dc3e5` for that release.
+Install the matching `ridx-driver` beside it. Both are built with Rust 1.100.0, so the node needs
+that toolchain with the `rust-src` component, from which the driver makes the index of the standard
+library. The gateway puts the service user's tool directories first, so check for an older
+installation there.
 
 Since 0.4.1 the server waits at least 30 seconds before it indexes a small saved change. The
 gateway sets `RIDX_REINDEX_ON_SAVE=1` to index at once. A prod-code 0.6.0 gateway does not: set the
 variable in its service environment before installing 0.4.1 or later.
+
+## Updating Rust Intelligence
+
+Put `ridx-driver` and `ridx` in place and restart the gateway in one step, while the node is idle.
+A server that runs while its file is replaced on Linux builds no index any more and answers from the
+last one. A gateway of prod-code 0.9.0 or later starts the new server with the next question, and an
+editor's own one after the next saved file. Older gateways have to be restarted.
+
+A new version can build every index anew. The one of before answers meanwhile. After its restart the
+gateway loads the workspaces used last, one after the other.
+
+Rust Intelligence 0.6.0 and later delete indexes of a checkout that nobody used for 7 days, and files
+of the shared cache (`~/.cache/ridx`) after 30 days. `RIDX_CLEAN=0` keeps them. No version reads the
+cache of another one, so when the disk is short, delete `~/.cache/ridx` while the gateway is stopped.
+With 0.6.0 the next build of an index makes the files again. With 0.5.x delete `target/ridx` of the
+checkouts too, or their indexes stay without the dependencies.
+
+A gateway of prod-code 0.9.0 or later starts Rust Intelligence 0.6.0 for the tools without the
+`cargo check` that it runs after each saved file. That check compiles every dependency a second time,
+into `target/ridx-flycheck` of each checkout. The directory can be deleted after the update where no
+editor uses the node. The tools read the result of the check only for files of a crate that is not in
+the index because it does not compile, and `code_check` shows the same errors.
+
+An editor has a server of its own, which keeps the check. When the node has no memory for one, the
+editor shares the server of the tools and gets the errors of its open files only.
+`RIDX_CHECK_ON_SAVE=0` in the service environment turns the check off for editors as well. An
+editor's own server then shows no errors of the compiler, only unclosed brackets and the like.
 
 ## `detected conflict` while installing a component
 

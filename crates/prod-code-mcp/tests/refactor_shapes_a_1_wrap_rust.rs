@@ -178,7 +178,8 @@ async fn references_the_file_does_not_confirm_are_reported() {
     assert_eq!(
         unmatched,
         vec![
-            "src/count.rs:2:5 (the analyzer places `count` here, but the file says otherwise)"
+            "src/count.rs:2:5 (the analyzer places `count` here, and the file has `n`: another \
+             name for it, or the file has changed)"
                 .to_string(),
             "src/count.rs:99:1 (the position is not in the file)".to_string(),
         ]

@@ -117,6 +117,9 @@ pub fn compiler(root: &Path, id: &str, after: bool) -> Value {
         "module-cfg-block-doc-reattach" => {
             "fn main() { let _ = move_audit::a::Stayed; }".to_string()
         }
+        "item-re-exported" => {
+            "fn main() { assert_eq!(move_audit::end() + move_audit::x::last(), 14); }".to_string()
+        }
         "module-shared-by-lib-and-bin" | "module-owned-only-by-binary" => {
             "fn main() {}".to_string()
         }

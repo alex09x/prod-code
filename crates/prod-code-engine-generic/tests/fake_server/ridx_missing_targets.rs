@@ -10,7 +10,7 @@
 
 //! #2411: an answer that lists uses says which targets the index has no data for.
 
-use super::{GenericLspEngine, ridx_config, workspace};
+use super::{GenericLspEngine, ridx_config, started_as_ridx, workspace};
 use prod_code_protocol::readiness::{BUSY_MEMBER, Busy};
 use serde_json::json;
 
@@ -60,6 +60,7 @@ async fn a_rename_names_the_places_the_server_left() {
     let (dir, script) = workspace();
     let rename = async |missing: serde_json::Value, left: Option<&str>| {
         let mut config = ridx_config(&script, json!({ "ridx/status": 2 }));
+        config.command = started_as_ridx(dir.path());
         let root = json!({ "root": "/w", "indexed": true, "error": null, "notIndexed": missing });
         let status = json!({ "roots": [root] }).to_string();
         config.env.insert("FAKE_RIDX_STATUS".into(), status);
@@ -85,10 +86,34 @@ async fn a_rename_names_the_places_the_server_left() {
             .starts_with(said)
     );
     assert_eq!(rename(behind_a(), None).await, None);
-    // With a whole index the answer is not held for a warning.
-    let started = std::time::Instant::now();
+    // Code that a `cfg` leaves out is there when every target has an index, too. One rename can
+    // leave places for more than one reason.
     assert_eq!(rename(json!([]), None).await, None);
-    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    let two = format!("Another configuration has something else called `take`: d.rs:1.\n{said}");
+    let note = rename(json!([]), Some(&two)).await.expect("a note");
+    assert_eq!(note.describe(), two.replace('\n', " "));
+}
+
+/// ridx names a file by its path on the node in an error. The client has another one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_rename_names_its_file_in_the_checkout() {
+    let (dir, script) = workspace();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let mut config = ridx_config(&script, json!({ "ridx/status": 2 }));
+    config.command = started_as_ridx(&root);
+    let there = root.join("src/sys/there.rs");
+    let refused = format!(
+        "Cannot tell what `take` in line 20 of {} is",
+        there.display()
+    );
+    config.env.insert("FAKE_RENAME_ERROR".into(), refused);
+    let engine = GenericLspEngine::spawn(dir.path(), config).await.unwrap();
+    let params = json!({ "textDocument": { "uri": "file:///w/a.rs" }, "position": { "line": 0, "character": 0 }, "newName": "took" });
+    let answer = engine.send_request("textDocument/rename", params).await;
+    assert_eq!(
+        answer.unwrap()["error"]["message"],
+        "Cannot tell what `take` in line 20 of src/sys/there.rs is"
+    );
 }
 
 /// The places are named below the checkout, not by their path on the node (#2415).

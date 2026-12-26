@@ -13,7 +13,8 @@
 //! ridx takes the files of an event up on a thread of its own. Until then `ridx/status` calls the
 //! index current, for 0.3 to 8 ms with one file on a build node, and a question right behind a
 //! sync was answered from the index before it as if that was final. So the engine keeps what it
-//! reported until the status lists it or had the time to.
+//! reported until the status lists it or had the time to. Since 0.6.0 changes are pending from the
+//! moment that ridx has read the event, so a status that says none are is right about every file.
 
 use anyhow::Result;
 use serde_json::Value;
@@ -50,7 +51,7 @@ fn path_of(event: &Value) -> Option<PathBuf> {
 }
 
 /// `path` without the links in it, as ridx names files. One that is gone is named by its directory.
-fn real(path: &Path) -> PathBuf {
+pub(super) fn real(path: &Path) -> PathBuf {
     let by_directory = || Some(real(path.parent()?).join(path.file_name()?));
     let real = std::fs::canonicalize(path).ok().or_else(by_directory);
     real.unwrap_or_else(|| path.to_path_buf())
@@ -77,11 +78,21 @@ impl Reported {
     /// file reported before is not in its list, and ridx had little time for it since it read the
     /// event. A list that is cut off says that much is changed already.
     fn is_ahead_of(&self, status: &Value, asked: Instant) -> bool {
+        let roots = status["roots"].as_array().map(Vec::as_slice);
+        let roots = roots.unwrap_or_default();
+        let has_nothing_pending =
+            |root: &Value| root.get("outdatedFiles").is_some() && root["pendingChanges"] == false;
+        let has_all = !roots.is_empty() && roots.iter().all(has_nothing_pending);
         let mut listed = Vec::new();
-        for changed in status["roots"].as_array().into_iter().flatten() {
-            let files = changed["changedFiles"].as_array();
+        for root in roots {
+            // After a run that failed the files of before it stay in the list, so it does not tell
+            // whether one of them changed again. The next run does.
+            if root["error"].is_string() && root["building"] != true {
+                continue;
+            }
+            let files = root["changedFiles"].as_array();
             let files = files.map(Vec::as_slice).unwrap_or_default();
-            if changed["changedFileCount"].as_u64().unwrap_or(0) > files.len() as u64 {
+            if root["changedFileCount"].as_u64().unwrap_or(0) > files.len() as u64 {
                 return false;
             }
             listed.extend(files.iter().filter_map(Value::as_str).map(Path::new));
@@ -93,7 +104,7 @@ impl Reported {
                 return true;
             }
             let read = *sent.read.get_or_insert(now);
-            now - read < TAKEN_UP_WITHIN && !listed.contains(&file.as_path())
+            !has_all && now - read < TAKEN_UP_WITHIN && !listed.contains(&file.as_path())
         });
         files.values().any(|sent| sent.at <= asked)
     }
@@ -176,5 +187,29 @@ mod tests {
         tokio::time::advance(TAKEN_UP_WITHIN).await;
         assert!(!reported.is_ahead_of(&none(), Instant::now()));
         assert!(lock_unpoisoned(&reported.0).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_says_that_nothing_is_pending_has_read_every_event() {
+        let reported = Reported::default();
+        let mut root = json!({ "changedFiles": [], "changedFileCount": 0, "outdatedFiles": null,
+            "pendingChanges": true });
+        let is_ahead = |root: &Value| {
+            reported.record(&files_of(&events(&["src/a.rs"])));
+            reported.is_ahead_of(&json!({ "roots": [root] }), Instant::now())
+        };
+        assert!(is_ahead(&root), "it is reading the files");
+        root["pendingChanges"] = false.into();
+        assert!(!is_ahead(&root) && lock_unpoisoned(&reported.0).is_empty());
+        // Up to 0.5 that can be a status of before the event.
+        root.as_object_mut().unwrap().remove("outdatedFiles");
+        assert!(is_ahead(&root));
+
+        // The file that a run failed at is still in the list when it is saved again.
+        let mut failed = json!({ "changedFiles": ["/w/src/a.rs"], "changedFileCount": 1,
+            "outdatedFiles": null, "pendingChanges": true, "error": "no package `nope`" });
+        assert!(is_ahead(&failed));
+        failed["building"] = true.into();
+        assert!(!is_ahead(&failed), "the next run has it");
     }
 }

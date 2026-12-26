@@ -8,12 +8,9 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-#[cfg(test)]
 use std::path::{Path, PathBuf};
 
-use crate::move_item::ModulePath;
-#[cfg(test)]
-use crate::move_item::parent_module_file;
+use crate::move_item::{ModulePath, parent_module_file};
 
 pub fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -93,7 +90,6 @@ pub fn spelling(text: &str, offset: usize) -> Spelling {
 
 /// The file that declares a module whose file is `file`: `src/a.rs` for `src/a/b.rs` and for
 /// `src/a/b/mod.rs`.
-#[cfg(test)]
 pub(crate) fn declaring_file(file: &Path) -> Option<PathBuf> {
     let module_file = if file.file_name().is_some_and(|n| n == "mod.rs") {
         file.parent()?.with_extension("rs")

@@ -86,6 +86,33 @@ pub(crate) fn source_files(dir: &Path) -> impl Iterator<Item = std::path::PathBu
         .map(ignore::DirEntry::into_path)
 }
 
+/// Whether the language server for `path` is that of a document, which declares no names.
+pub(crate) fn is_document(path: &Path) -> bool {
+    matches!(
+        crate::sync::engine_for_file(path),
+        Some("markdown" | "toml" | "json" | "jsonc" | "yaml" | "html" | "css")
+    )
+}
+
+/// Whether a lookup of a name in the checkout at `root` asks no language server about a document. A
+/// question about one makes the node start that server for the checkout. It keeps one of them, so
+/// the Rust server was stopped for a name in a README.
+pub(crate) fn has_rust_server(root: &Path) -> bool {
+    crate::sync::expected_engine(root) == Some("rust")
+}
+
+/// Takes the documents out of the files of a Rust checkout to ask a language server about, but for
+/// the one that the caller has `named`.
+pub(crate) fn leave_documents_out(
+    root: &Path,
+    files: &mut Vec<std::path::PathBuf>,
+    named: Option<&Path>,
+) {
+    if has_rust_server(root) {
+        files.retain(|path| !is_document(path) || named.is_some_and(|named| path.ends_with(named)));
+    }
+}
+
 /// A source file of the project at `dir` in its main language (shortest path under `src`
 /// first), used to make an LSP server load the project before a workspace-level query.
 pub(crate) fn representative_source_file(dir: &Path) -> Option<std::path::PathBuf> {

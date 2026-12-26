@@ -78,7 +78,7 @@ async fn validate_progress_preserves_reports_and_counts_callers_table() {
         let root = ws.root();
         let callers = ["c.rs".into()];
         let validation =
-            validate_texts_with_budget(gateway.addr(), &root, &edits, &callers, &budget);
+            validate_texts_with_budget(gateway.addr(), &root, &edits, &callers, &[], &budget);
         tokio::pin!(validation);
         // Observe the snapshot while the real session is waiting for the missing reply.
         let observed = async {
@@ -142,6 +142,7 @@ async fn validate_progress_counts_parser_files_in_a_mixed_batch() {
             ("a.rs".into(), "fn a() {}".into()),
             ("data.json".into(), "{}".into()),
         ],
+        &[],
         &[],
         &budget,
     )

@@ -22,6 +22,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use tokio::sync::broadcast;
 
+use super::ServerFiles;
 use super::manager::WorkspaceManager;
 use super::session::WorkspaceLease;
 use super::shared::SharedWorkspace;
@@ -148,7 +149,7 @@ pub(crate) async fn load_as_leader(
     // the start would otherwise leave ridx running under a workspace recorded as protected.
     let policy = |root: &Path| engine != "rust" || rust::build_scripts_allowed(root);
     let mut attempts = 0;
-    let (engines, build_scripts_allowed) = loop {
+    let ((engines, server_files), build_scripts_allowed) = loop {
         let allowed = policy(workspace_root);
         let engines = start_engines(manager, workspace_root, engine, allowed).await?;
         if policy(workspace_root) == allowed {
@@ -175,6 +176,7 @@ pub(crate) async fn load_as_leader(
         backend,
     );
     workspace.build_scripts_allowed = build_scripts_allowed;
+    workspace.server_files = server_files;
     workspace.engine_load_semaphore = Arc::clone(&manager.load_semaphore);
     let ws = Arc::new(workspace);
     Ok((ws, reservation))
@@ -193,7 +195,7 @@ async fn start_engines(
     workspace_root: &Path,
     engine: &str,
     build_scripts_allowed: bool,
-) -> Result<Engines> {
+) -> Result<(Engines, ServerFiles)> {
     let ridx_path = prod_code_engine_generic::ridx_binary();
     start_engines_with(
         manager,
@@ -205,6 +207,44 @@ async fn start_engines(
     .await
 }
 
+/// How Rust Intelligence is started for the tools of agents, also for the servers of validations
+/// and of single sessions, which take this configuration over.
+///
+/// It runs a `cargo check` of the whole workspace at its start and after each saved file. Since
+/// 0.6.0 it can be told not to. The tools take the compiler's errors from a pull, which compiles
+/// the text that it is about. Only of a file whose crate is not in the index, since it does not
+/// compile, did they read what the check says, and `code_check` says the same. The check compiles
+/// every dependency a second time: 4.5 GB in a copy of prod-code itself.
+///
+/// An editor has the errors of files that it did not open from the check. It keeps the check on a
+/// server of its own, and here when editors use the servers of the tools. An editor that has to
+/// share this server because the node has no memory for another one goes without those errors.
+fn config_for_tools(
+    build_scripts: bool,
+    editors_have_their_own: bool,
+) -> prod_code_engine_generic::GenericLspConfig {
+    let mut config = prod_code_engine_generic::GenericLspConfig::for_rust_workspace(build_scripts);
+    if editors_have_their_own {
+        let options = &mut config.initialization_options;
+        options.get_or_insert_with(|| serde_json::json!({}))["checkOnSave"] = false.into();
+    }
+    config
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_servers_of_the_tools_leave_the_check_out() {
+    let options = |build_scripts, own| config_for_tools(build_scripts, own).initialization_options;
+    let off = serde_json::json!({ "checkOnSave": false });
+    assert_eq!(options(true, true), Some(off));
+    let both = serde_json::json!({ "checkOnSave": false, "buildScripts": false });
+    assert_eq!(options(false, true), Some(both));
+    assert_eq!(options(true, false), None);
+    // The server of an editor is started with the plain configuration.
+    let plain = prod_code_engine_generic::GenericLspConfig::for_rust_workspace(true);
+    assert_eq!(plain.initialization_options, None);
+}
+
 /// Inject the result of executable discovery for the unavailable-server case.
 async fn start_engines_with(
     _manager: &Arc<WorkspaceManager>,
@@ -212,17 +252,19 @@ async fn start_engines_with(
     engine: &str,
     build_scripts_allowed: bool,
     ridx_path: Option<&Path>,
-) -> Result<Engines> {
-    Ok(if engine == "rust" {
+) -> Result<(Engines, ServerFiles)> {
+    let mut server_files = ServerFiles::default();
+    let engines = if engine == "rust" {
         #[cfg(test)]
         if let Some(load) = _manager.rust_loader.clone() {
             let root = workspace_root.to_owned();
             tokio::task::spawn_blocking(move || load(&root)).await??;
-            return Ok((None, None, None, None));
+            return Ok(((None, None, None, None), server_files));
         }
-        ridx_unavailable::require_ridx(ridx_path)?;
-        let config =
-            prod_code_engine_generic::GenericLspConfig::for_rust_workspace(build_scripts_allowed);
+        let ridx = ridx_unavailable::require_ridx(ridx_path)?;
+        let mut config = config_for_tools(build_scripts_allowed, crate::editor_proxy::enabled());
+        config.command = ridx.to_string_lossy().into_owned();
+        server_files = ServerFiles::of(ridx);
         let ge = prod_code_engine_generic::GenericLspEngine::spawn(workspace_root, config)
             .await
             .map_err(|err| {
@@ -244,5 +286,6 @@ async fn start_engines_with(
         // no engine, by design. A configured server that fails to start fails above (#1427).
         let be = backend::load_backend_fallback(workspace_root, engine).await;
         (None, None, None, be)
-    })
+    };
+    Ok((engines, server_files))
 }

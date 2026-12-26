@@ -36,6 +36,12 @@ pub fn then_redirect(answer: serde_json::Value, node: std::net::SocketAddr) -> s
     serde_json::json!({ THEN_REDIRECT: node.to_string(), "answer": answer })
 }
 
+/// What Rust Intelligence declares since 0.6.0, for `prod-code/capabilities`.
+pub fn ridx_capabilities() -> serde_json::Value {
+    let options = serde_json::json!({ "buildScripts": 1, "checkOnSave": 1 });
+    serde_json::json!({ "experimental": { "ridx": { "initializationOptions": options } } })
+}
+
 /// A clean pull-diagnostics report.
 pub fn no_diagnostics() -> serde_json::Value {
     serde_json::json!({ "kind": "full", "items": [] })

@@ -127,9 +127,7 @@ pub fn attribute(
             continue;
         };
         if !names_at(old, o, name) {
-            unmatched.push(format!(
-                "{at} (the analyzer places `{name}` here, but the file says otherwise)"
-            ));
+            unmatched.push(format!("{at} ({})", super::not_the_name(old, o, name)));
             continue;
         }
         if in_use_or_comment(old, code.as_deref(), o) {

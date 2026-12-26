@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 use super::edits::text_for_edit;
-use super::uri::uri_to_root_and_relative;
+use super::uri::{refuse_link, uri_to_root_and_relative};
 
 /// One change of a `WorkspaceEdit`, its paths resolved inside the designated repository root.
 pub enum MultiOp {
@@ -62,6 +62,7 @@ pub fn multi_operations(
             };
             ops.push(match change.get("kind").and_then(|k| k.as_str()) {
                 Some("rename") => {
+                    refuse_link(uri_at("oldUri"))?;
                     let (from_root, from_rel) =
                         uri_to_root_and_relative(canonical_roots, uri_at("oldUri"))?;
                     let (to_root, to_rel) =

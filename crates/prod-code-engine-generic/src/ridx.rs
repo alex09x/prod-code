@@ -22,6 +22,7 @@ pub(crate) mod coverage;
 mod early;
 mod gate;
 mod index_state;
+mod lacking;
 mod reported;
 mod safe_delete;
 mod start;
@@ -31,6 +32,8 @@ mod symbols;
 mod tests;
 #[cfg(test)]
 mod tests_idle;
+mod uncovered;
+mod unwaited;
 
 pub(crate) use early::{Early, only_reads};
 pub(crate) use reported::{Reported, files_of};
@@ -39,6 +42,7 @@ pub use status::{
     RIDX_GATE_WAIT, compiling_buffers, index_behind, index_building, index_failure,
     loaded_index_busy, may_answer_from_loaded_index,
 };
+pub(crate) use unwaited::is_unwaited;
 
 /// `capabilities.experimental.ridx.requestOptions.minVersion`: requests may carry `minVersion`.
 pub fn declares_min_version(capabilities: &Value) -> bool {
@@ -189,8 +193,13 @@ impl GenericLspEngine {
             Err(error) => return Err(error),
         };
         if let Some(err) = answer.get("error") {
+            let mut why = String::new();
+            if err["data"]["detail"] == "notInAnyCrate" {
+                let more = self.why_in_no_crate(uri).await;
+                why = more.map(|why| format!(". {why}")).unwrap_or_default();
+            }
             anyhow::bail!(
-                "ridx has no diagnostics for version {version} of {uri}: {} {}",
+                "ridx has no diagnostics for version {version} of {uri}: {} {}{why}",
                 err.get("message")
                     .and_then(Value::as_str)
                     .unwrap_or("request failed"),
@@ -198,11 +207,14 @@ impl GenericLspEngine {
             );
         }
         match answer.pointer("/result/kind").and_then(Value::as_str) {
-            Some("full") => answer
-                .pointer("/result/items")
-                .and_then(Value::as_array)
-                .cloned()
-                .ok_or_else(|| anyhow!("ridx answered a full report without items for {uri}")),
+            Some("full") => {
+                let items = answer.pointer("/result/items").and_then(Value::as_array);
+                let mut items = items.cloned().ok_or_else(|| {
+                    anyhow!("ridx answered a full report without items for {uri}")
+                })?;
+                self.explain_unlinked(uri, &mut items).await;
+                Ok(items)
+            }
             other => Err(anyhow!(
                 "ridx answered a {} report for version {version} of {uri}; only a full report \
                  for that version counts",
@@ -283,11 +295,16 @@ impl GenericLspEngine {
             "position": params.get("position").cloned().unwrap_or(Value::Null),
         });
         let answer = self.send_request("ridx/safeDelete", request).await?;
+        let mut outcome = safe_delete_outcome(&answer);
+        if answer["result"]["reason"] == "staleIndex"
+            && let Some(why) = self.why_stale(&status, params).await
+        {
+            outcome = Err(anyhow!("not deleted (staleIndex): {why}"));
+        }
         // An error is not translated for the client: the uses are named below the checkout.
         let here = url::Url::from_directory_path(&self.workspace_root);
         let here = here.map(String::from).unwrap_or_default();
-        safe_delete_outcome(&answer)
-            .map_err(|refusal| anyhow!("{}", refusal.to_string().replace(&here, "")))
+        outcome.map_err(|refusal| anyhow!("{}", refusal.to_string().replace(&here, "")))
     }
 
     async fn ridx_status(&self, timeout: std::time::Duration) -> Result<Value> {

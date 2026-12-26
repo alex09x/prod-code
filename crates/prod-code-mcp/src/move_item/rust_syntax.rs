@@ -16,7 +16,7 @@ use std::{ops::Range, path::Path};
 
 mod configuration;
 mod paths;
-pub(crate) use configuration::{Condition, active_path_literals, scope_condition};
+pub(crate) use configuration::{Condition, active_path_literals, condition_at, scope_condition};
 pub(crate) use paths::rebase_super;
 pub(super) use paths::{grouped_self, in_visibility};
 

@@ -17,9 +17,10 @@ use super::handle::{Handle, HandleEdit, HandleOp};
 use super::outline::Outline;
 use super::request::{Edit, Requested};
 use super::spans::{Snapshot, Span};
-use super::symbol::SymbolEdit;
+use super::symbol::{SymbolEdit, SymbolOp};
 use super::{Change, MAX_EDITS, paths};
 use crate::cluster::PlacementStore;
+use crate::tools::symbols::{resolve_symbol, resolve_symbol_or_module};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -175,17 +176,24 @@ pub(super) struct Located {
     pub outline: Outline,
 }
 
+/// Where `symbol` is declared. A module that `can_be_meant` as well is ambiguous with another item of
+/// the name.
 pub(super) async fn locate(
     servers: &Servers<'_>,
     root: &Path,
     symbol: &str,
     path: Option<&str>,
+    can_be_meant: bool,
 ) -> Result<Located> {
     let hint = path
         .map(|path| paths::existing(root, path).map(|(_, absolute)| absolute))
         .transpose()?;
     let remote = crate::cluster::route_for_path(servers.remote, root, path).await?;
-    let hit = crate::tools::symbols::resolve_symbol(remote, root, symbol, hint.as_deref()).await?;
+    let hint = hint.as_deref();
+    let hit = match can_be_meant {
+        true => resolve_symbol_or_module(remote, root, symbol, hint).await?,
+        false => resolve_symbol(remote, root, symbol, hint).await?,
+    };
     let absolute = std::fs::canonicalize(&hit.path).unwrap_or_else(|_| hit.path.clone());
     let rel = absolute
         .strip_prefix(root)
@@ -214,7 +222,15 @@ pub(super) async fn locate(
 }
 
 async fn by_symbol(servers: &Servers<'_>, root: &Path, edit: &SymbolEdit) -> Result<Placed> {
-    let found = locate(servers, root, &edit.symbol, edit.path.as_deref()).await?;
+    // Only a function has a body to replace, and a module has neither fields nor methods.
+    let of_an_item = [
+        SymbolOp::ReplaceBody,
+        SymbolOp::AddField,
+        SymbolOp::AddMethod,
+    ];
+    let can_be_module = !of_an_item.contains(&edit.op);
+    let path = edit.path.as_deref();
+    let found = locate(servers, root, &edit.symbol, path, can_be_module).await?;
     let code = Code::new(&found.file.path, found.file.text()?)?;
     let spans = edit.spans(&code, &found.outline)?;
     Ok(adapted(&found.file, spans))

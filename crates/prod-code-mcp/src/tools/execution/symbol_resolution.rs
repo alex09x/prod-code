@@ -19,7 +19,7 @@ use super::super::inspection_handlers::with_indexing_notes;
 use super::super::schemas::SYMBOL_ADDRESSABLE;
 use super::super::symbols::{
     DEFAULT_AMBIGUOUS_CANDIDATE_LIMIT, SymbolHit, ambiguous_candidates_error, resolve_symbol,
-    resolve_symbol_candidates, while_reading,
+    resolve_symbol_candidates, resolve_symbol_or_module, while_reading,
 };
 use super::budgets::{
     DefinitionBudget, references_busy_message, references_subrequest_timeout_message,
@@ -106,9 +106,15 @@ pub(super) fn resolve_symbol_args<'a>(
                 ))
                 .await
             } else {
-                let hit = resolve_symbol(remote, workspace_root, &symbol_trimmed, hint.as_deref());
+                let (symbol, hint) = (symbol_trimmed.as_str(), hint.as_deref());
+                let hit = resolve_symbol(remote, workspace_root, symbol, hint);
                 let hit = match tool_name {
                     "code_slice" => while_reading(hit).await?,
+                    // These change a module as well, and the first writes at once.
+                    "code_rename" | "code_safe_delete" | "code_move" => {
+                        let hit = resolve_symbol_or_module(remote, workspace_root, symbol, hint);
+                        Box::pin(hit).await?
+                    }
                     _ => Box::pin(hit).await?,
                 };
                 Ok(vec![hit])

@@ -15,7 +15,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 use crate::engine::GenericLspEngine;
-use crate::ridx::{Early, only_reads};
+use crate::ridx::{Early, is_unwaited, only_reads};
 use crate::types::{
     DocumentOwner, InitializationGuard, OrdinaryActivity, validate_initialize_response,
 };
@@ -274,19 +274,20 @@ impl GenericLspEngine {
                         .with_context(|| format!("'{method}' is not asked"))?,
                 }
             }
+        } else if self.config.is_ridx() && is_unwaited(method) {
+            self.note_without_wait(method, &params).await?
         } else {
             None
         };
 
-        // ridx renames in targets without an index too, and names the places it left in a warning
-        // behind its answer: that warning stands for the note about the targets (#2415).
-        let mut said = (method == "textDocument/rename"
-            && busy.as_ref().is_some_and(|busy| busy.not_indexed.is_some()))
-        .then(|| self.subscribe());
+        // ridx renames in code that it does not compile too, and names the places it left in
+        // warnings behind its answer (#2415).
+        let is_rename = self.config.is_ridx() && method == "textDocument/rename";
+        let mut said = is_rename.then(|| self.subscribe());
 
         let mut val = self.ask(method, &params, timeout).await?;
-        let busy = match &mut said {
-            Some(said) => crate::ridx::coverage::places_left(said).await,
+        let busy = match said.as_mut().filter(|_| val.get("error").is_none()) {
+            Some(said) => self.note_of_rename(said, busy).await,
             None => busy,
         };
         if let Some(busy) = busy {

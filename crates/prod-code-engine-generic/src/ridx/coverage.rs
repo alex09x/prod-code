@@ -8,23 +8,27 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! Targets the index of a root has no data for (#2411).
+//! What the index of a root lacks however long one waits: targets that it has no data for (#2411),
+//! and the text of now of files whose crate does not compile.
 //!
 //! `ridx/status` calls a root indexed once the crates that compiled are in its index. A target
 //! behind a crate that does not compile is left out, and its uses are missing from an answer that
-//! looks whole. ridx names such targets in `notIndexed` of each root since 0.6.0.
+//! looks whole. ridx names such targets in `notIndexed` of each root since 0.6.0. A crate that
+//! compiled before keeps the index of then, and `outdatedFiles` names its files that changed.
 
 use prod_code_protocol::readiness::{Busy, NotIndexed};
 use serde::Deserialize;
 use serde_json::Value;
+use std::path::Path;
 use std::time::Duration;
-use tokio::sync::broadcast;
+use tokio::sync::broadcast::{Receiver, error::TryRecvError};
+
+use crate::engine::GenericLspEngine;
+
+use super::lacking::{below_root, listed};
 
 /// How many targets a note names.
 const NAMED_AT_MOST: usize = 6;
-/// How long the warning behind a rename's answer is waited for. It is asked for only when the
-/// index lacks targets.
-const WARNING_WAIT: Duration = Duration::from_millis(500);
 
 /// One entry of `notIndexed`.
 #[derive(Deserialize)]
@@ -75,9 +79,26 @@ impl Target {
     }
 }
 
-/// The note for `method`'s answer when it lists uses and an index of `status` lacks targets.
-pub(super) fn uses_left_out(method: &str, status: &Value) -> Option<Busy> {
-    lists_uses(method).then(|| note(status)).flatten()
+/// The note for `method`'s answer: what `early` says, if anything, and what waiting does not bring
+/// into an index of `status`.
+pub(super) fn note_for(method: &str, status: &Value, early: Option<String>) -> Option<Busy> {
+    let targets = lists_uses(method).then(|| missing(status)).flatten();
+    let outdated = goes_by_types(method).then(|| outdated(status)).flatten();
+    let early = match (early, outdated) {
+        (Some(early), Some(outdated)) => Some(format!("{early}. {outdated}")),
+        (early, outdated) => early.or(outdated),
+    };
+    noted(targets, early)
+}
+
+fn noted(targets: Option<NotIndexed>, early: Option<String>) -> Option<Busy> {
+    let Some(targets) = targets else {
+        return early.map(Busy::early);
+    };
+    Some(Busy {
+        early,
+        ..Busy::not_indexed(targets)
+    })
 }
 
 /// Requests whose answer lists uses, which a target without an index may hold too.
@@ -92,28 +113,75 @@ fn lists_uses(method: &str) -> bool {
     )
 }
 
-/// The places a rename left, from the warning ridx writes right behind its answer: it changes the
-/// uses in targets without an index as far as names tell, and names the others. `None` when it
-/// left none, and then nothing is missing from the answer.
-pub(crate) async fn places_left(said: &mut broadcast::Receiver<String>) -> Option<Busy> {
-    let warning = async {
-        loop {
-            let message = match said.recv().await {
-                Ok(message) => message,
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(broadcast::error::RecvError::Closed) => return None,
-            };
-            let message: Value = serde_json::from_str(&message).unwrap_or_default();
-            if message["method"] == "window/showMessage" && message["params"]["type"] == 2 {
-                return Some(message["params"]["message"].as_str()?.to_string());
-            }
+/// Whether the answer to `method` can hang on the type of an expression, which the index alone
+/// knows. Items are found by the text of now.
+fn goes_by_types(method: &str) -> bool {
+    !matches!(
+        method,
+        "workspace/symbol"
+            | "ridx/modulePath"
+            | "textDocument/prepareTypeHierarchy"
+            | "typeHierarchy/supertypes"
+    )
+}
+
+/// The files of which an index has an older text, because a crate does not compile. One that has
+/// changed again since is about to be compiled.
+pub(super) fn outdated(status: &Value) -> Option<String> {
+    let (mut files, mut unnamed) = (Vec::new(), 0);
+    for root in status["roots"].as_array()? {
+        let changed = below_root(root, &root["changedFiles"]);
+        let all = below_root(root, &root["outdatedFiles"]);
+        let count = root["outdatedFileCount"].as_u64().unwrap_or_default() as usize;
+        unnamed += count.saturating_sub(all.len());
+        files.extend(all.into_iter().filter(|file| !changed.contains(file)));
+    }
+    (!files.is_empty()).then(|| {
+        format!(
+            "The index still has an older text of {}, since the crate or one that it needs does \
+             not compile. What hangs on a type that changed there can be wrong or missing until \
+             the errors are fixed",
+            listed(&files, files.len() + unnamed)
+        )
+    })
+}
+
+/// The warnings among the messages in `said`.
+fn warnings(said: &mut Receiver<String>) -> Vec<String> {
+    let mut warnings = Vec::new();
+    loop {
+        let message = match said.try_recv() {
+            Ok(message) => message,
+            Err(TryRecvError::Lagged(_)) => continue,
+            Err(TryRecvError::Empty | TryRecvError::Closed) => return warnings,
+        };
+        let message: Value = serde_json::from_str(&message).unwrap_or_default();
+        if message["method"] == "window/showMessage" && message["params"]["type"] == 2 {
+            warnings.extend(message["params"]["message"].as_str().map(str::to_string));
         }
-    };
-    let left = tokio::time::timeout(WARNING_WAIT, warning).await.ok()??;
-    Some(Busy::not_indexed(NotIndexed {
-        left: Some(left),
-        ..NotIndexed::default()
-    }))
+    }
+}
+
+impl GenericLspEngine {
+    /// The note for a rename that has its answer. ridx changes the uses in code that it does not
+    /// compile as far as names tell, and names the places that it left in warnings right behind the
+    /// answer (`said`). They stand for the targets that `busy` names. When there are none, nothing
+    /// is missing.
+    pub(crate) async fn note_of_rename(
+        &self,
+        said: &mut Receiver<String>,
+        busy: Option<Busy>,
+    ) -> Option<Busy> {
+        // ridx writes them before it takes another message, so they are here with this answer.
+        let limit = Duration::from_secs(1);
+        let _ = tokio::time::timeout(limit, self.ridx_status(limit)).await;
+        let left = warnings(said);
+        let left = (!left.is_empty()).then(|| NotIndexed {
+            left: Some(left.join(" ")),
+            ..NotIndexed::default()
+        });
+        noted(left, busy.and_then(|busy| busy.early))
+    }
 }
 
 /// The targets of a list in the shape of `notIndexed`, with their reasons.
@@ -127,14 +195,39 @@ fn entries(targets: &Value) -> impl Iterator<Item = Target> {
 }
 
 /// The missing targets of every root, those with the same cause together.
-fn note(status: &Value) -> Option<Busy> {
+fn missing(status: &Value) -> Option<NotIndexed> {
     let roots = status.get("roots").and_then(Value::as_array);
     let targets = roots
         .into_iter()
         .flatten()
         .filter_map(|root| root.get("notIndexed"))
         .flat_map(entries);
-    named(targets.collect()).map(Busy::not_indexed)
+    named(targets.collect())
+}
+
+/// The targets of `package` that some code keeps out of an index of `status`, those that can hold
+/// `file`, a path below the package.
+pub(super) fn missing_of(status: &Value, package: &str, file: &Path) -> Option<NotIndexed> {
+    let folder = file.components().next()?.as_os_str().to_str();
+    // By the folders that Cargo looks for them in.
+    let own = match folder {
+        Some("tests") => Some("test"),
+        Some("examples") => Some("example"),
+        Some("benches") => Some("bench"),
+        Some("build.rs") => Some("custom-build"),
+        _ => None,
+    };
+    let holds = |target: &Target| match own {
+        Some(kind) => target.kind == kind,
+        None => !["test", "example", "bench", "custom-build"].contains(&target.kind.as_str()),
+    };
+    let roots = status["roots"].as_array()?.iter();
+    let kept_out = |target: &Target| {
+        let reasons = ["doesNotCompile", "dependency", "buildScript", "platform"];
+        target.package == package && reasons.contains(&target.reason.as_str()) && holds(target)
+    };
+    let targets = roots.flat_map(|root| entries(&root["notIndexed"]));
+    named(targets.filter(kept_out).collect())
 }
 
 fn named(targets: Vec<Target>) -> Option<NotIndexed> {

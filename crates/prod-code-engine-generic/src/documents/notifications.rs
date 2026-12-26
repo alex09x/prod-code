@@ -140,7 +140,9 @@ impl GenericLspEngine {
                     .and_then(|text| text.as_str())
                     .context("textDocument/didOpen has no text")?
                     .to_string();
-                let on_disk = self.disk_text(&uri).is_some();
+                let disk = self.disk_text(&uri);
+                let on_disk = disk.is_some();
+                let from_disk = disk.as_deref() == Some(text.as_str());
                 if let Some(current_version) = documents
                     .documents
                     .get(&uri)
@@ -156,6 +158,7 @@ impl GenericLspEngine {
                         OwnedText {
                             text: text.clone(),
                             order,
+                            from_disk,
                         },
                     );
                     if on_disk {
@@ -174,7 +177,14 @@ impl GenericLspEngine {
                         uri.clone(),
                         DocumentState {
                             version,
-                            owners: HashMap::from([(owner, OwnedText { text, order })]),
+                            owners: HashMap::from([(
+                                owner,
+                                OwnedText {
+                                    text,
+                                    order,
+                                    from_disk,
+                                },
+                            )]),
                             existed_on_disk: on_disk,
                         },
                     );
@@ -190,7 +200,9 @@ impl GenericLspEngine {
                 // Ranges belong to this owner's text, even while another owner's overlay is
                 // visible. Compose every change before committing state or sending a frame.
                 let text = apply_content_changes(base, &params)?;
-                let on_disk = self.disk_text(&uri).is_some();
+                let disk = self.disk_text(&uri);
+                let on_disk = disk.is_some();
+                let from_disk = disk.as_deref() == Some(text.as_str());
                 if let Some(current_version) = documents
                     .documents
                     .get(&uri)
@@ -206,6 +218,7 @@ impl GenericLspEngine {
                         OwnedText {
                             text: text.clone(),
                             order,
+                            from_disk,
                         },
                     );
                     if on_disk {
@@ -228,6 +241,7 @@ impl GenericLspEngine {
                                 OwnedText {
                                     text: text.clone(),
                                     order,
+                                    from_disk,
                                 },
                             )]),
                             existed_on_disk: on_disk,
@@ -316,6 +330,24 @@ impl GenericLspEngine {
         result
     }
 
+    /// What a session has sent as the text of a file goes on being that. Another session can change
+    /// the file, and ridx takes the open document for the text of now, so that its uses had the lines
+    /// of before. The text that the server has to be told, if any. One with changes that were not
+    /// saved stays as it is.
+    fn text_to_follow(&self, document: &mut DocumentState, uri: &str) -> Option<String> {
+        if !self.config.is_ridx() {
+            return None;
+        }
+        let text = self.disk_text(uri)?;
+        let visible = visible_owner(document)?;
+        let shown = document.owners.get(&visible)?;
+        let is_new = shown.from_disk && shown.text != text;
+        for owned in document.owners.values_mut().filter(|owned| owned.from_disk) {
+            owned.text.clone_from(&text);
+        }
+        is_new.then_some(text)
+    }
+
     async fn refresh_retained_documents(
         &self,
         documents: &mut DocumentLifecycle,
@@ -340,6 +372,18 @@ impl GenericLspEngine {
                 continue;
             };
             if !document.owners.is_empty() {
+                if let Some(text) = self.text_to_follow(document, &uri) {
+                    let version = next_version(document.version, &uri)?;
+                    *mutated = true;
+                    document.version = version;
+                    let change = changed(&uri, version, text);
+                    self.record_and_write_notification_until(
+                        "textDocument/didChange",
+                        change,
+                        deadline,
+                    )
+                    .await?;
+                }
                 continue;
             }
             if kind == 3 {

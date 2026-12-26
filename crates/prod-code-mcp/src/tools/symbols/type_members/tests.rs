@@ -31,6 +31,87 @@ async fn rust_module_is_not_treated_as_a_type_owning_methods() {
     assert_eq!(gw.calls(), 1);
 }
 
+/// A search for `Exec` lists the variant `Command::Exec` too since Rust Intelligence 0.6.0.
+#[tokio::test]
+async fn a_variant_owns_its_fields_only_when_its_enum_is_named_or_no_type_has_the_name() {
+    use prod_code_testkit::{ScriptedGateway, Workspace, answers};
+    let ws = Workspace::new(&[
+        (
+            "exec.rs",
+            "pub struct Exec;\nimpl Exec { pub fn cancel(&self) {} }\n",
+        ),
+        ("command.rs", "pub enum Command { Exec { cancel: bool } }\n"),
+        ("run.rs", "pub fn exec() { let cancel = 1; }\n"),
+    ]);
+    let (exec, command, run) = (ws.path("exec.rs"), ws.path("command.rs"), ws.path("run.rs"));
+    let has_type = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let typed = has_type.clone();
+    let gw = ScriptedGateway::start(move |method, params| {
+        if method == "workspace/symbol" {
+            let mut variant = answers::symbol("Exec", 22, &command, 1, 20);
+            variant["containerPath"] = "app::Command".into();
+            let mut found = vec![variant, answers::symbol("exec", 12, &run, 1, 8)];
+            if typed.load(std::sync::atomic::Ordering::SeqCst) {
+                found.push(answers::symbol("Exec", 23, &exec, 1, 12));
+            }
+            return json!(found);
+        }
+        let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
+        assert!(!uri.ends_with("/run.rs"), "a function owns no members");
+        let owned = |owner: &str, kind: u32, of: u32| {
+            let member = answers::document_symbol("cancel", of, 1, 1, 27);
+            json!([answers::nested(
+                answers::document_symbol(owner, kind, 1, 1, 12),
+                vec![member]
+            )])
+        };
+        match uri.rsplit('/').next() {
+            Some("exec.rs") => owned("Exec", 23, 6),
+            Some("command.rs") => {
+                let variant = owned("Exec", 22, 8)[0].take();
+                json!([answers::nested(
+                    answers::document_symbol("Command", 10, 1, 1, 10),
+                    vec![variant]
+                )])
+            }
+            _ => json!([]),
+        }
+    })
+    .await;
+    let files = async |owner: &[&str]| {
+        let members = type_members(gw.addr(), &ws.root(), owner, "cancel", None).await;
+        let name = |hit: &SymbolHit| hit.path.file_name().unwrap().to_string_lossy().into_owned();
+        members.unwrap().iter().map(name).collect::<Vec<_>>()
+    };
+    assert_eq!(files(&["Exec"]).await, ["exec.rs"]);
+    assert_eq!(files(&["Command", "Exec"]).await, ["command.rs"]);
+    has_type.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(files(&["Exec"]).await, ["command.rs"]);
+}
+
+/// ridx has no kind for a `union`, and lists it as LSP kind 13, a variable.
+#[tokio::test]
+async fn a_union_owns_its_fields() {
+    use prod_code_testkit::{ScriptedGateway, Workspace, answers};
+    let ws = Workspace::new(&[("bits.rs", "pub union Bits { raw: u32 }\n")]);
+    let bits = ws.path("bits.rs");
+    let gw = ScriptedGateway::start(move |method, _| {
+        if method == "workspace/symbol" {
+            return json!([answers::symbol("Bits", 13, &bits, 1, 11)]);
+        }
+        let raw = answers::document_symbol("raw", 8, 1, 1, 18);
+        json!([answers::nested(
+            answers::document_symbol("Bits", 23, 1, 1, 11),
+            vec![raw]
+        )])
+    })
+    .await;
+    let members = type_members(gw.addr(), &ws.root(), &["Bits"], "raw", None)
+        .await
+        .unwrap();
+    assert_eq!((members.len(), members[0].col), (1, 18));
+}
+
 #[tokio::test]
 async fn absent_owner_has_no_members_without_asking_an_analyzer() {
     let ws = prod_code_testkit::Workspace::new(&[]);

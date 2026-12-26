@@ -180,3 +180,53 @@ async fn test_evict_idle_drops_only_idle_unused_workspaces() {
     assert!(manager.is_loaded(Path::new("/srv/ws/busy")).await);
     assert!(!manager.is_loaded(Path::new("/srv/ws/idle")).await);
 }
+
+/// Rust Intelligence ends the build of an index when it is stopped. A first index that nobody
+/// waited for started again with every question.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_engine_that_builds_an_index_is_kept_longer() {
+    let dir = tempfile::tempdir().unwrap();
+    // Until its first report a server counts as one that is at work.
+    let settings = |settle: u64| prod_code_engine_generic::GenericLspConfig {
+        ready: prod_code_protocol::readiness::ReadySignal::Progress,
+        settle: Duration::from_secs(settle),
+        ..Default::default()
+    };
+    let manager = WorkspaceManager::new();
+    let mut roots = Vec::new();
+    let cases = [
+        ("builds", 600, 4000),
+        ("crashed", 600, 4000),
+        ("done", 0, 4000),
+        ("old", 600, 9000),
+    ];
+    for (name, settle, idle_for) in cases {
+        let root = dir.path().join(name);
+        std::fs::create_dir_all(&root).unwrap();
+        // The scripted server fails on an answer that is no object.
+        let answers = serde_json::json!({"test/crash": 1});
+        let server =
+            crate::lsp::test_support::ridx_server_answering(&root, answers, settings(settle));
+        let server = Arc::new(server.await);
+        if name == "crashed" {
+            let ended = server
+                .send_request("test/crash", serde_json::json!({}))
+                .await;
+            assert!(ended.is_err() && !server.is_alive());
+        }
+        let server = Some(server);
+        let workspace =
+            SharedWorkspace::new(root.clone(), "rust".to_string(), server, None, None, None);
+        assert_eq!(workspace.is_indexing(), matches!(name, "builds" | "old"));
+        workspace
+            .last_used
+            .store(unix_now() - idle_for, Ordering::Relaxed);
+        manager.insert_ready_for_test(Arc::new(workspace)).await;
+        roots.push(root);
+    }
+    let mut evicted = manager.evict_idle(Duration::from_secs(3600)).await;
+    evicted.sort();
+    assert_eq!(evicted, roots[1..]);
+    assert_eq!(manager.evict_idle(Duration::ZERO).await, roots[..1]);
+}

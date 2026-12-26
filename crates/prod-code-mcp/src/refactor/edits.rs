@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
 
-use super::ops::{MultiOp, multi_operations};
+use super::planned::planned_across;
 
 /// Applies LSP text edits (0-based line/character, character counted in UTF-16 code units, the
 /// LSP default; prod-code negotiates no other position encoding) to `text`. A single edit
@@ -216,64 +216,6 @@ pub fn planned_multi_texts(
     roots: &[&Path],
     edit: &serde_json::Value,
 ) -> Result<(Vec<(PathBuf, String)>, bool)> {
-    let canonical_roots: Vec<PathBuf> = roots
-        .iter()
-        .map(|r| std::fs::canonicalize(r).unwrap_or_else(|_| r.to_path_buf()))
-        .collect();
-    // Each path's proposed text, in the order the edit first names it, and the paths it removed.
-    let mut out: Vec<(PathBuf, String)> = Vec::new();
-    let mut gone: Vec<PathBuf> = Vec::new();
-    let mut moves_files = false;
-    let current = |out: &[(PathBuf, String)], gone: &[PathBuf], abs: &Path| -> Result<String> {
-        if let Some((_, text)) = out.iter().find(|(p, _)| p == abs) {
-            return Ok(text.clone());
-        }
-        if gone.iter().any(|p| abs.starts_with(p)) {
-            return Ok(String::new());
-        }
-        Ok(text_for_edit(abs)?.1)
-    };
-    let set = |out: &mut Vec<(PathBuf, String)>, gone: &mut Vec<PathBuf>, abs: PathBuf, text| {
-        gone.retain(|p| *p != abs);
-        match out.iter_mut().find(|(p, _)| *p == abs) {
-            Some((_, slot)) => *slot = text,
-            None => out.push((abs, text)),
-        }
-    };
-    for op in multi_operations(&canonical_roots, edit)? {
-        match op {
-            MultiOp::Text { root, rel, edits } => {
-                let abs = root.join(&rel);
-                let text = apply_text_edits(&current(&out, &gone, &abs)?, &edits)?;
-                set(&mut out, &mut gone, abs, text);
-            }
-            MultiOp::Create { root, rel, .. } => {
-                moves_files = true;
-                let abs = root.join(&rel);
-                let text = current(&out, &gone, &abs)?;
-                set(&mut out, &mut gone, abs, text);
-            }
-            MultiOp::Rename {
-                from_root,
-                from_rel,
-                to_root,
-                to_rel,
-                ..
-            } => {
-                moves_files = true;
-                let from = from_root.join(&from_rel);
-                let text = current(&out, &gone, &from)?;
-                out.retain(|(p, _)| *p != from);
-                gone.push(from);
-                set(&mut out, &mut gone, to_root.join(&to_rel), text);
-            }
-            MultiOp::Delete { root, rel, .. } => {
-                moves_files = true;
-                let abs = root.join(&rel);
-                out.retain(|(p, _)| !p.starts_with(&abs));
-                gone.push(abs);
-            }
-        }
-    }
-    Ok((out, moves_files))
+    let planned = planned_across(roots, edit)?;
+    Ok((planned.texts, planned.moves_files))
 }

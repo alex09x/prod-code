@@ -29,6 +29,8 @@ pub async fn run_hover(remote: SocketAddr, file: &Path, line: u32, col: u32) -> 
         "textDocument": { "uri": file_uri },
         "position": { "line": lsp_line, "character": lsp_col }
     });
+    // With a note when a type can be the one of before an edit.
+    let params = prod_code_mcp::tools::for_reading(&abs_path, params);
 
     let result = execute_lsp_query(remote, file, "textDocument/hover", params).await?;
 

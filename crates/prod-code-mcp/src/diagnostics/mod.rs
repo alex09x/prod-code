@@ -13,6 +13,7 @@
 
 pub mod annotate;
 mod blocks;
+mod broken_rust;
 mod carried;
 mod correspondence;
 pub mod filter;

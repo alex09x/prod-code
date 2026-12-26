@@ -39,11 +39,12 @@ mod tests_report;
 #[cfg(test)]
 mod tests_sequence;
 mod types;
+mod uses;
 mod visibility;
 
 pub(crate) use budget::document_symbols;
 pub use execute::move_item;
-pub use imports::{add_import, carry_imports, drop_import, requalify};
+pub use imports::{add_import, carry_imports, drop_import};
 pub use item::{append_item, cut, span_at, with_doc_comment};
 pub(crate) use module::{CargoTargetModule, cargo_target_module, declare_module_in};
 pub use module::{declare_module, module_of, parent_module_file};

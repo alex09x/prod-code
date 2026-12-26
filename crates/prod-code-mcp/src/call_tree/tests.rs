@@ -45,6 +45,7 @@ fn a_tree_is_indented_by_level_and_a_repeat_is_marked() {
         )],
         truncated: true,
         timed_out_at_depth: None,
+        declared_in: "file:///w/src/a.rs".to_string(),
     };
     assert_eq!(tree.count(), 3);
     assert_eq!(
@@ -62,6 +63,7 @@ fn a_tree_is_indented_by_level_and_a_repeat_is_marked() {
         nodes: vec![node("mid", vec![], false)],
         truncated: false,
         timed_out_at_depth: Some((1, 60.0)),
+        declared_in: String::new(),
     };
     assert_eq!(
         partial.render(),
@@ -76,8 +78,27 @@ fn a_tree_is_indented_by_level_and_a_repeat_is_marked() {
         nodes: vec![],
         truncated: false,
         timed_out_at_depth: None,
+        declared_in: "file:///w/src/a.rs".to_string(),
     };
     assert_eq!(empty.render(), "`f`: 0 callee(s) — no callees found.");
+
+    // Rust Intelligence has few of the callers of `std::fs::read`, or none.
+    let library = "file:///toolchains/x/lib/rustlib/src/rust/library/std/src/fs.rs";
+    for nodes in [vec![], vec![node("mid", vec![], false)]] {
+        let mut tree = CallTree {
+            incoming: true,
+            nodes,
+            declared_in: library.to_string(),
+            ..empty.clone()
+        };
+        let text = tree.render();
+        assert!(
+            text.contains("`code_references` (`prod-code refs`) at a call"),
+            "{text}"
+        );
+        tree.incoming = false;
+        assert!(!tree.render().contains("code_references"));
+    }
 }
 
 #[test]
@@ -239,9 +260,7 @@ async fn an_answer_with_a_note_is_not_kept() {
     let note = noted.clone();
     let gateway = prod_code_testkit::ScriptedGateway::start(move |method, params| match method {
         "prod-code/busy" if note.load(Ordering::SeqCst) => {
-            let mut busy = Busy::unreported(3000);
-            busy.title = "rebuilding its index".to_string();
-            serde_json::to_value(Busy::early("src/a.rs changed".to_string(), busy)).unwrap()
+            serde_json::to_value(Busy::early("src/a.rs changed".to_string())).unwrap()
         }
         "textDocument/prepareCallHierarchy" | "callHierarchy/incomingCalls" => {
             // A tree is read and nothing is written from it.

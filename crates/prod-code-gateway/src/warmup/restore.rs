@@ -99,18 +99,20 @@ fn wanted(
 }
 
 /// Loads again the workspaces of `recent` that `config` asks for, newest first, `max_concurrent`
-/// at a time. `busy` is asked before each load: a node that has become busy loads no more.
+/// at a time. `busy` is asked before each load: a node that has become busy loads no more. It may
+/// wait first for the load of the one before to be over.
 /// `load` brings one workspace up, and says whether it did; `report` hears of every outcome.
-pub async fn restore<L, Fut>(
+pub async fn restore<L, Fut, Busy>(
     config: &WarmupConfig,
     recent: &RecentWorkspaces,
     now_ms: u64,
-    busy: impl Fn() -> bool,
+    busy: impl Fn() -> Busy,
     load: L,
     report: impl Fn(&Recent, Outcome),
 ) where
     L: Fn(Recent) -> Fut,
     Fut: Future<Output = anyhow::Result<Ahead>>,
+    Busy: Future<Output = bool>,
 {
     if !config.after_restart {
         return;
@@ -123,7 +125,7 @@ pub async fn restore<L, Fut>(
         .for_each_concurrent(config.max_concurrent.max(1), |entry| async move {
             let outcome = if !entry.root.exists() {
                 Outcome::Skipped(Skip::Missing)
-            } else if busy() {
+            } else if busy().await {
                 Outcome::Skipped(Skip::Busy)
             } else {
                 let started = Instant::now();

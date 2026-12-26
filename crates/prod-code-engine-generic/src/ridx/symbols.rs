@@ -14,7 +14,8 @@
 //! rest only when none of these matches. A match needs no more than the letters in their order,
 //! so `platform` gave the crate `rustls_platform_verifier` and left the function `platform` out.
 //! In prod-code itself 1068 of 8756 function names were not found. A path (`::platform`) is
-//! searched among all kinds, and has 962 of them.
+//! searched among all kinds, and has 962 of them. Since 0.6.0 ridx lists the items of the name
+//! first itself, and is not asked twice.
 //!
 //! Only functions, constants and statics are added. A variant or a field that has the name of a
 //! type would be a second owner of what is looked up as `Type::member`.
@@ -28,6 +29,15 @@ use crate::engine::GenericLspEngine;
 
 /// Methods, functions, statics and constants, as LSP numbers them.
 const ADDED: [u64; 4] = [6, 12, 13, 14];
+
+/// Whether a search lists the items of the name itself. It does since 0.6.0, which is told by an
+/// option that came with it.
+fn lists_items_of_the_name(capabilities: &Value) -> bool {
+    super::level(
+        capabilities,
+        "/experimental/ridx/initializationOptions/checkOnSave",
+    ) >= 1
+}
 
 /// The name that a search for symbols asks for: not a path, not a part of the dependencies.
 fn searched_name<'a>(method: &str, params: &'a Value) -> Option<&'a str> {
@@ -69,9 +79,13 @@ impl GenericLspEngine {
         timeout: Duration,
     ) -> Result<Value> {
         let mut answer = self.exchange(method, params, timeout).await?;
+        if self.config.is_ridx() {
+            self.name_files_below_the_root(&mut answer);
+        }
         let name = searched_name(method, params).filter(|_| self.config.is_ridx());
         let root = Url::from_directory_path(&self.workspace_root);
         if let (Some(name), Ok(root)) = (name, root)
+            && !self.caps_satisfy(lists_items_of_the_name).await
             && let Some(found) = answer.get_mut("result").and_then(Value::as_array_mut)
         {
             let mut path = params.clone();

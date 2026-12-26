@@ -180,11 +180,15 @@ while True:
         # FAKE_EMPTY: a server whose index has nothing to show, however long it has run.
         send({"jsonrpc": "2.0", "id": message["id"], "result": found if INDEXED[0] and not os.environ.get("FAKE_EMPTY") else []})
     elif method == "textDocument/rename":
-        # Rust Intelligence's rename: the edit, and behind it a warning about the places it left.
+        # Rust Intelligence's rename: the edit, and behind it a warning for each line of
+        # FAKE_RENAME_LEFT about places it left. FAKE_RENAME_ERROR: a refusal.
+        if os.environ.get("FAKE_RENAME_ERROR"):
+            send({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32803, "message": os.environ["FAKE_RENAME_ERROR"]}})
+            continue
         send({"jsonrpc": "2.0", "id": message["id"], "result": {"changes": {}}})
-        if os.environ.get("FAKE_RENAME_LEFT"):
+        for left in os.environ.get("FAKE_RENAME_LEFT", "").splitlines():
             send({"jsonrpc": "2.0", "method": "window/logMessage", "params": {"type": 2, "message": "not about the rename"}})
-            send({"jsonrpc": "2.0", "method": "window/showMessage", "params": {"type": 2, "message": os.environ["FAKE_RENAME_LEFT"]}})
+            send({"jsonrpc": "2.0", "method": "window/showMessage", "params": {"type": 2, "message": left}})
     elif method == "textDocument/references":
         send({"jsonrpc": "2.0", "id": message["id"], "result": []})
     elif method == "textDocument/hover" and os.environ.get("FAKE_COLLIDE"):
@@ -3479,11 +3483,17 @@ fn started_as_ridx(dir: &Path) -> String {
 
 /// A fake Rust Intelligence: `experimental.ridx` capabilities with `methods`.
 fn ridx_config(script: &Path, methods: serde_json::Value) -> GenericLspConfig {
+    let ridx = serde_json::json!({ "methods": methods, "requestOptions": { "minVersion": 1 } });
+    ridx_config_declaring(script, ridx)
+}
+
+/// One with `ridx` as its `experimental.ridx`.
+fn ridx_config_declaring(script: &Path, ridx: serde_json::Value) -> GenericLspConfig {
     let mut c = config(script);
     let caps = serde_json::json!({ "result": { "capabilities": {
         "hoverProvider": true,
         "diagnosticProvider": { "interFileDependencies": true },
-        "experimental": { "ridx": { "methods": methods, "requestOptions": { "minVersion": 1 } } },
+        "experimental": { "ridx": ridx },
     }}});
     c.env
         .insert("FAKE_INITIALIZE_RESPONSE".to_string(), caps.to_string());

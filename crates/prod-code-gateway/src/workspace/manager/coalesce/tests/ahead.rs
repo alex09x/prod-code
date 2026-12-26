@@ -51,6 +51,31 @@ async fn a_workspace_of_another_engine_is_left_as_it_is() {
     );
 }
 
+/// The warm-up unloaded the workspace that it had just prepared, to load an older one.
+#[tokio::test]
+async fn an_engine_that_is_idle_is_not_unloaded_for_a_load_nobody_asked_for() {
+    let temp = tempfile::tempdir().unwrap();
+    let full = crate::admission::Admission::with_probe(
+        crate::admission::scripted_probe(vec![(0, 100)]),
+        2048,
+        std::time::Duration::ZERO,
+    );
+    let manager = Arc::new(WorkspaceManager::with_admission(Arc::new(full)));
+    let idle = workspace(&temp.path().join("idle"), "rust");
+    idle.last_used.store(1, Ordering::Relaxed);
+    manager.insert_ready_for_test(Arc::clone(&idle)).await;
+
+    let older = temp.path().join("older");
+    let refused = manager.load_ahead(&older, "rust").await.unwrap_err();
+    let refused = refused.downcast_ref::<crate::admission::CapacityRefused>();
+    assert_eq!(refused.map(|refused| refused.reclaimed), Some(0));
+    assert_eq!(manager.loaded_count().await, 1);
+    assert!(!idle.unloaded.load(Ordering::SeqCst));
+    // A request that needs the memory does unload it.
+    assert!(manager.get_or_load(&older, "rust").await.is_err());
+    assert_eq!(manager.loaded_count().await, 0);
+}
+
 #[tokio::test]
 async fn a_root_that_is_loading_is_left_to_its_leader() {
     let temp = tempfile::tempdir().unwrap();

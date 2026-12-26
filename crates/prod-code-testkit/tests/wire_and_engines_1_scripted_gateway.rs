@@ -262,6 +262,7 @@ async fn lsp_requests_are_counted_notifications_are_shown_and_initialize_is_buil
     assert_eq!(
         *seen.lock().unwrap(),
         vec![
+            ("prod-code/capabilities".to_string(), json!({})),
             ("textDocument/didOpen".to_string(), json!({"x": 1})),
             ("initialized".to_string(), Value::Null),
             ("textDocument/hover".to_string(), json!({"p": 1})),

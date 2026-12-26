@@ -14,8 +14,9 @@ use std::path::Path;
 
 use super::resolve_file_path;
 use super::symbols::{
-    SymbolHit, bare_symbol_name, match_rank, qualifier_matches, symbol_search_across_projects,
-    type_members, unindexed_declarations, unindexed_members, while_listing, while_reading,
+    RemoteSources, SymbolHit, bare_symbol_name, is_use_declaration, match_rank, qualifier_matches,
+    symbol_search_across_projects, type_members, unindexed_declarations, unindexed_members,
+    while_listing, while_reading,
 };
 use crate::protocol::McpToolCallResult;
 
@@ -100,6 +101,7 @@ pub(crate) async fn search_ranked_symbols(
         }
         exact_match = hits.iter().any(|h| bare_symbol_name(&h.name) == name);
     }
+    drop_reexports(&mut hits);
     let (omitted_fuzzy, all_fuzzy) = rank_symbol_hits(query, &mut hits);
     Ok(RankedSymbolSearch {
         hits,
@@ -165,6 +167,27 @@ pub(crate) async fn handle_symbols(
 
 /// How many hits `code_symbols` asks the server for before ranking them.
 const SYMBOL_CANDIDATES: usize = 100;
+
+/// Rust Intelligence lists a `pub use` of an item as one more item of its kind, in the module that
+/// has it or in a place like `app::{use#2}` that nobody can write. It goes when the item itself is
+/// there.
+fn drop_reexports(hits: &mut Vec<SymbolHit>) {
+    let mut times: std::collections::HashMap<&str, usize> = Default::default();
+    for hit in hits.iter() {
+        *times.entry(&hit.name).or_default() += 1;
+    }
+    let is_use = |hit: &SymbolHit| {
+        times[hit.name.as_str()] > 1
+            && hit.path.extension().is_some_and(|ext| ext == "rs")
+            && ((hit.container.as_deref()).is_some_and(|path| path.contains("{use#"))
+                || is_use_declaration(&hit.path, &RemoteSources::new(), hit.line))
+    };
+    let uses: Vec<bool> = hits.iter().map(is_use).collect();
+    let items = hits.iter().zip(&uses).filter(|(_, is_use)| !**is_use);
+    let items: std::collections::HashSet<String> = items.map(|(hit, _)| hit.name.clone()).collect();
+    let mut uses = uses.into_iter();
+    hits.retain(|hit| !uses.next().unwrap_or_default() || !items.contains(&hit.name));
+}
 
 fn rank_symbol_hits(query: &str, hits: &mut Vec<SymbolHit>) -> (usize, bool) {
     hits.sort_by_key(|hit| match_rank(&hit.name, query));

@@ -307,6 +307,73 @@ async fn expired_multi_target_deadline_returns_partial_guidance_without_querying
     assert!(all_locs.is_empty());
 }
 
+/// The first answer of Rust Intelligence has the uses of one crate. A file that several tests take
+/// in with `mod` has some in each of them, and another Cargo workspace has a server of its own.
+#[tokio::test]
+async fn every_crate_that_has_the_declaring_file_is_asked_for_its_uses() {
+    use prod_code_testkit::{ScriptedGateway, Workspace, answers};
+    let use_it = "fn f() { crate::a::take(); }\n";
+    let more = format!("{use_it}{use_it}{use_it}");
+    let ws = Workspace::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n[workspace]\nexclude = [\"fuzz\"]\n",
+        ),
+        ("src/a.rs", "pub fn take() {}\n"),
+        ("src/b.rs", use_it),
+        ("src/c.rs", use_it),
+        (
+            "fuzz/Cargo.toml",
+            "[package]\nname = \"fuzz\"\nversion = \"0.1.0\"\n[workspace]\n",
+        ),
+        ("fuzz/src/main.rs", &more),
+    ]);
+    let (a, b, fuzz) = (
+        ws.path("src/a.rs"),
+        ws.path("src/b.rs"),
+        ws.path("fuzz/src/main.rs"),
+    );
+    for (capabilities, asked) in [
+        (
+            answers::ridx_capabilities(),
+            vec!["a.rs", "c.rs", "main.rs"],
+        ),
+        (serde_json::Value::Null, vec!["a.rs", "c.rs", "main.rs"]),
+    ] {
+        let at = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (seen, a, b, fuzz) = (at.clone(), a.clone(), b.clone(), fuzz.clone());
+        let gateway = ScriptedGateway::start(move |method, params| match method {
+            "prod-code/capabilities" => capabilities.clone(),
+            "textDocument/references" => {
+                let uri = params["textDocument"]["uri"].as_str().unwrap().to_string();
+                let is_in_fuzz = uri.contains("/fuzz/");
+                seen.lock()
+                    .unwrap()
+                    .push(uri.rsplit('/').next().unwrap().to_string());
+                match is_in_fuzz {
+                    true => answers::locations(&fuzz, &[(1, 20), (2, 20), (3, 20)]),
+                    false => answers::locations(&b, &[(1, 20)]),
+                }
+            }
+            "textDocument/definition" => answers::locations(&a, &[(1, 8)]),
+            _ => serde_json::Value::Null,
+        })
+        .await;
+        let args = serde_json::json!({ "path": "src/a.rs", "line": 1, "character": 8 });
+        let result = super::handle_references(gateway.addr(), &ws.root(), &args)
+            .await
+            .unwrap();
+        let crate::protocol::McpContentItem::Text { text } = &result.content[0];
+        assert!(text.contains("src/b.rs:1:20"), "{text}");
+        // One use in each file of the other workspace was all that was told of it.
+        let of_fuzz = (1..=3).all(|line| text.contains(&format!("fuzz/src/main.rs:{line}:20")));
+        assert!(of_fuzz, "{text}");
+        let mut at = at.lock().unwrap().clone();
+        at.sort();
+        assert_eq!(at, asked, "{text}");
+    }
+}
+
 /// A cold Swift server can take the whole budget on its first answer, so the scan starts with
 /// none left. The declaring file's own uses are still recorded from its text, as they are when
 /// there is time (#1135); before, the answer was "No references found" with a call two screens

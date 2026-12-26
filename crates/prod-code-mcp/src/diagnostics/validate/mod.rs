@@ -13,8 +13,10 @@ pub mod batch;
 mod budget;
 mod created_modules;
 mod engine;
+mod moved;
 mod progress;
 pub mod single;
+mod uncompiled;
 
 #[cfg(test)]
 mod baseline_tests;
@@ -24,5 +26,6 @@ mod progress_tests;
 mod tests;
 
 pub use batch::*;
+pub(crate) use moved::{NOT_LOOKED_FOR, places_left_behind};
 pub use progress::ValidationProgress;
 pub use single::*;

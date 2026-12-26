@@ -71,9 +71,8 @@ pub async fn inline_parameter(
         if !body[at..].starts_with(function.as_str())
             || body[at + function.len()..].starts_with(is_ident)
         {
-            unmatched.push(format!(
-                "{site} (the analyzer places `{function}` here, but the file says otherwise)"
-            ));
+            let why = crate::signature::not_the_name(&body, at, &function);
+            unmatched.push(format!("{site} ({why})"));
             continue;
         }
         let same_file = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()) == canonical;

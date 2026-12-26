@@ -250,11 +250,14 @@ async fn a_sync_reaches_the_servers_whose_root_holds_the_files() {
     let servers = EditorServers::default();
     let (app_tx, mut app_rx) = rapidfire::mpsc::bounded(8);
     let (other_tx, mut other_rx) = rapidfire::mpsc::bounded(8);
-    let app = servers.register(PathBuf::from("/srv/workspaces/app"), app_tx, WRITE_BUDGET);
+    let files = crate::workspace::ServerFiles::default;
+    let app_root = PathBuf::from("/srv/workspaces/app");
+    let app = servers.register(app_root, app_tx, WRITE_BUDGET, files());
     let _other = servers.register(
         PathBuf::from("/srv/workspaces/other"),
         other_tx,
         WRITE_BUDGET,
+        files(),
     );
     assert_eq!(servers.count(), 2);
     servers
@@ -284,7 +287,8 @@ async fn a_full_registration_retires_without_delaying_a_healthy_target() {
     let servers = EditorServers::default();
     let root = PathBuf::from("/srv/workspaces/app");
     let (lagging_tx, _lagging_rx) = rapidfire::mpsc::bounded(1);
-    let mut lagging = servers.register(root.clone(), lagging_tx.clone(), WRITE_BUDGET);
+    let files = crate::workspace::ServerFiles::default;
+    let mut lagging = servers.register(root.clone(), lagging_tx.clone(), WRITE_BUDGET, files());
     lagging_tx
         .try_send(PendingServerFrame {
             body: "held".to_string(),
@@ -292,7 +296,7 @@ async fn a_full_registration_retires_without_delaying_a_healthy_target() {
         })
         .unwrap();
     let (healthy_tx, mut healthy_rx) = rapidfire::mpsc::bounded(1);
-    let _healthy = servers.register(root.clone(), healthy_tx, WRITE_BUDGET);
+    let _healthy = servers.register(root.clone(), healthy_tx, WRITE_BUDGET, files());
 
     servers
         .notify(&[(root.join("src/lib.rs"), WatchedChange::Changed)])

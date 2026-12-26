@@ -58,12 +58,21 @@ async fn on_text(
 ) -> Option<(DiagnosticsReport, String)> {
     session.open_text(file, &text).await.ok()?;
     let uri = session.uri_for(file).ok()?;
-    let query_params = serde_json::json!({ "textDocument": { "uri": uri } });
+    let mut query_params = serde_json::json!({ "textDocument": { "uri": uri } });
+    let rust = file.extension().is_some_and(|ext| ext == "rs");
+    if rust {
+        query_params["prodCodeTimeoutMs"] = RUST_BASELINE_WAIT_MS.into();
+    }
     let result = match session
         .query(file, "textDocument/diagnostic", query_params.clone())
         .await
     {
         Ok(r) => r,
+        // The compiler had its time, and there is none left for a second one.
+        Err(err) if rust && err.to_string().contains("waiting for compiler diagnostics") => {
+            tracing::warn!(error = %err, file = %file.display(), "no diagnostics of the text before");
+            return None;
+        }
         Err(err) => {
             tracing::warn!(
                 error = %err,
@@ -99,12 +108,13 @@ pub async fn diagnostics(
     ensure_source_file(file)?;
     let mut session = LspSession::open(remote, root, Some(file)).await?;
     let uri = session.uri_for(file)?;
+    let mut params = serde_json::json!({ "textDocument": { "uri": uri } });
+    if file.extension().is_some_and(|ext| ext == "rs") {
+        // Behind an edit the compile waits for the run of the index, 16 s and more.
+        params["prodCodeTimeoutMs"] = RUST_COMPILE_WAIT_MS.into();
+    }
     let result = session
-        .query(
-            file,
-            "textDocument/diagnostic",
-            serde_json::json!({ "textDocument": { "uri": uri } }),
-        )
+        .query(file, "textDocument/diagnostic", params)
         .await?;
     session.close().await;
     let mut report = parse_items(&display(root, file), &result);
@@ -123,6 +133,8 @@ pub async fn diagnostics(
 /// How long the node may compile a Rust package for the diagnostics of a proposal. A client
 /// gives up on a tool after 150 s.
 pub(super) const RUST_COMPILE_WAIT_MS: u64 = 95_000;
+/// The same for the text before it, which is compiled after the proposal.
+const RUST_BASELINE_WAIT_MS: u64 = 45_000;
 
 /// The diagnostics `file` had with `text`, its content before a proposal.
 async fn before_edit(

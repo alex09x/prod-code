@@ -4799,7 +4799,7 @@ async fn a_module_moves_with_its_files_and_every_path_to_it() {
     };
     assert_eq!(
         text_of("src/lib.rs"),
-        "pub mod a;\npub mod c;\n\nuse crate::a::{ uses};\nuse crate::c::b;\n\npub fn top() -> u32 {\n    b::inner() + crate::c::b::inner() + uses()\n}\n"
+        "pub mod a;\npub mod c;\n\nuse crate::a::{uses};\nuse crate::c::b;\n\npub fn top() -> u32 {\n    b::inner() + crate::c::b::inner() + uses()\n}\n"
     );
     assert_eq!(
         text_of("src/a.rs"),

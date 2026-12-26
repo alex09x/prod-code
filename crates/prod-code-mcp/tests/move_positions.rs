@@ -166,7 +166,8 @@ async fn move_genuinely_stale_reference_still_refuses_every_write() {
         .await;
         let target = ws.path("src/quote_feed_types.rs");
         let expected = format!(
-            "src/quote_feed.rs:{stale_line}:8 (the analyzer places `QuoteFeedState` here, but the file says otherwise)"
+            "src/quote_feed.rs:{stale_line}:8 (the analyzer places `QuoteFeedState` here, and the \
+             file has `unrelated`: another name for it, or the file has changed)"
         );
         let dry = move_item(
             remote.addr(),

@@ -14,6 +14,8 @@ mod boundaries;
 mod cases;
 #[path = "rust_move_preservation/links.rs"]
 mod links;
+#[path = "rust_move_preservation/other_names.rs"]
+mod other_names;
 #[path = "rust_move_preservation/owners.rs"]
 mod owners;
 #[path = "rust_move_preservation/ownership_bindings.rs"]
