@@ -24,11 +24,8 @@ use crate::cluster::{Endpoint, NodePolicy, PinMode};
 async fn issue_2266_a_refused_pinned_address_falls_back_to_the_other_pinned_address() {
     let (_dir, root) = checkout(&[]);
     let pinned = FakeGateway::start(Kind::Current).await;
-    // A port nothing listens on: the first pinned address refuses the connection.
-    let refused = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap()
-    };
+    // The first pinned address refuses the connection.
+    let (refused, _port) = super::refusing::address();
     let policy = NodePolicy {
         mode: PinMode::Strict,
         endpoints: vec![Endpoint {

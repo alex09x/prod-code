@@ -14,7 +14,7 @@ use std::path::Path;
 use anyhow::{Result, anyhow};
 
 use super::discover::node_status;
-use super::placement::{load_placement, placement_path, save_placement};
+use super::placement::{PlacementStore, placement_path};
 use super::rebalance::evaluate_cluster_rebalance_with;
 use super::selection::{
     RESTART_RETRIES, RESTART_WAIT, choose_best_node, is_alive, node_fits, os_name, prefer_non_mac,
@@ -70,19 +70,17 @@ pub async fn pick_node_with(
     os: Option<&str>,
     placement_file: Option<&Path>,
 ) -> Result<SocketAddr> {
+    // The probes below take seconds. Each change is made to the file as it is then.
+    let store = placement_file.map_or_else(PlacementStore::default, PlacementStore::at);
     #[cfg(unix)]
     {
-        let store = placement_file.map(super::PlacementStore::at);
-        let previous = store.as_ref().and_then(|s| s.remembered(workspace_name));
+        let previous = store.remembered(workspace_name);
         if let Some(selected) =
             super::coordinator::choose(nodes, workspace_name, engine, os, previous).await?
         {
             // One node is no choice, and may be named for this command alone.
-            if nodes.len() > 1
-                && previous != Some(selected)
-                && let Some(s) = store
-            {
-                s.remember(workspace_name, selected);
+            if nodes.len() > 1 && previous != Some(selected) {
+                store.remember(workspace_name, selected);
             }
             return Ok(selected);
         }
@@ -98,8 +96,7 @@ pub async fn pick_node_with(
         if nodes.is_empty() {
             return Err(anyhow!("no gateway addresses given"));
         }
-        let mut placement = placement_file.map(load_placement).unwrap_or_default();
-        if let Some(remembered) = placement.workspaces.get(workspace_name).copied() {
+        if let Some(remembered) = store.remembered(workspace_name) {
             if nodes.contains(&remembered) {
                 let mut still_fits = node_fits(remembered, engine, os).await;
                 // A node that does not answer at all may be restarting: ask again before moving.
@@ -129,12 +126,7 @@ pub async fn pick_node_with(
                         .await
                         .filter(|(node, _)| nodes.contains(node))
                         {
-                            if let Some(path) = placement_file {
-                                placement
-                                    .workspaces
-                                    .insert(workspace_name.to_string(), better);
-                                save_placement(path, &placement);
-                            }
+                            store.remember(workspace_name, better);
                             return Ok(better);
                         }
                     }
@@ -144,10 +136,7 @@ pub async fn pick_node_with(
                 }
             }
             // Node is absent or unviable: evict stale placement entry.
-            if let Some(path) = placement_file {
-                placement.workspaces.remove(workspace_name);
-                save_placement(path, &placement);
-            }
+            store.forget(workspace_name);
         }
         // Prefer the least congested compatible worker. Only configured endpoints qualify.
         let mut candidates = Vec::new();
@@ -189,12 +178,7 @@ pub async fn pick_node_with(
             candidates.retain(|(c, _)| !on_macos.contains(c));
         }
         if let Some(chosen) = choose_best_node(&candidates) {
-            if let Some(path) = placement_file {
-                placement
-                    .workspaces
-                    .insert(workspace_name.to_string(), chosen);
-                save_placement(path, &placement);
-            }
+            store.remember(workspace_name, chosen);
             return Ok(chosen);
         }
         let error = match (os, engine) {

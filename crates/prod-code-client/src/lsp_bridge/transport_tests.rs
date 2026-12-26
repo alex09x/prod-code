@@ -55,10 +55,6 @@ async fn stdout_task_tracks_encoding_pending_requests_pongs_and_disconnect() {
         rx,
         files,
         None,
-        prod_code_mcp::sync::WorkspaceIdentity {
-            name: "fixture-stdout".into(),
-            base: None,
-        },
         Arc::new(tokio::sync::Mutex::new(tokio::io::stdout())),
         pending.clone(),
         ping.clone(),
@@ -102,18 +98,10 @@ async fn stdout_task_reports_eof_after_a_redirect() {
         temp.path(),
         temp.path(),
     ));
-    let identity = prod_code_mcp::sync::WorkspaceIdentity {
-        name: format!(
-            "fixture-redirect-{}",
-            temp.path().file_name().unwrap().to_string_lossy()
-        ),
-        base: None,
-    };
     let (task, closed) = spawn_editor_stdout_task(
         rx,
         files,
         None,
-        identity,
         Arc::new(tokio::sync::Mutex::new(tokio::io::stdout())),
         Arc::new(tokio::sync::Mutex::new(vec![])),
         Arc::new(AtomicBool::new(false)),

@@ -279,11 +279,7 @@ async fn issue_1330_portable_parent_excludes_independent_child_module() {
 }
 
 async fn os_probe_error(multiple: bool) {
-    // A bound, non-listening socket can silently drop SYNs on macOS.
-    // Close a freshly assigned listener to get an actual connection refusal.
-    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = socket.local_addr().unwrap();
-    drop(socket);
+    let (addr, _port) = super::super::refusing::address();
     let nodes = if multiple {
         vec![addr, addr]
     } else {

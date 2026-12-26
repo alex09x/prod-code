@@ -164,14 +164,7 @@ impl LspSession {
                         .with_context(|| {
                             format!("redirect target resolved to no addresses: {target_addr}")
                         })?;
-                    let ws_name = identity.base.as_deref().unwrap_or(&identity.name);
-                    let placement_key = match engine {
-                        Some(eng) if engine != crate::sync::expected_engine(&root) => {
-                            format!("{ws_name}#{eng}")
-                        }
-                        _ => ws_name.to_string(),
-                    };
-                    crate::cluster::remember_placement(&placement_key, remote);
+                    crate::cluster::PlacementStore::user().remember_move(&root, engine, remote);
                     continue;
                 }
                 Some(Ok(WireMessage::Disconnect { reason })) => {
@@ -200,6 +193,7 @@ impl LspSession {
             }),
             refreshed: None,
             index_gated: handshake.index_gated,
+            follows_moves: false,
         };
         // Files the gateway lost from its copy (#262) that the sync above did not carry: the
         // next sync sends them again.

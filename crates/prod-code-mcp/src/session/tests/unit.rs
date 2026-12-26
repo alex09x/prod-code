@@ -52,6 +52,7 @@ async fn raw_session(reply: serde_json::Value) -> LspSession {
         engine_loaded: None,
         refreshed: None,
         index_gated: false,
+        follows_moves: false,
     }
 }
 
@@ -84,6 +85,7 @@ async fn raw_session_disconnect(reason: &'static str) -> LspSession {
         engine_loaded: None,
         refreshed: None,
         index_gated: false,
+        follows_moves: false,
     }
 }
 
@@ -175,6 +177,7 @@ fn only_the_notes_of_reported_work_are_kept_once_a_tool_has_its_answer() {
             for_ms: 3000,
             unreported: false,
             not_indexed: None,
+            early: None,
         },
     );
     retain_busy_indexing_notes(&root);
@@ -196,6 +199,31 @@ fn only_the_notes_of_reported_work_are_kept_once_a_tool_has_its_answer() {
     let kept = super::super::types::take_indexing_notes(&root);
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert!(kept[0].not_indexed.is_some() && !kept[0].is_busy());
+
+    // A change that an answer did not wait for is named under it, once for several questions.
+    let mut early = Busy::unreported(3000);
+    early.unreported = false;
+    early.early = Some("src/a.rs changed".to_string());
+    record_indexing_note(&root, &early);
+    record_indexing_note(&root, &early);
+    retain_busy_indexing_notes(&root);
+    let kept = super::super::types::take_indexing_notes(&root);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(kept[0].early && !kept[0].is_busy(), "{kept:?}");
+    assert_eq!(kept[0].text, "src/a.rs changed");
+
+    // Uses in a target without an index can be missing from such an answer as well.
+    early.not_indexed = Some(prod_code_protocol::readiness::NotIndexed {
+        targets: "`b` of b".to_string(),
+        ..Default::default()
+    });
+    record_indexing_note(&root, &early);
+    let both = super::super::types::take_indexing_notes(&root);
+    let told: Vec<_> = both
+        .iter()
+        .map(|note| (note.early, note.not_indexed.is_some()))
+        .collect();
+    assert_eq!(told, [(true, false), (false, true)]);
 
     // Nothing recorded, or only the silent kind: nothing is left, and nothing fails.
     retain_busy_indexing_notes(&root);

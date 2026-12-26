@@ -86,9 +86,10 @@ pub(super) fn declaration(
     let Some(item) = name.syntax().parent() else {
         return Ok(None);
     };
-    let batch = crate::tools::batch::in_definition_batch();
-    let is_type = batch && (ast::Struct::can_cast(item.kind()) || ast::Enum::can_cast(item.kind()));
-    if !is_type && !ast::Fn::can_cast(item.kind()) {
+    // An item found by its name is its own definition. Asked by a position alone, the server
+    // decides. Only a method in the `impl` of a trait is not sent to the trait.
+    let found = expected.is_some() && is_item(item.kind());
+    if !found && !ast::Fn::can_cast(item.kind()) {
         return Ok(None);
     }
     if let Some(wanted) = expected {
@@ -98,20 +99,24 @@ pub(super) fn declaration(
             path.display()
         );
     }
-    // A free function (including a test) is its own definition. Associated
-    // items and trait signatures still need the normal owner resolution.
-    let free_function = ast::Fn::can_cast(item.kind())
-        && item.parent().is_some_and(|scope| {
-            ast::SourceFile::can_cast(scope.kind()) || ast::ItemList::can_cast(scope.kind())
-        });
-    let named_item = batch && expected.is_some() && (is_type || free_function);
-    if !named_item && !concrete_method(&item) {
+    if !found && !concrete_method(&item) {
         return Ok(None);
     }
     Ok(Some(Declaration {
         text,
         range: item.text_range(),
     }))
+}
+
+fn is_item(kind: ra_ap_syntax::SyntaxKind) -> bool {
+    ast::Fn::can_cast(kind)
+        || ast::Struct::can_cast(kind)
+        || ast::Enum::can_cast(kind)
+        || ast::Union::can_cast(kind)
+        || ast::Trait::can_cast(kind)
+        || ast::TypeAlias::can_cast(kind)
+        || ast::Const::can_cast(kind)
+        || ast::Static::can_cast(kind)
 }
 
 fn concrete_method(item: &ra_ap_syntax::SyntaxNode) -> bool {

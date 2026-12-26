@@ -46,7 +46,7 @@ mod typescript_exports_tests;
 
 pub use matching::DEFAULT_AMBIGUOUS_CANDIDATE_LIMIT;
 pub use resolve::{resolve_symbol, resolve_symbol_candidates};
-pub use search::workspace_symbol_search;
+pub use search::{while_reading, workspace_symbol_search};
 pub use types::SymbolHit;
 
 #[allow(unused_imports)]

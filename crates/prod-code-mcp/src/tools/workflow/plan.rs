@@ -104,6 +104,12 @@ pub(super) enum ConditionStatus {
 }
 
 impl Plan {
+    /// Whether nothing is written from what the steps find. A preview is an edit as well: its
+    /// places come from earlier steps, and its diff is there to be applied.
+    pub(super) fn only_reads(&self) -> bool {
+        !self.apply && self.steps.iter().all(|step| step.tool != "preview")
+    }
+
     pub fn parse(args: Value) -> Result<Self> {
         if serde_json::to_vec(&args)?.len() > 65_536 {
             bail!("workflow input exceeds 65536 bytes");

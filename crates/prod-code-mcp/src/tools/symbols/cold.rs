@@ -12,7 +12,7 @@
 //! top-level declaration in the sources (#2115).
 
 use super::across_projects::read_name_scan_text;
-use super::declared_at::scan_timeout_fallback_declarations;
+use super::declared_at::{Ranked, scan_declarations};
 use super::types::SymbolHit;
 use std::path::Path;
 
@@ -67,19 +67,25 @@ pub(super) async fn sole_declaration_while_loading(root: &Path, name: &str) -> O
         .flatten()
 }
 
+/// Whether the declarations found so far show that no more of them will name just one.
+fn proves_nothing([of_the_name, items, rest]: &Ranked) -> bool {
+    of_the_name.len() > 1 || of_the_name.len() + items.len() + rest.len() >= SCAN_CAP
+}
+
 /// The one declaration of exactly `name` in the checkout's sources, when it is the only one and
-/// stands at the top of its file. A member, a field, a nested binding or a second candidate is
-/// left to the server, whose kinds, owners and ranking the sources do not give.
+/// stands at the top of its file. In Rust a bare name means an item, whatever variables and fields
+/// have it too, and the index lists none of these. A member, a field, a nested binding or a second
+/// candidate is left to the server, whose kinds, owners and ranking the sources do not give.
 pub(super) fn sole_top_level_declaration(root: &Path, name: &str) -> Option<SymbolHit> {
-    let hits = scan_timeout_fallback_declarations(root, name, None, SCAN_CAP);
-    if hits.len() >= SCAN_CAP {
+    let found = scan_declarations(root, name, None, SCAN_CAP, proves_nothing)?;
+    if proves_nothing(&found) {
         return None;
     }
-    let mut exact = hits.into_iter().filter(|hit| hit.name == name);
-    let only = exact.next()?;
-    if exact.next().is_some() {
-        return None;
-    }
+    let [mut meant, _, mut rest] = found;
+    let is_rust = |hit: &SymbolHit| hit.path.extension().is_some_and(|is| is == "rs");
+    rest.retain(|hit| hit.name == name && (meant.is_empty() || !is_rust(hit)));
+    meant.extend(rest);
+    let only = meant.pop().filter(|_| meant.is_empty())?;
     let text = read_name_scan_text(&only.path)?;
     let line = text.lines().nth((only.line as usize).checked_sub(1)?)?;
     is_top_level_declaration(line, (only.col as usize).checked_sub(1)?).then_some(only)
@@ -143,6 +149,26 @@ mod tests {
         assert_eq!((hit.path, hit.line, hit.col), (file, 1, 10));
     }
 
+    /// The answer of the server waits for the scan, so a common name must not have every file read.
+    #[test]
+    fn a_scan_ends_where_no_name_can_be_the_only_one() {
+        for first in [
+            "pub fn name() {}\npub fn name() {}\n",
+            &"    let name = 1;\n".repeat(SCAN_CAP),
+        ] {
+            let dir = tempfile::Builder::new().prefix("cold").tempdir().unwrap();
+            std::fs::write(dir.path().join("a.rs"), first).unwrap();
+            std::fs::write(dir.path().join("b.rs"), "pub fn name() {}\n").unwrap();
+            let hits = scan_declarations(dir.path(), "name", None, SCAN_CAP, proves_nothing);
+            let hits = hits.expect("in time").concat();
+            assert!(
+                hits.iter().all(|hit| hit.path.ends_with("a.rs")),
+                "{hits:?}"
+            );
+            assert!(sole_top_level_declaration(dir.path(), "name").is_none());
+        }
+    }
+
     #[test]
     fn a_name_declared_twice_or_only_as_a_member_is_left_to_the_server() {
         let dir = tempfile::Builder::new().prefix("cold").tempdir().unwrap();
@@ -157,14 +183,20 @@ mod tests {
         std::fs::write(src.join("b.rs"), "pub fn record(y: &str) {}\n").unwrap();
         std::fs::write(
             src.join("c.rs"),
-            "pub struct Alpha;\nimpl Alpha {\n    pub fn run(&self) {}\n}\npub fn lonely() {}\n",
+            "pub struct Alpha;\nimpl Alpha {\n    pub fn run(&self) {}\n    fn all() { let lonely = 1; }\n}\npub fn lonely() {}\n",
         )
         .unwrap();
 
         assert!(sole_top_level_declaration(dir.path(), "record").is_none());
         assert!(sole_top_level_declaration(dir.path(), "run").is_none());
         let hit = sole_top_level_declaration(dir.path(), "lonely").expect("one top-level fn");
-        assert_eq!((hit.line, hit.col), (5, 8));
+        assert_eq!((hit.line, hit.col), (6, 8));
         assert!(hit.path.ends_with("src/c.rs"), "{}", hit.path.display());
+
+        // Other servers list the properties of the name too, and a rename must not choose.
+        let text =
+            "export function format() {}\nexport interface Options {\n  format: string;\n}\n";
+        std::fs::write(src.join("d.ts"), text).unwrap();
+        assert!(sole_top_level_declaration(dir.path(), "format").is_none());
     }
 }

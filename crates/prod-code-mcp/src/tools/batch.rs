@@ -13,16 +13,6 @@ use anyhow::Result;
 use std::net::SocketAddr;
 use std::path::Path;
 
-tokio::task_local! {
-    static DEFINITION_BATCH: ();
-}
-
-/// Only a definition batch splits its deadline between independent lookups.
-/// Keep this out of the public arguments and out of concurrent single calls.
-pub(super) fn in_definition_batch() -> bool {
-    DEFINITION_BATCH.try_with(|_| ()).is_ok()
-}
-
 /// Extracts requested symbol names from `symbols: [...]` (and/or `symbol`) in order (#1123).
 pub(crate) fn extract_batch_symbols(args: &serde_json::Value) -> Vec<String> {
     let mut out = Vec::new();
@@ -63,19 +53,15 @@ pub(crate) async fn execute_batch_symbols(
     base_args: serde_json::Value,
     symbols: &[String],
 ) -> Result<McpToolCallResult> {
-    let batch = run_symbol_batch(tool_name, base_args, symbols, |args| {
+    run_symbol_batch(tool_name, base_args, symbols, |args| {
         Box::pin(super::execution::execute_tool(
             remote,
             workspace_root,
             tool_name,
             args,
         ))
-    });
-    if tool_name == "code_definition" {
-        DEFINITION_BATCH.scope((), batch).await
-    } else {
-        batch.await
-    }
+    })
+    .await
 }
 
 async fn run_symbol_batch<F, Fut>(

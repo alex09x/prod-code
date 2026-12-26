@@ -78,11 +78,14 @@ pub(crate) async fn handle_references(
             text.trim()
         );
     }
-    let params = serde_json::json!({
-        "textDocument": { "uri": file_uri },
-        "position": { "line": line.saturating_sub(1), "character": character.saturating_sub(1) },
-        "context": { "includeDeclaration": include_decl }
-    });
+    let params = crate::tools::compile_gate::for_reading(
+        &file_path,
+        serde_json::json!({
+            "textDocument": { "uri": file_uri },
+            "position": { "line": line.saturating_sub(1), "character": character.saturating_sub(1) },
+            "context": { "includeDeclaration": include_decl }
+        }),
+    );
     let mut res = execute_lsp_query(
         remote,
         workspace_root,

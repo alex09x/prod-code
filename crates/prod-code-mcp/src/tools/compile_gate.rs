@@ -9,6 +9,7 @@
  */
 
 use anyhow::Result;
+use prod_code_protocol::readiness::{READING_ANY, READING_MEMBER};
 use std::net::SocketAddr;
 use std::path::Path;
 
@@ -32,6 +33,24 @@ pub(crate) fn resolve_file_path(workspace_root: &Path, path_str: &str) -> std::p
     } else {
         workspace_root.join(p)
     }
+}
+
+/// The parameters of a question about `file` whose answer is shown and nothing is written from. A
+/// Rust one may then be answered before the index has the latest changes.
+pub fn for_reading(file: &Path, params: serde_json::Value) -> serde_json::Value {
+    marked(file, params, true.into())
+}
+
+/// [`for_reading`] of a question that has often no answer, so that nothing is no reason to wait.
+pub(crate) fn for_reading_any(file: &Path, params: serde_json::Value) -> serde_json::Value {
+    marked(file, params, READING_ANY.into())
+}
+
+fn marked(file: &Path, mut params: serde_json::Value, how: serde_json::Value) -> serde_json::Value {
+    if crate::sync::engine_for_file(file) == Some("rust") {
+        params[READING_MEMBER] = how;
+    }
+    params
 }
 
 /// Helper to connect, initialize, and execute a targeted LSP request against the remote gateway.

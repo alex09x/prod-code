@@ -137,24 +137,65 @@ pub(crate) fn declared_at(line: &str, name: &str) -> Option<usize> {
     })
 }
 
+/// Whether the name at the 0-based column `col` of `line` is that of an item (`fn`, `struct`,
+/// `class`, `def`, a Go method) and not of a variable or a field.
+pub(crate) fn names_item(line: &str, col: usize) -> bool {
+    let before: String = line.chars().take(col).collect();
+    let before = before.trim_end();
+    let last = before
+        .rsplit(|c: char| c.is_whitespace() || c == '(')
+        .next();
+    let item = |word: &str| KEYWORDS.contains(&word) && !matches!(word, "var" | "let" | "val");
+    last.is_some_and(item) || (before.ends_with(')') && before.trim_start().starts_with("func"))
+}
+
 /// Scans local source files (including Rust) for exact or prefix declarations matching `name`
 /// when `workspace/symbol` reaches its primary timeout budget while an analyzer is still loading
 /// or contending on a lock (#1118).
+///
+/// Items come first, those of exactly this name before the others, and variables and fields fill
+/// what is left of `limit`: in the order of the files thirty `let platform` hid `fn platform`.
+/// `None` when the time was not enough to read every file.
 pub(crate) fn scan_timeout_fallback_declarations(
     root: &Path,
     name: &str,
     hint: Option<&Path>,
     limit: usize,
-) -> Vec<SymbolHit> {
+) -> Option<Vec<SymbolHit>> {
+    let limit = limit.clamp(1, 50);
+    let found = scan_declarations(root, name, hint, limit, |[of_the_name, ..]| {
+        of_the_name.len() >= limit
+    });
+    Some(found?.into_iter().flatten().take(limit).collect())
+}
+
+/// The items of the name, the other items, and the rest.
+pub(super) type Ranked = [Vec<SymbolHit>; 3];
+
+/// How long the sources are read for a name. prod-code's own 2,700 files take less than a second.
+const SCAN_TIME: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The declarations in the files up to the one with which `is_enough` holds, at most `max_hits`
+/// of each rank. `None` when the time ends before: the one function found by then need not be the
+/// only one.
+pub(super) fn scan_declarations(
+    root: &Path,
+    name: &str,
+    hint: Option<&Path>,
+    max_hits: usize,
+    is_enough: impl Fn(&Ranked) -> bool,
+) -> Option<Ranked> {
+    let mut hits = Ranked::default();
     if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-        return Vec::new();
+        return Some(hits);
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    let max_hits = limit.clamp(1, 50);
-    let mut hits = Vec::new();
+    let deadline = std::time::Instant::now() + SCAN_TIME;
     for path in collect_candidate_files(root, hint, true) {
-        if std::time::Instant::now() >= deadline {
+        if is_enough(&hits) {
             break;
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
         }
         let Some(text) = read_name_scan_text(&path) else {
             continue;
@@ -182,22 +223,26 @@ pub(crate) fn scan_timeout_fallback_declarations(
                     let Some(prefix) = original.get(..byte) else {
                         continue;
                     };
-                    hits.push(SymbolHit {
-                        path: path.clone(),
-                        name: ident,
-                        kind: "Declaration",
-                        container: None,
-                        line: index as u32 + 1,
-                        col: prefix.chars().count() as u32 + 1,
-                    });
-                    if hits.len() >= max_hits {
-                        return hits;
+                    let rank = match (names_item(line, col), ident == name) {
+                        (true, true) => 0,
+                        (true, false) => 1,
+                        (false, _) => 2,
+                    };
+                    if hits[rank].len() < max_hits {
+                        hits[rank].push(SymbolHit {
+                            path: path.clone(),
+                            name: ident,
+                            kind: "Declaration",
+                            container: None,
+                            line: index as u32 + 1,
+                            col: prefix.chars().count() as u32 + 1,
+                        });
                     }
                 }
             }
         }
     }
-    hits
+    Some(hits)
 }
 
 pub(crate) fn declared_identifiers_on_line(line: &str) -> Vec<(String, usize)> {
@@ -314,9 +359,44 @@ mod tests {
         )
         .unwrap();
 
-        let hits = scan_timeout_fallback_declarations(root, "reserve_", None, 10);
+        let hits = scan_timeout_fallback_declarations(root, "reserve_", None, 10).unwrap();
         let names: Vec<&str> = hits.iter().map(|h| h.name.as_str()).collect();
         assert_eq!(names, vec!["reserve_for_worktree", "reserve_memory"]);
+    }
+
+    /// Variables and fields of the name were listed in the order of the files, and the function
+    /// behind them was cut off.
+    #[test]
+    fn a_function_comes_before_the_variables_of_its_name() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let locals = "fn a() {\n    let platform = 1;\n}\nstruct S {\n    platform: u8,\n}\n";
+        std::fs::write(root.join("src/a.rs"), locals.repeat(9)).unwrap();
+        let last = "fn platform_of() {}\npub fn platform() {}\n";
+        std::fs::write(root.join("src/z.rs"), last).unwrap();
+        for limit in [1, 3, 30] {
+            let hits = scan_timeout_fallback_declarations(root, "platform", None, limit).unwrap();
+            assert_eq!(hits.len(), limit.min(20), "{hits:?}");
+            let first = (hits[0].name.as_str(), hits[0].line, hits[0].col);
+            assert_eq!(first, ("platform", 2, 8));
+            assert!(limit < 2 || hits[1].name == "platform_of", "{hits:?}");
+        }
+        for (line, name) in [
+            ("pub(crate) fn run() {}", "run"),
+            ("func (s *Server) Run() error {", "Run"),
+            ("class Run:", "Run"),
+        ] {
+            assert!(names_item(line, line.find(name).unwrap()), "{line}");
+        }
+        for line in [
+            "let run = 1;",
+            "    run: u8,",
+            "let mut run = 1;",
+            "var run = 1",
+        ] {
+            assert!(!names_item(line, line.find("run").unwrap()), "{line}");
+        }
     }
 
     #[test]
@@ -331,7 +411,7 @@ mod tests {
         )
         .unwrap();
 
-        let hits = scan_timeout_fallback_declarations(root, "compile_check", None, 10);
+        let hits = scan_timeout_fallback_declarations(root, "compile_check", None, 10).unwrap();
         let names: Vec<&str> = hits.iter().map(|h| h.name.as_str()).collect();
         assert_eq!(names, vec!["compile_check_real"]);
         assert_eq!((hits[0].line, hits[0].col), (5, 17));

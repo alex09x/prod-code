@@ -166,6 +166,10 @@ pub struct QueryMetric {
     pub before_ready: u64,
     #[serde(default)]
     pub empty_before_ready: u64,
+    /// How many of them took how long: milliseconds, rounded to two digits, and a count. Medians
+    /// of several nodes cannot be put together, and these can. Older nodes send none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub times: Vec<(u64, u64)>,
 }
 
 /// Commands run through `exec` (including check/lint/test) in the window.

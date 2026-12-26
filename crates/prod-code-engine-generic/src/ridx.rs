@@ -10,7 +10,7 @@
 
 //! What Rust Intelligence (`ridx lsp`) declares beyond LSP, and how its answers are trusted:
 //! a diagnostic pull that waits for the compiler's diagnostics of the version sent, and
-//! `ridx/status` for whether an index answer is final.
+//! `ridx/status` for whether an index answer is final (the wait for one is in [`gate`]).
 
 use anyhow::{Result, anyhow};
 use serde_json::Value;
@@ -19,15 +19,21 @@ use std::time::Duration;
 use crate::engine::GenericLspEngine;
 
 pub(crate) mod coverage;
+mod early;
+mod gate;
 mod index_state;
+mod reported;
 mod safe_delete;
 mod start;
 mod status;
+mod symbols;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_idle;
 
+pub(crate) use early::{Early, only_reads};
+pub(crate) use reported::{Reported, files_of};
 pub use safe_delete::safe_delete_outcome;
 pub use status::{
     RIDX_GATE_WAIT, compiling_buffers, index_behind, index_building, index_failure,
@@ -255,7 +261,8 @@ impl GenericLspEngine {
                  (methods[\"ridx/safeDelete\"] >= 2)"
             );
         }
-        let status = self.ridx_status(self.config.request_timeout).await?;
+        let limit = self.config.request_timeout;
+        let status = self.ridx_status_with_changes(limit).await?;
         if let Some(reason) = index_failure(&status) {
             anyhow::bail!("{reason}; nothing is deleted until it is indexed");
         }
@@ -298,104 +305,5 @@ impl GenericLspEngine {
                     .unwrap_or_default()
             )
         })
-    }
-
-    /// For Rust Intelligence after it has reported its index ready: an error when `ridx/status`
-    /// shows a root whose index failed or is not built. The progress `end` is sent for a failed
-    /// build too, and an older index may still answer, so the end alone does not make an index
-    /// answer final.
-    ///
-    /// A root being rebuilt, or with reported changes not indexed yet, is waited for (up to the
-    /// index wait): a question asked right after a sync or a command wrote a file must not be
-    /// answered from the index of the files before it. When the wait ends and every root has a
-    /// loaded index, a read-only question (`method`) is answered from it with the note returned
-    /// here, which marks the answer not final; a rebuild that outlasts every wait no longer
-    /// refuses navigation for as long as edits keep coming (#2101).
-    ///
-    /// A current index that lacks targets gives a note for a question about uses (#2411).
-    pub(crate) async fn ridx_index_gate(
-        &self,
-        method: &str,
-    ) -> Result<Option<prod_code_protocol::readiness::Busy>> {
-        if !self.caps_satisfy(declares_status).await {
-            // A server configured as ridx that declares no status at all (0.3.8) cannot say
-            // whether its index is current either.
-            if self.config.is_ridx() {
-                anyhow::bail!(
-                    "this ridx does not report whether its index covers the latest changes \
-                     (ridx/status 2); upgrade Rust Intelligence"
-                );
-            }
-            return Ok(None);
-        }
-        if !self.caps_satisfy(declares_pending_changes).await {
-            anyhow::bail!(
-                "this ridx does not report whether its index covers the latest changes \
-                 (ridx/status 2), so an answer could come from files as they were before; \
-                 upgrade Rust Intelligence"
-            );
-        }
-        // One deadline bounds the whole wait: every status request and every pause gets only
-        // what is left of it.
-        let wait = status::gate_wait(method, self.config.index_wait);
-        let deadline = tokio::time::Instant::now() + wait;
-        let behind_after = |behind: String| {
-            anyhow!(
-                "{behind}, still after {:.1}s; ask again in a minute. code_outline, code_grep \
-                 and code_exec do not need the index and work meanwhile",
-                wait.as_secs_f64()
-            )
-        };
-        let mut last = "the ridx index did not prove current".to_string();
-        let mut last_status: Option<Value> = None;
-        let mut attempted = false;
-        let mut started: Vec<String> = Vec::new();
-        let mut started_at = tokio::time::Instant::now();
-        // The wait is over: a read-only question is answered from the loaded index, marked not
-        // final, when there is one; anything else is refused with how far the index got.
-        let at_deadline = |last: String, last_status: Option<Value>| match last_status
-            .as_ref()
-            .and_then(|status| loaded_index_busy(status, wait))
-        {
-            Some(busy) if may_answer_from_loaded_index(method) => Ok(Some(busy)),
-            _ => Err(behind_after(last)),
-        };
-        loop {
-            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if left.is_zero() {
-                return at_deadline(last, last_status);
-            }
-            let status = match tokio::time::timeout(left, self.ridx_status(left)).await {
-                Ok(status) => status?,
-                Err(_) => return at_deadline(last, last_status),
-            };
-            if let Some(reason) = index_failure(&status) {
-                return Err(anyhow!("{reason}; its index answers are not final"));
-            }
-            // A root no build is running for never becomes indexed by waiting: the first
-            // question for it starts the build, once per question.
-            if !attempted && !start::idle_unbuilt_roots(&status).is_empty() {
-                attempted = true;
-                let result = self.start_idle_indexes(&status).await;
-                if let Err(error) = &result {
-                    tracing::warn!("could not start the ridx index of an idle root: {error:#}");
-                }
-                started = result.unwrap_or_default();
-                started_at = tokio::time::Instant::now();
-            }
-            // The message follows the current state, not the start: a root that moved on, or
-            // that is still idle after the grace, is no longer "just started".
-            started = start::still_idle(&started, &status);
-            if started_at.elapsed() >= start::START_GRACE {
-                started.clear();
-            }
-            let Some(behind) = index_behind(&status, &started) else {
-                return Ok(coverage::uses_left_out(method, &status));
-            };
-            last = behind;
-            last_status = Some(status);
-            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-            tokio::time::sleep(left.min(std::time::Duration::from_millis(100))).await;
-        }
     }
 }

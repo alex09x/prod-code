@@ -141,6 +141,15 @@ class ScopePlanningTests(unittest.TestCase):
             }
         )
 
+    def test_a_citation_of_a_new_archive_runs_no_tests(self):
+        meta, base = self.baseline_repo()
+        for path in ("CITATION.cff", "README.md", "REFERENCE.md", "readme/README.de.md"):
+            self.write(path, "version: 0.8.0\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "cite the archive")
+        planned = plan_ci(meta, self.root, event_name="pull_request", base_sha=base)
+        self.assertEqual(planned["scope"], "docs")
+
     def test_push_and_manual_dispatch_always_run_full_suite(self):
         meta, base = self.baseline_repo()
         self.write("docs/guide.md", "# Guide\n")

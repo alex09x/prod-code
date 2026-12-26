@@ -94,12 +94,16 @@ pub(super) async fn execute_with(
     // Reuse the existing selector and confinement contract; the workflow has one root.
     let root = resolve_workspace_root(configured, "code_definition", &mut selection)?;
     verification::preflight(&plan, &root)?;
-    let report = runner::run(plan, |tool, args| {
+    let only_reads = plan.only_reads();
+    let steps = runner::run(plan, |tool, args| {
         let root = root.clone();
         let placement = placement.clone();
         async move { invoke_with(&placement, remote, &root, &tool, args).await }
-    })
-    .await;
+    });
+    let report = match only_reads {
+        true => symbols::while_reading(steps).await,
+        false => steps.await,
+    };
     let mut result = McpToolCallResult::text(serde_json::to_string(&report)?);
     if structured {
         result.structured_content = Some(report);
@@ -170,8 +174,12 @@ async fn invoke_prepared(
     tool: &str,
     args: Value,
 ) -> Result<Value> {
-    let _read_guard = if matches!(tool, "resolve" | "symbols" | "grep") {
+    // The other tools put the notes under their answers themselves.
+    let has_notes = matches!(tool, "resolve" | "symbols" | "grep" | "read");
+    if has_notes {
         let _ = crate::session::take_indexing_notes(root);
+    }
+    let _read_guard = if matches!(tool, "resolve" | "symbols" | "grep") {
         Some(
             super::execution::workspace_mutation_lock(root)
                 .read_owned()
@@ -260,7 +268,7 @@ async fn invoke_prepared(
             Ok(Value::Object(data))
         }
     };
-    if matches!(tool, "resolve" | "symbols" | "grep") {
+    if has_notes {
         let notes = crate::session::take_indexing_notes(root);
         if !notes.is_empty()
             && let Ok(value) = &mut outcome

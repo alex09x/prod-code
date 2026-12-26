@@ -154,6 +154,64 @@ async fn dataflow_slice_without_declaration_refuses_absolute_target() {
         stderr(&output)
     );
 }
+
+#[tokio::test]
+async fn a_slice_names_the_changes_that_it_did_not_wait_for() {
+    use prod_code_testkit::answers;
+
+    let ws = workspace();
+    let gateway = ScriptedGateway::start(|method, params| match method {
+        "textDocument/documentSymbol" => json!([answers::document_symbol("sample", 12, 1, 1, 8)]),
+        "prod-code/busy" if params["method"] == "textDocument/definition" => {
+            json!({ "title": "rebuilding its index", "for_ms": 3000, "early": "src/b.rs changed" })
+        }
+        _ => json!([]),
+    })
+    .await;
+    let output = cli(&ws, &gateway, &["slice", "src/lib.rs", "--line", "1"]).await;
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("pub fn sample() {}"), "{text}");
+    assert!(text.ends_with("(src/b.rs changed.)\n"), "{text}");
+}
+
+/// The next command starts where the session was sent to in the middle of this one.
+#[tokio::test]
+async fn a_slice_remembers_the_node_that_it_was_sent_to() {
+    use prod_code_testkit::answers;
+
+    let ws = workspace();
+    let symbols = || json!([answers::document_symbol("sample", 12, 1, 1, 8)]);
+    let there = ScriptedGateway::start(move |method, _| match method {
+        "textDocument/documentSymbol" => symbols(),
+        _ => json!([]),
+    })
+    .await;
+    let node = there.addr();
+    let here = ScriptedGateway::start(move |method, _| match method {
+        "textDocument/documentSymbol" => symbols(),
+        "textDocument/definition" => json!({ "redirect": node.to_string() }),
+        _ => json!([]),
+    })
+    .await;
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join(".local/share/prod_code/placement.json");
+    let store = prod_code_mcp::cluster::PlacementStore::at(store);
+    let name = prod_code_mcp::sync::workspace_identity(&ws.root()).name;
+    store.remember(&name, here.addr());
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_prod-code"))
+        .args(["-r", &format!("{},{node}", here.addr())])
+        .args(["slice", "src/lib.rs", "--line", "1"])
+        .env("HOME", home.path())
+        .current_dir(ws.root())
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(here.calls() > 0 && there.calls() > 0);
+    assert_eq!(store.remembered(&name), Some(node));
+}
+
 #[tokio::test]
 async fn outline_refuses_empty_file_and_directory_answers() {
     let ws = workspace();

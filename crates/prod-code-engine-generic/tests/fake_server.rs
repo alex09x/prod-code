@@ -87,6 +87,7 @@ def read():
 
 PULLS = {}
 LINES = {}
+SERVED = {}
 REQUESTS = []
 INDEXED = [not os.environ.get("FAKE_INDEXING")]
 
@@ -114,6 +115,23 @@ while True:
     if os.environ.get("FAKE_SEEN_FILE"):
         with open(os.environ["FAKE_SEEN_FILE"], "a") as seen_file:
             seen_file.write(method + "\n")
+    # FAKE_ANSWERS: a file with the results of some methods, which a test can write anew. A
+    # method with the result "silence" is not answered. {"first": A, "times": 2, "then": B} is
+    # answered with A twice and with B from then on.
+    if os.environ.get("FAKE_ANSWERS"):
+        with open(os.environ["FAKE_ANSWERS"]) as answers_file:
+            answers = json.load(answers_file)
+        # A search for symbols by a path has an entry of its own: "workspace/symbol ::name".
+        query = str((message.get("params") or {}).get("query", ""))
+        key = method + " " + query if query.startswith("::") else method
+        if key in answers:
+            result = answers[key]
+            if isinstance(result, dict) and "then" in result:
+                SERVED[key] = SERVED.get(key, 0) + 1
+                result = result["first"] if SERVED[key] <= result["times"] else result["then"]
+            if result != "silence":
+                send({"jsonrpc": "2.0", "id": message["id"], "result": result})
+            continue
     if method == "textDocument/didOpen":
         LINES[message["params"]["textDocument"]["uri"]] = len(message["params"]["textDocument"]["text"].splitlines())
     if os.environ.get("FAKE_LISTING"):
@@ -1174,7 +1192,6 @@ async fn initialize_timeout_retires_the_retained_owned_server() {
     let (dir, script) = workspace();
     let pid_file = dir.path().join("pid");
     let mut settings = config(&script);
-    settings.request_timeout = Duration::from_millis(150);
     settings
         .env
         .insert("FAKE_INITIALIZE_AFTER_FIRST".into(), "silence".into());
@@ -1186,7 +1203,7 @@ async fn initialize_timeout_retires_the_retained_owned_server() {
         .await
         .expect("the first handshake succeeds");
     let error = engine
-        .initialize()
+        .initialize_within(Duration::from_millis(150))
         .await
         .expect_err("the retained handshake times out");
     assert!(format!("{error:#}").contains("initialize"), "{error:#}");
@@ -2215,7 +2232,8 @@ async fn a_command_that_asks_for_an_edit_hands_the_edit_back() {
         "the edit the server asked for: {edit}"
     );
 
-    // A command that answers with an error is an error here, not an empty edit.
+    // A command that answers with an error is an error here, not an empty edit, and at once.
+    let started = std::time::Instant::now();
     let err = engine
         .execute_command_capturing_edit(serde_json::json!({
             "command": "prodCode/refuse",
@@ -2227,6 +2245,7 @@ async fn a_command_that_asks_for_an_edit_hands_the_edit_back() {
         format!("{err:#}").contains("refused"),
         "the server's own message comes through: {err:#}"
     );
+    assert!(started.elapsed() < Duration::from_secs(4));
 
     // And one that neither errors nor asks for anything comes back as no edit.
     let nothing = engine
@@ -3441,6 +3460,23 @@ mod ridx_diagnostic_timeout;
 #[path = "fake_server/ridx_missing_targets.rs"]
 mod ridx_missing_targets;
 
+#[path = "fake_server/ridx_early_answers.rs"]
+mod ridx_early_answers;
+
+/// The command of a server that prod-code takes for Rust Intelligence by its name.
+fn started_as_ridx(dir: &Path) -> String {
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let ridx = bin.join("ridx");
+    std::fs::write(&ridx, "#!/bin/sh\nexec python3 \"$@\"\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&ridx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    ridx.display().to_string()
+}
+
 /// A fake Rust Intelligence: `experimental.ridx` capabilities with `methods`.
 fn ridx_config(script: &Path, methods: serde_json::Value) -> GenericLspConfig {
     let mut c = config(script);
@@ -3787,21 +3823,12 @@ async fn an_index_question_waits_for_pending_changes_and_needs_their_report() {
 /// A ridx rebuild that outlasts the index wait (its progress still running) does not let a
 /// question about uses through: the status must prove the index current, or it is refused. A
 /// navigation question is answered from the loaded index after the same one wait, with the
-/// changed files ridx names in its note (#2101).
+/// changed files ridx names in its note (#2101). A manifest among them can change any name.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_ridx_rebuild_longer_than_the_wait_refuses_instead_of_answering_busy() {
     let (dir, script) = workspace();
-    let bin = dir.path().join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let ridx = bin.join("ridx");
-    std::fs::write(&ridx, "#!/bin/sh\nexec python3 \"$@\"\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&ridx, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let mut c = ridx_config(&script, serde_json::json!({ "ridx/status": 2 }));
-    c.command = ridx.display().to_string();
+    c.command = started_as_ridx(dir.path());
     c.ready = prod_code_protocol::readiness::ReadySignal::Progress;
     c.index_wait = Duration::from_millis(600);
     c.env
@@ -3811,7 +3838,7 @@ async fn a_ridx_rebuild_longer_than_the_wait_refuses_instead_of_answering_busy()
         serde_json::json!({ "roots": [{ "root": "/w", "indexed": true, "error": null,
             "building": true, "pendingChanges": false, "buildingForMs": 42000,
             "changedFileCount": 4,
-            "changedFiles": ["/w/src/a.rs", "/w/src/b.rs", "/w/src/c.rs", "/w/src/d.rs"] }] })
+            "changedFiles": ["/w/Cargo.toml", "/w/src/b.rs", "/w/src/c.rs", "/w/src/d.rs"] }] })
         .to_string(),
     );
     let engine = GenericLspEngine::spawn(dir.path(), c)
@@ -3849,7 +3876,7 @@ async fn a_ridx_rebuild_longer_than_the_wait_refuses_instead_of_answering_busy()
     assert_eq!(note["for_ms"], 42000, "{answer}");
     assert_eq!(
         note["message"],
-        "answered from the loaded index; 4 changed file(s) not in it yet: src/a.rs, src/b.rs, \
+        "answered from the loaded index; 4 changed file(s) not in it yet: Cargo.toml, src/b.rs, \
          src/c.rs, ...",
         "{answer}"
     );

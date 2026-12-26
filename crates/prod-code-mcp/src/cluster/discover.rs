@@ -21,7 +21,7 @@ use prod_code_protocol::{
 use serde::{Deserialize, Serialize};
 use tokio_util::codec::Framed;
 
-use super::placement::{load_placement, placement_path, save_placement};
+use super::placement::{PlacementStore, placement_path};
 use super::routing::PROBE_TIMEOUT;
 
 /// Fetch a worker's status and loaded workspaces.
@@ -167,14 +167,7 @@ pub(crate) fn forget_local_at(
         }
     }
     if let Some(path) = placement_file {
-        let mut placement = load_placement(path);
-        let before = placement.workspaces.len();
-        placement
-            .workspaces
-            .retain(|_, node| node.to_string() != addr);
-        if placement.workspaces.len() < before {
-            save_placement(path, &placement);
-        }
+        PlacementStore::at(path).retain(|_, node| node.to_string() != addr);
     }
 }
 

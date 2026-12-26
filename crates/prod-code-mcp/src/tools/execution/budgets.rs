@@ -125,7 +125,7 @@ pub(crate) fn definition_subrequest_timeout_message(
         );
     }
     format!(
-        "A code_definition LSP request timed out before the shared {} ms budget completed; the analyzer may be busy indexing or compiling. Retry or pass a specific path and position.",
+        "A code_definition LSP request timed out before the shared {} ms budget completed; the analyzer may be busy indexing or compiling. Retry or pass a specific path and position. Cause: {error:#}",
         budget.duration.as_millis()
     )
 }
@@ -189,7 +189,7 @@ pub(super) fn references_subrequest_timeout_message(
         );
     }
     format!(
-        "A code_references LSP request timed out before the shared {} ms budget completed; the analyzer may be busy indexing or compiling. Retry or pass a narrower path or symbol.",
+        "A code_references LSP request timed out before the shared {} ms budget completed; the analyzer may be busy indexing or compiling. Retry or pass a narrower path or symbol. Cause: {error:#}",
         budget.duration.as_millis()
     )
 }
@@ -251,6 +251,15 @@ mod tests {
         let message = references_subrequest_timeout_message(budget, &lsp_error);
         assert!(message.contains("code_references LSP request timed out"));
         assert!(message.contains("before the shared 500 ms budget completed"));
+        assert!(
+            message.ends_with("Cause: timeout waiting for textDocument/references"),
+            "{message}"
+        );
+        let message = definition_subrequest_timeout_message(budget, &lsp_error);
+        assert!(
+            message.ends_with("Cause: timeout waiting for textDocument/references"),
+            "{message}"
+        );
     }
 
     #[test]

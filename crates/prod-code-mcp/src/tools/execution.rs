@@ -184,12 +184,12 @@ pub fn execute_tool_at_with<'a>(
         if tool_name == "code_workflow" {
             // Each nested operation acquires its own locks. Holding an outer workspace
             // lock while calling back into execute_tool would deadlock writers.
-            return super::workflow::execute_with(
+            return crate::session::with_own_notes(super::workflow::execute_with(
                 &placement,
                 remote,
                 &configured_workspace_root,
                 args,
-            )
+            ))
             .await;
         }
         let fallback = html_fallback::request(tool_name, &args);
@@ -278,7 +278,7 @@ fn execute_selected<'a>(
     args: serde_json::Value,
     reference_budget: Option<DefinitionBudget>,
 ) -> impl std::future::Future<Output = Result<McpToolCallResult>> + Send + 'a {
-    Box::pin(async move {
+    Box::pin(crate::session::with_own_notes(async move {
         let mut reference_budget = reference_budget;
         // Invalid explicit positions are refused before symbol lookup, routing or any write.
         validate_position_arguments(tool_name, &args)?;
@@ -307,8 +307,6 @@ fn execute_selected<'a>(
                 }
             }
         }
-        // Notes left by an earlier call are not this answer's (#391).
-        let _ = crate::session::take_indexing_notes(workspace_root);
         if tool_name == "code_references"
             && let Some(dirs) = args.get("also_in").and_then(|v| v.as_array())
             && !dirs.is_empty()
@@ -407,16 +405,29 @@ fn execute_selected<'a>(
             None => remote.await?,
         };
 
-        let args = match resolve_symbol_args(
+        let resolved = resolve_symbol_args(
             &placement,
             remote,
             workspace_root,
             tool_name,
             args,
             reference_budget,
-        )
-        .await?
-        {
+        );
+        let resolved = match resolved.await {
+            // What the index did not have yet can be the very name.
+            Err(error)
+                if !is_timeout_error(&error) && !crate::session::is_connection_error(&error) =>
+            {
+                crate::session::retain_busy_indexing_notes(workspace_root);
+                if !crate::session::has_indexing_notes(workspace_root) {
+                    return Err(error);
+                }
+                let text = format!("{error:#}");
+                return with_indexing_notes(Ok(McpToolCallResult::error(text)), workspace_root);
+            }
+            resolved => resolved?,
+        };
+        let args = match resolved {
             SymbolResolution::Dispatch(args, budget) => {
                 reference_budget = budget.or(reference_budget);
                 // The name resolved to a position. A server that does not report its indexing
@@ -473,5 +484,5 @@ fn execute_selected<'a>(
             None => dispatch.await,
         };
         with_indexing_notes(result, workspace_root)
-    })
+    }))
 }

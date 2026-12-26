@@ -53,6 +53,8 @@ pub struct GenericLspEngine {
     pub(crate) is_alive: Arc<AtomicBool>,
     /// What the server has said about loading and indexing its project (#391).
     pub(crate) readiness: Arc<Readiness>,
+    /// The file changes Rust Intelligence was told of.
+    pub(crate) reported: crate::ridx::Reported,
     /// Documents retained by servers whose close/reopen lifecycle is not reliable, plus the
     /// URIs owned by each gateway session so an interrupted client can be cleaned up.
     pub(crate) documents: Mutex<DocumentLifecycle>,
@@ -210,6 +212,7 @@ impl GenericLspEngine {
             apply_edit_waiter,
             is_alive,
             readiness,
+            reported: crate::ridx::Reported::default(),
             documents: Mutex::new(DocumentLifecycle::default()),
             accepts_documents,
             ordinary_activity,

@@ -57,7 +57,8 @@ pub(crate) fn is_lexical_rust_declaration(path: &Path, line: u32, character: u32
 }
 
 /// Scans Rust source files under `root` (or narrowed by `hint`) for declarations of `symbol`
-/// when `code_definition` resolves a Rust symbol outside the analyzer module graph (#1754).
+/// when `code_definition` resolves a Rust symbol outside the analyzer module graph (#1754). A bare
+/// name means a variable or a field only when no function or type has it.
 pub(crate) fn find_unindexed_rust_declarations(
     root: &Path,
     symbol: &str,
@@ -66,7 +67,7 @@ pub(crate) fn find_unindexed_rust_declarations(
     use crate::tools::symbols::{
         SymbolHit,
         across_projects::{names_word, read_name_scan_text},
-        declared_at::code_declarations,
+        declared_at::{code_declarations, names_item},
         matching::bare_symbol_name,
         nested_projects::{MAX_SCANNED_FILES, source_files},
     };
@@ -111,7 +112,7 @@ pub(crate) fn find_unindexed_rust_declarations(
             .take(MAX_SCANNED_FILES)
             .collect(),
     };
-    let mut hits = Vec::new();
+    let (mut items, mut rest) = (Vec::new(), Vec::new());
     for path in files {
         let Some(text) = read_name_scan_text(&path) else {
             continue;
@@ -183,6 +184,8 @@ pub(crate) fn find_unindexed_rust_declarations(
             {
                 continue;
             }
+            let is_item = names_item(text.lines().nth(index).unwrap_or(""), col);
+            let hits = if is_item { &mut items } else { &mut rest };
             hits.push(SymbolHit {
                 path: path.clone(),
                 name: name.to_string(),
@@ -191,12 +194,16 @@ pub(crate) fn find_unindexed_rust_declarations(
                 line: index as u32 + 1,
                 col: col as u32 + 1,
             });
-            if hits.len() >= 10 {
-                return hits;
+            if items.len() >= 10 {
+                return items;
             }
         }
     }
-    hits
+    if items.is_empty() || qualifier.is_some() {
+        items.extend(rest);
+        items.truncate(10);
+    }
+    items
 }
 
 pub(crate) fn outline_contains_definition(

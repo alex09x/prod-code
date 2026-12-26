@@ -223,11 +223,14 @@ async fn cancelled_queries_retire_deleted_roots_without_a_later_query() {
     drop(ws);
     running.abort();
     assert!(running.await.unwrap_err().is_cancelled());
-    assert!(owner.upgrade().is_none());
-    assert!(
-        !watcher(),
-        "cancellation must release the last watcher lease too"
-    );
+    // A query of another test may have taken the session out of the pool to drop it.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while owner.upgrade().is_some() || watcher() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("cancellation releases the session and its last watcher lease");
 }
 
 // Semantic replies are transport fixtures; sockets, sync, watchers and client caches are real.

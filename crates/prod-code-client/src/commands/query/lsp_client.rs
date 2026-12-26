@@ -118,7 +118,8 @@ pub async fn execute_lsp_query(
                     remote = resolve_redirect_target(&target_addr).with_context(|| {
                         format!("invalid redirect target address: {target_addr}")
                     })?;
-                    prod_code_mcp::cluster::remember_placement(&identity.name, remote);
+                    let store = prod_code_mcp::cluster::PlacementStore::user();
+                    store.remember_move(&ws_root, expected_engine, remote);
                     continue;
                 }
                 other => anyhow::bail!("Unexpected handshake response: {:?}", other),
@@ -321,11 +322,14 @@ fn busy_note(payload: &str) -> Option<String> {
     }
     let busy: prod_code_protocol::readiness::Busy =
         serde_json::from_value(value.get("params")?.clone()).ok()?;
-    if let Some(lacking) = &busy.not_indexed {
-        return Some(format!(
-            "warning: {}",
-            lacking.advice("`prod-code grep`", "`prod-code check`")
-        ));
+    let lacking = busy.not_indexed.as_ref().map(|lacking| {
+        let advice = lacking.advice("`prod-code grep`", "`prod-code check`");
+        format!("warning: {advice}")
+    });
+    let early = busy.early.as_ref().map(|early| format!("note: {early}"));
+    if lacking.is_some() || early.is_some() {
+        let lines: Vec<String> = [early, lacking].into_iter().flatten().collect();
+        return Some(lines.join("\n"));
     }
     if busy.unreported {
         // Nothing to wait for: the server does not say, so there is no time to come back at.
@@ -401,6 +405,24 @@ mod tests {
         let warning = super::busy_note(&lacking).expect("a note");
         assert!(warning.contains("no data for `b` of b"), "{warning}");
         assert!(warning.contains("uses there are missing"), "{warning}");
+        // That an answer did not have to wait is no warning.
+        let early = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": prod_code_protocol::readiness::BUSY_NOTIFICATION,
+            "params": { "title": "rebuilding its index", "for_ms": 3000, "early": "src/a.rs changed and is not in the index yet" }
+        })
+        .to_string();
+        let note = super::busy_note(&early).expect("a note");
+        assert!(note.starts_with("note: src/a.rs changed"), "{note}");
+        assert!(!note.contains("ask again"), "{note}");
+        // The two at once.
+        let mut both: serde_json::Value = serde_json::from_str(&early).unwrap();
+        both["params"]["not_indexed"] = serde_json::json!({ "targets": "`b` of b" });
+        let both = super::busy_note(&both.to_string()).expect("two lines");
+        assert!(
+            both.starts_with(&note) && both.contains("\nwarning: "),
+            "{both}"
+        );
         assert_eq!(
             super::busy_note(r#"{"jsonrpc":"2.0","id":2,"result":[]}"#),
             None

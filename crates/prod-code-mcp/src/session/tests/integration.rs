@@ -250,9 +250,45 @@ async fn pinned_semantic_query_ignores_remembered_node_outside_pin() {
     assert_eq!(remembered.calls(), 0);
 }
 
+/// A question that the gateway sends elsewhere in the middle of a session goes on there, also
+/// when the node cannot be remembered. It is remembered for the checkout, for a linked worktree
+/// under the name of its origin.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn established_session_retries_on_mid_session_redirect() {
-    let ws = prod_code_testkit::Workspace::new(&[("src/lib.rs", "pub fn a() {}\n")]);
+    let store_dir = tempfile::tempdir().unwrap();
+    let store = crate::cluster::PlacementStore::at(store_dir.path().join("placement.json"));
+    for (linked, own_name) in [(false, false), (true, false), (false, true)] {
+        let (name, node) = follow_a_redirect(linked, own_name, &store).await;
+        assert_eq!(store.remembered(&name), Some(node), "linked: {linked}");
+    }
+    follow_a_redirect(false, false, &crate::cluster::PlacementStore::default()).await;
+}
+
+/// With `own_name` the first node is remembered for the language of the checkout as well, as when
+/// the one of the checkout did not answer once.
+async fn follow_a_redirect(
+    linked: bool,
+    own_name: bool,
+    store: &crate::cluster::PlacementStore,
+) -> (String, std::net::SocketAddr) {
+    let ws = prod_code_testkit::Workspace::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n",
+        ),
+        ("src/lib.rs", "pub fn a() {}\n"),
+    ]);
+    let linked_dir = tempfile::tempdir().unwrap();
+    let mut root = ws.root();
+    if linked {
+        let git = std::process::Command::new("git")
+            .args(["worktree", "add", "-q", "--detach"])
+            .arg(linked_dir.path().join("linked"))
+            .current_dir(&root)
+            .status();
+        assert!(git.unwrap().success(), "git worktree add");
+        root = std::fs::canonicalize(linked_dir.path().join("linked")).unwrap();
+    }
     let gateway2 = prod_code_testkit::ScriptedGateway::start(|_, _| serde_json::json!([])).await;
     let g2_addr = gateway2.addr();
 
@@ -268,27 +304,164 @@ async fn established_session_retries_on_mid_session_redirect() {
     })
     .await;
 
-    let root = ws.root();
-    let file = ws.path("src/lib.rs");
-
-    let result = pooled_query(
-        gateway1.addr(),
-        &root,
-        &file,
-        "textDocument/documentSymbol",
-        serde_json::json!({}),
-    )
-    .await;
-
-    if let Err(error) = &result {
-        panic!(
-            "query should succeed after following redirect: {error:?} (gateway1={}, gateway2={})",
-            gateway1.addr(),
-            gateway2.addr()
-        );
+    let file = root.join("src/lib.rs");
+    let identity = workspace_identity(&root);
+    assert_eq!(identity.base.is_some(), linked);
+    if own_name {
+        store.remember(&format!("{}#rust", identity.name), gateway1.addr());
     }
-    assert_eq!(gateway1.calls(), 1);
-    assert_eq!(gateway2.calls(), 1);
+
+    for asked in 1..=2 {
+        let result = pooled_query_in(
+            store,
+            gateway1.addr(),
+            &root,
+            &file,
+            "textDocument/documentSymbol",
+            serde_json::json!({}),
+        )
+        .await;
+        if let Err(error) = &result {
+            panic!(
+                "query should succeed after following redirect: {error:?} (gateway1={}, gateway2={})",
+                gateway1.addr(),
+                gateway2.addr()
+            );
+        }
+        // The second question goes to the new node at once.
+        assert_eq!((gateway1.calls(), gateway2.calls()), (1, asked));
+    }
+    (identity.base.unwrap_or(identity.name), g2_addr)
+}
+
+/// A store in a folder of its own, a checkout with `files` and the name it is remembered under.
+fn remembering(
+    files: &[(&str, &str)],
+) -> (
+    tempfile::TempDir,
+    crate::cluster::PlacementStore,
+    prod_code_testkit::Workspace,
+    String,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::cluster::PlacementStore::at(dir.path().join("placement.json"));
+    let ws = prod_code_testkit::Workspace::new(files);
+    let name = workspace_identity(&ws.root()).name;
+    (dir, store, ws, name)
+}
+
+const CRATE: [(&str, &str); 2] = [
+    (
+        "Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n",
+    ),
+    ("src/lib.rs", "pub fn a() {}\n"),
+];
+
+async fn outline(
+    store: &crate::cluster::PlacementStore,
+    remote: std::net::SocketAddr,
+    root: &std::path::Path,
+    file: &str,
+) -> anyhow::Result<serde_json::Value> {
+    let method = "textDocument/documentSymbol";
+    let params = serde_json::json!({});
+    pooled_query_in(store, remote, root, &root.join(file), method, params).await
+}
+
+/// A node short of memory sends its sessions elsewhere while they ask nothing. When a file has
+/// changed since, the sync before the next question reads that. A pinned checkout stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_idle_session_that_was_sent_elsewhere_goes_on_there() {
+    for is_pinned in [false, true] {
+        send_an_idle_session_elsewhere(is_pinned).await;
+    }
+}
+
+async fn send_an_idle_session_elsewhere(is_pinned: bool) {
+    let (_dir, store, ws, name) = remembering(&CRATE);
+    let root = ws.root();
+    let there = prod_code_testkit::ScriptedGateway::start(|_, _| serde_json::json!([])).await;
+    let node = there.addr();
+    let here = prod_code_testkit::ScriptedGateway::start(move |method, _| {
+        let nothing = serde_json::json!([]);
+        match method {
+            "textDocument/documentSymbol" => {
+                prod_code_testkit::answers::then_redirect(nothing, node)
+            }
+            _ => nothing,
+        }
+    })
+    .await;
+    let policy = is_pinned.then(|| crate::cluster::pin::NodePolicy {
+        mode: crate::cluster::pin::PinMode::Listed,
+        endpoints: vec![crate::cluster::pin::Endpoint {
+            name: here.addr().to_string(),
+            addrs: vec![here.addr()],
+        }],
+        source: "test".to_string(),
+    });
+    let ask = || async {
+        let question = outline(&store, here.addr(), &root, "src/lib.rs");
+        match policy.clone() {
+            Some(policy) => crate::cluster::with_root_policy(&root, policy, question).await,
+            None => question.await,
+        }
+    };
+    ask().await.unwrap();
+    let before = crate::watch::current_generation(&root);
+    ws.write("src/lib.rs", "pub fn changed() {}\n");
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while crate::watch::current_generation(&root) == before {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the change is seen");
+    ask().await.unwrap();
+    let asked = (here.calls(), there.calls());
+    assert_eq!(asked, if is_pinned { (2, 0) } else { (1, 1) });
+    assert_eq!(store.remembered(&name), (!is_pinned).then_some(node));
+}
+
+/// The cluster has addresses that not every client can reach. The node that sent the question
+/// away answers it when it comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_question_comes_back_from_a_node_that_cannot_be_reached() {
+    let (_dir, store, ws, _) = remembering(&CRATE);
+    let (nowhere, _port) = crate::cluster::refusing::address();
+    let first = std::sync::atomic::AtomicBool::new(true);
+    let gateway = prod_code_testkit::ScriptedGateway::start(move |method, _| {
+        let is_question = method == "textDocument/documentSymbol";
+        if is_question && first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return serde_json::json!({ "redirect": nowhere.to_string() });
+        }
+        serde_json::json!([])
+    })
+    .await;
+    outline(&store, gateway.addr(), &ws.root(), "src/lib.rs")
+        .await
+        .unwrap();
+    assert_eq!(gateway.calls(), 2);
+    assert_eq!(store.names(), [""; 0]);
+}
+
+/// The last command of a project one folder down, `npm ci` say, was placed for itself, and only
+/// that node has what it installed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_project_is_asked_about_on_its_own_node() {
+    let (_dir, store, ws, name) = remembering(&[
+        ("web/package.json", "{ \"name\": \"web\" }\n"),
+        ("web/src/app.ts", "export const a = 1;\n"),
+    ]);
+    let checkout = prod_code_testkit::ScriptedGateway::start(|_, _| serde_json::json!([])).await;
+    let project = prod_code_testkit::ScriptedGateway::start(|_, _| serde_json::json!([])).await;
+    store.remember(&name, checkout.addr());
+    store.remember(&format!("{name}#typescript"), project.addr());
+    outline(&store, checkout.addr(), &ws.root(), "web/src/app.ts")
+        .await
+        .unwrap();
+    assert_eq!((checkout.calls(), project.calls()), (0, 1));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

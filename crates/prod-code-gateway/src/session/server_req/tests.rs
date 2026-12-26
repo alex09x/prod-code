@@ -54,12 +54,14 @@ async fn a_busy_note_is_sent_ahead_of_the_answer_and_removed_from_it() {
     let (raw_tx, mut raw_rx) = rapidfire::mpsc::bounded(4);
     let out = SharedOutputSender::new(raw_tx, std::time::Duration::from_secs(1));
     let member = prod_code_protocol::readiness::BUSY_MEMBER;
-    let mut answer = serde_json::json!({"jsonrpc":"2.0","id":7,"result":[]});
+    // As the engine answers: with the number it gave the request itself.
+    let mut answer = serde_json::json!({"jsonrpc":"2.0","id":312,"result":[]});
     answer[member] = serde_json::json!({"reason":"indexing"});
-    send_busy_note(&mut answer, &out).await;
+    let id = serde_json::json!(7);
+    send_busy_note(&mut answer, &id, &out).await;
     assert_eq!(
         answer,
-        serde_json::json!({"jsonrpc":"2.0","id":7,"result":[]})
+        serde_json::json!({"jsonrpc":"2.0","id":312,"result":[]})
     );
     let WireMessage::LspPayload(note) = raw_rx.recv().await.unwrap().message else {
         panic!("expected a payload");
@@ -71,17 +73,17 @@ async fn a_busy_note_is_sent_ahead_of_the_answer_and_removed_from_it() {
             "jsonrpc": "2.0",
             "method": prod_code_protocol::readiness::BUSY_NOTIFICATION,
             "params": {"reason": "indexing"},
-            // The request the note is about, so that the usage metrics tie it to that answer.
+            // The client's request, so that the usage metrics tie the note to its answer.
             "for_request": 7
         })
     );
 
     // An answer without a note, and a value that is not an object, send nothing.
     let mut plain = serde_json::json!({"id":8,"result":null});
-    send_busy_note(&mut plain, &out).await;
+    send_busy_note(&mut plain, &id, &out).await;
     assert_eq!(plain, serde_json::json!({"id":8,"result":null}));
     let mut scalar = serde_json::json!(3);
-    send_busy_note(&mut scalar, &out).await;
+    send_busy_note(&mut scalar, &id, &out).await;
     drop(out);
     assert!(raw_rx.recv().await.is_err());
 }

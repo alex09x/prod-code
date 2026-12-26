@@ -145,6 +145,15 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A process that another test starts has the script open for writing until it runs its own
+        // program, and Linux refuses to run such a file.
+        let is_busy = || {
+            let started = std::process::Command::new(&path).output();
+            started.is_err_and(|error| error.kind() == std::io::ErrorKind::ExecutableFileBusy)
+        };
+        while is_busy() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         path
     }
 

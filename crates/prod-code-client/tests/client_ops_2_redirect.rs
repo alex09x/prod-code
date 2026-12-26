@@ -135,6 +135,10 @@ async fn authenticated_handshake_redirect_loop_is_refused_after_three_hops() {
             .code(),
         Some(0)
     );
+    let store = cache.path().join(".local/share/prod_code/placement.json");
+    let store = prod_code_mcp::cluster::PlacementStore::at(store);
+    let name = prod_code_mcp::sync::workspace_identity(&ws.root()).name;
+    assert_eq!(store.remembered(&name), Some(addr));
     assert_eq!(
         peer.await.unwrap(),
         vec![

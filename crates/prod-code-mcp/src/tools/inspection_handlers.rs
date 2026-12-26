@@ -119,16 +119,19 @@ pub(crate) fn with_indexing_notes(
     result: Result<McpToolCallResult>,
     root: &Path,
 ) -> Result<McpToolCallResult> {
-    let notes = crate::session::take_indexing_notes(root);
+    let notes = crate::session::take_notes_of_call(root);
     Ok(append_indexing_notes(result?, notes))
 }
 
 /// The text under an answer given while the server was busy: what it was doing, that the answer
 /// may be incomplete and an empty list is no answer yet, and when to ask again.
-pub(crate) fn indexing_note_line(note: &crate::session::IndexingNote) -> String {
+pub fn indexing_note_line(note: &crate::session::IndexingNote) -> String {
     if let Some(lacking) = &note.not_indexed {
         // Waiting changes nothing: the targets have to compile first.
         return format!("({}.)", lacking.advice("code_grep", "code_check"));
+    }
+    if note.early {
+        return format!("({}.)", note.text);
     }
     match note.retry_after_secs {
         Some(secs) => format!(
@@ -141,7 +144,8 @@ pub(crate) fn indexing_note_line(note: &crate::session::IndexingNote) -> String 
 }
 
 /// The members a structured result gets when its answer was given while the server was busy:
-/// the notes as before, `answer_final: false` and the longest time to wait.
+/// the notes as before, and unless the answer did without that work, `answer_final: false` and the
+/// longest time to wait.
 pub(crate) fn indexing_structured(
     notes: &[crate::session::IndexingNote],
 ) -> serde_json::Map<String, serde_json::Value> {
@@ -151,6 +155,9 @@ pub(crate) fn indexing_structured(
     }
     let texts: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
     members.insert("indexing_notes".into(), serde_json::json!(texts));
+    if notes.iter().all(|note| note.early) {
+        return members;
+    }
     members.insert("answer_final".into(), serde_json::json!(false));
     // Only work the server reported has a time to come back at.
     if let Some(retry) = notes.iter().filter_map(|n| n.retry_after_secs).max() {

@@ -25,11 +25,13 @@ fn collect(value: &Value, output: &mut Vec<&'static str>) {
     }
     for (present, warning) in [
         (
-            value
-                .get("indexing_notes")
-                .and_then(Value::as_array)
-                .is_some_and(|notes| !notes.is_empty()),
+            value.get("answer_final").and_then(Value::as_bool) == Some(false),
             "index_may_be_incomplete",
+        ),
+        (
+            // Notes alone name the changes that the answer did not wait for.
+            value.get("indexing_notes").is_some() && value.get("answer_final").is_none(),
+            "latest_changes_not_indexed",
         ),
         (
             value.get("truncated").and_then(Value::as_bool) == Some(true),

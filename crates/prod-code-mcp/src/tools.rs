@@ -329,6 +329,7 @@ pub(crate) async fn dispatch_tool_with(
 }
 
 pub(crate) mod inspection_handlers;
+pub use inspection_handlers::indexing_note_line;
 pub(crate) use inspection_handlers::*;
 pub(crate) mod references;
 pub(crate) use references::*;

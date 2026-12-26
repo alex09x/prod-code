@@ -9,6 +9,7 @@
  */
 
 use super::across_projects::symbol_search_across_projects;
+use super::declared_at::names_item;
 use super::matching::{
     ambiguous_candidates_error, bare_symbol_name, dedup_ties, no_symbol_message, qualifier_matches,
 };
@@ -286,13 +287,15 @@ pub(crate) async fn resolve_symbol_ties(
             // An index can be stale or (clangd) point the right range at the wrong file:
             // the name must actually be at that position. A server that decorates the name
             // (`Type.name`) may point at the bare name, so either spelling counts.
-            let matches_position = source_text(&hit.path, &remote_texts).is_some_and(|text| {
-                text.lines()
-                    .nth(hit.line.saturating_sub(1) as usize)
-                    .is_some_and(|row| identifier_starts_at(row, hit.col, bare))
-            });
-            if !matches_position {
+            let text = source_text(&hit.path, &remote_texts);
+            let mut rows = text.as_deref().unwrap_or("").lines();
+            let row = rows.nth(hit.line.saturating_sub(1) as usize).unwrap_or("");
+            if !identifier_starts_at(row, hit.col, bare) {
                 score -= 1000;
+            }
+            // The sources have variables and fields of the name too, which an index leaves out.
+            if hit.kind == "Declaration" && !names_item(row, hit.col.saturating_sub(1) as usize) {
+                score -= 20;
             }
             (score, hit)
         })
@@ -393,7 +396,8 @@ pub async fn resolve_symbol_candidates(
     hint: Option<&Path>,
     max_unqualified: usize,
 ) -> Result<Vec<SymbolHit>> {
-    let (is_qualified, deduped) = resolve_symbol_ties(remote, root, symbol, hint).await?;
+    let ties = resolve_symbol_ties(remote, root, symbol, hint);
+    let (is_qualified, deduped) = super::search::while_reading(ties).await?;
     if deduped.len() <= 1 || is_qualified || deduped.len() <= max_unqualified {
         return Ok(deduped);
     }

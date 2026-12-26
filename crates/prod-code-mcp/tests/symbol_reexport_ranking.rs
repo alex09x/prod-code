@@ -113,8 +113,9 @@ async fn a_semicolon_in_a_comment_does_not_end_a_grouped_use() {
     assert!(format!("{err:#}").contains("ambiguous"), "{err:#}");
 }
 
+/// No Rust index lists fields, so the sources give the function alone as well.
 #[tokio::test]
-async fn forced_timeout_resolves_reexport_definition_and_detects_ambiguity_once_field_exists() {
+async fn forced_timeout_resolves_reexport_definition_and_detects_ambiguity_once_method_exists() {
     let ws = Workspace::new(&[
         (
             "src/lib.rs",
@@ -134,17 +135,20 @@ async fn forced_timeout_resolves_reexport_definition_and_detects_ambiguity_once_
     let hit = prod_code_mcp::tools::resolve_symbol(gateway.addr(), &root, "scan", None)
         .await
         .expect("fallback resolves the function during timeout");
-    assert_eq!((hit.path, hit.line, hit.col), (m, 1, 8));
+    assert_eq!((hit.path, hit.line, hit.col), (m.clone(), 1, 8));
 
-    // Phase 2: once fields.rs exists on disk, timeout fallback detects the real ambiguity.
+    // Phase 2: a field of the name changes nothing, and a method is a real ambiguity.
+    let holder = "use crate::m; // one; two\npub struct Holder {\n    pub scan: u8,\n}\n";
     let fields = root.join("src/fields.rs");
-    std::fs::write(
-        &fields,
-        "use crate::m; // one; two\npub struct Holder {\n    pub scan: u8,\n}\n",
-    )
-    .expect("write fields.rs");
+    std::fs::write(&fields, holder).expect("write fields.rs");
+    let hit = prod_code_mcp::tools::resolve_symbol(gateway.addr(), &root, "scan", None)
+        .await
+        .expect("the field is no candidate");
+    assert_eq!((hit.path, hit.line, hit.col), (m, 1, 8));
+    let method = format!("{holder}impl Holder {{\n    pub fn scan(&self) {{}}\n}}\n");
+    std::fs::write(&fields, method).expect("write fields.rs");
     let err = prod_code_mcp::tools::resolve_symbol(gateway.addr(), &root, "scan", None)
         .await
-        .expect_err("the field is a second declaration even under timeout");
+        .expect_err("the method is a second declaration even under timeout");
     assert!(format!("{err:#}").contains("ambiguous"), "{err:#}");
 }

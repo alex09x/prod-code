@@ -101,7 +101,7 @@ fn remove_gone(state: &Path, now: SystemTime) {
             origins.extend(kept.origin.as_deref());
         }
     }
-    places.retain(|name| {
+    places.retain(|name, _| {
         if let Some(root) = root_of_last_command(name) {
             return ends.contains(&worktree_cache_id(root)[8..]);
         }

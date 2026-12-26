@@ -14,7 +14,7 @@ use super::syntax::{
 };
 use super::types::{Kind, Supertype, Supertypes};
 use super::validate::locations;
-use crate::tools::execute_lsp_query;
+use crate::tools::{execute_lsp_query, for_reading};
 use anyhow::Result;
 use std::collections::HashSet;
 use std::future::Future;
@@ -46,15 +46,16 @@ pub(crate) fn expand_rust_trait_supertraits<'a>(
             Ok(u) => u.to_string(),
             Err(_) => return Vec::new(),
         };
+        let position = serde_json::json!({
+            "textDocument": { "uri": ref_uri },
+            "position": { "line": ref_line.saturating_sub(1), "character": ref_col.saturating_sub(1) },
+        });
         let def_res = execute_lsp_query(
             remote,
             root,
             ref_file,
             "textDocument/definition",
-            serde_json::json!({
-                "textDocument": { "uri": ref_uri },
-                "position": { "line": ref_line.saturating_sub(1), "character": ref_col.saturating_sub(1) },
-            }),
+            for_reading(ref_file, position),
         )
         .await;
         let Some((def_file, def_line, def_col)) =
@@ -132,6 +133,7 @@ pub(crate) async fn rust_supertypes(
     depth: usize,
 ) -> Result<Supertypes> {
     // The declaration: where the name at the position is defined, or the position itself.
+    let position = for_reading(file, position);
     let definition = execute_lsp_query(remote, root, file, "textDocument/definition", position)
         .await
         .ok()
@@ -201,15 +203,16 @@ pub(crate) async fn rust_supertypes(
     let decl_uri = url::Url::from_file_path(&decl_file)
         .map_err(|_| anyhow::anyhow!("Invalid file path for URI: {decl_file:?}"))?
         .to_string();
+    let at = serde_json::json!({
+        "textDocument": { "uri": decl_uri },
+        "position": { "line": decl_line, "character": decl_col },
+    });
     let impls = execute_lsp_query(
         remote,
         root,
         &decl_file,
         "textDocument/implementation",
-        serde_json::json!({
-            "textDocument": { "uri": decl_uri },
-            "position": { "line": decl_line, "character": decl_col },
-        }),
+        for_reading(&decl_file, at),
     )
     .await?;
     let mut list: Vec<Supertype> = derives_above(&lines, decl_idx)

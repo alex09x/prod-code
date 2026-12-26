@@ -130,8 +130,8 @@ pub async fn handle_go_lsp(
 
                 match resp_res {
                     Ok(mut resp) => {
-                        send_busy_note(&mut resp, &out_tx_task).await;
                         if let Some(ref r_id) = req_id {
+                            send_busy_note(&mut resp, r_id, &out_tx_task).await;
                             resp["id"] = r_id.clone();
                         }
                         let client_resp =
@@ -191,7 +191,7 @@ pub async fn handle_generic_lsp(
             );
             let resp = match resp {
                 Ok(mut resp) => {
-                    send_busy_note(&mut resp, &out_tx_task).await;
+                    send_busy_note(&mut resp, &r_id, &out_tx_task).await;
                     resp["id"] = r_id;
                     resp
                 }
@@ -310,7 +310,7 @@ pub async fn handle_generic_lsp(
 
             match resp_res {
                 Ok(mut resp) => {
-                    send_busy_note(&mut resp, &out_tx_task).await;
+                    send_busy_note(&mut resp, &r_id, &out_tx_task).await;
                     resp["id"] = r_id;
                     let client_resp = translator_task.translate_lsp_to_client(&resp.to_string());
                     let _ = out_tx_task.send(WireMessage::LspPayload(client_resp)).await;

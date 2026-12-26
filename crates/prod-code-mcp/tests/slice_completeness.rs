@@ -52,6 +52,63 @@ fn location(path: &Path, line: u64, character: u64) -> serde_json::Value {
     })
 }
 
+/// A node that is short of memory sends the session elsewhere, and the slice starts over there.
+/// Every name after that was a gap. When the other node cannot be reached, the first one gets the
+/// questions again.
+#[tokio::test]
+async fn a_slice_goes_on_at_the_node_it_is_sent_to() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let ws = Workspace::new(&[
+        ("src/lib.rs", "mod dep;\nfn seed() { dep::dependency(); }\n"),
+        ("src/dep.rs", "pub fn dependency() {}\n"),
+    ]);
+    let (root, lib) = (ws.root(), ws.path("src/lib.rs"));
+    let dep = ws.path("src/dep.rs");
+    let answer = move |method: &str, params: &serde_json::Value| {
+        let file = params["textDocument"]["uri"].as_str().unwrap_or("");
+        match method {
+            "textDocument/documentSymbol" if file.ends_with("dep.rs") => {
+                serde_json::json!([answers::document_symbol("dependency", 12, 1, 1, 8)])
+            }
+            "textDocument/documentSymbol" => {
+                serde_json::json!([answers::document_symbol("seed", 12, 2, 2, 4)])
+            }
+            "textDocument/definition" if asked_at(params) == (1, 17) => {
+                serde_json::json!([location(&dep, 0, 7)])
+            }
+            _ => serde_json::Value::Null,
+        }
+    };
+    let there = ScriptedGateway::start(answer.clone()).await;
+    let nowhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let nowhere = nowhere.local_addr().unwrap();
+    for (method, file) in [
+        ("textDocument/definition", "lib.rs"),
+        ("textDocument/documentSymbol", "dep.rs"),
+    ] {
+        for node in [there.addr(), nowhere] {
+            let (answer, first) = (answer.clone(), AtomicBool::new(true));
+            let here = ScriptedGateway::start(move |asked, params| {
+                let of = params["textDocument"]["uri"].as_str().unwrap_or("");
+                let is_it = asked == method && of.ends_with(file);
+                if is_it && first.swap(false, Ordering::SeqCst) {
+                    return serde_json::json!({ "redirect": node.to_string() });
+                }
+                answer(asked, params)
+            })
+            .await;
+            let before = there.calls();
+            let report = slice::slice(here.addr(), &root, &lib, 2, 4, 1, 4096).await;
+            let report = report.unwrap();
+            let names: Vec<&str> = report.items.iter().map(|item| item.name.as_str()).collect();
+            assert_eq!(names, ["seed", "dependency"], "{method} {node}");
+            assert!(report.gaps.is_empty(), "{}", report.render());
+            assert_eq!(there.calls() > before, node == there.addr());
+        }
+    }
+}
+
 /// The reported bug: every definition query fails, yet the slice came back as the seed alone
 /// with a reduction figure and no word of the failure. With no dependency evidence at all there
 /// is no slice to give.

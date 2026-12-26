@@ -15,7 +15,7 @@ use std::path::Path;
 use super::resolve_file_path;
 use super::symbols::{
     SymbolHit, bare_symbol_name, match_rank, qualifier_matches, symbol_search_across_projects,
-    type_members, unindexed_declarations, unindexed_members,
+    type_members, unindexed_declarations, unindexed_members, while_listing, while_reading,
 };
 use crate::protocol::McpToolCallResult;
 
@@ -48,9 +48,9 @@ pub(crate) async fn search_ranked_symbols(
     let fetch_limit = limit.max(SYMBOL_CANDIDATES);
     // More than are shown: a server lists its fuzzy matches in its own order, and the names
     // that hold the query may come after the limit.
-    let mut hits =
-        symbol_search_across_projects(remote, workspace_root, query, hint.as_deref(), fetch_limit)
-            .await?;
+    let search =
+        symbol_search_across_projects(remote, workspace_root, query, hint.as_deref(), fetch_limit);
+    let mut hits = while_listing(search).await?;
     let mut raw_capped = hits.len() >= fetch_limit;
     if !qualifiers.is_empty() {
         hits.retain(|h| qualifier_matches(workspace_root, h, qualifiers));
@@ -122,14 +122,14 @@ pub(crate) async fn handle_symbols(
         .context("Missing 'query' argument")?;
     let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(30) as usize;
     // A nested project the search could not ask leaves "nothing of that name" unproved (#2054).
-    let (ranked, unanswered) = super::symbols::unanswered::collect(search_ranked_symbols(
+    let search = search_ranked_symbols(
         remote,
         workspace_root,
         query,
         args.get("path").and_then(|v| v.as_str()),
         limit,
-    ))
-    .await;
+    );
+    let (ranked, unanswered) = super::symbols::unanswered::collect(while_reading(search)).await;
     let ranked = ranked?;
     let unasked = if ranked.exact_match {
         String::new()

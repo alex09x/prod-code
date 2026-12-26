@@ -41,8 +41,15 @@ impl GenericLspEngine {
         params: serde_json::Value,
     ) -> Result<()> {
         let deadline = tokio::time::Instant::now() + self.config.request_timeout;
-        self.send_notification_for_until(owner, method, params, deadline)
-            .await
+        let is_event = method == "workspace/didChangeWatchedFiles" && self.config.is_ridx();
+        let changed = is_event.then(|| crate::ridx::files_of(&params));
+        let changed = changed.unwrap_or_default();
+        self.reported.record(&changed);
+        let sent = self.send_notification_for_until(owner, method, params, deadline);
+        let sent = sent.await;
+        // Again: the server had nothing to take up before the event was written.
+        self.reported.record(&changed);
+        sent
     }
 
     pub(crate) async fn send_notification_for_until(

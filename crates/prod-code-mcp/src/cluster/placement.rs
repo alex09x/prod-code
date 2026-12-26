@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -73,6 +74,20 @@ impl PlacementStore {
             .copied()
     }
 
+    /// Remembers that the gateway sent the checkout at `root` to `node` for `engine`. A question
+    /// about a file looks under the name of its language first, so that one follows when it is
+    /// there.
+    pub fn remember_move(&self, root: &Path, engine: Option<&str>, node: SocketAddr) {
+        let name = super::routing::placement_name(root, engine);
+        self.remember(&name, node);
+        if let Some(engine) = engine {
+            let of_language = format!("{}#{engine}", super::routing::placement_workspace(root));
+            if self.remembered(&of_language).is_some() {
+                self.remember(&of_language, node);
+            }
+        }
+    }
+
     /// Everything a node is remembered for.
     pub(crate) fn names(&self) -> Vec<String> {
         let placement = self.path.as_deref().map(load_placement);
@@ -82,17 +97,13 @@ impl PlacementStore {
             .collect()
     }
 
-    /// Forgets every name for which `stays` is false.
-    pub(crate) fn retain(&self, stays: impl Fn(&str) -> bool) {
-        let _guard = placement_lock().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(path) = self.path.as_deref() {
-            let mut placement = load_placement_unlocked(path);
-            let before = placement.workspaces.len();
-            placement.workspaces.retain(|name, _| stays(name));
-            if placement.workspaces.len() < before {
-                save_placement_unlocked(path, &placement);
-            }
-        }
+    /// Forgets every name, with its node, for which `stays` is false.
+    pub(crate) fn retain(&self, stays: impl Fn(&str, &SocketAddr) -> bool) {
+        change(self.path.as_deref(), |nodes| {
+            let before = nodes.len();
+            nodes.retain(|name, node| stays(name, node));
+            nodes.len() < before
+        });
     }
 }
 
@@ -115,6 +126,7 @@ fn load_placement_unlocked(path: &Path) -> Placement {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 pub(crate) fn save_placement(path: &Path, placement: &Placement) {
     let _guard = placement_lock().lock().unwrap_or_else(|e| e.into_inner());
     save_placement_unlocked(path, placement);
@@ -151,15 +163,51 @@ pub fn remember_placement(workspace_name: &str, node: SocketAddr) {
     remember_placement_at(placement_path().as_deref(), workspace_name, node);
 }
 
-fn remember_placement_at(path: Option<&Path>, workspace_name: &str, node: SocketAddr) {
-    let _guard = placement_lock().lock().unwrap_or_else(|e| e.into_inner());
+/// How long a change waits for another process that has the lock. A stopped process keeps it.
+const LOCK_WAIT: Duration = Duration::from_millis(500);
+
+/// Lets `change` edit the remembered nodes and saves them when it returns true. Every process of
+/// the user writes this one file, and without a lock between them two that change it at the same
+/// time keep the change of one.
+fn change(path: Option<&Path>, change: impl FnOnce(&mut BTreeMap<String, SocketAddr>) -> bool) {
     if let Some(path) = path {
+        // First, so that nobody in this process waits along with this change.
+        let _lock = lock_between_processes(path);
+        let _guard = placement_lock().lock().unwrap_or_else(|e| e.into_inner());
         let mut placement = load_placement_unlocked(path);
-        placement
-            .workspaces
-            .insert(workspace_name.to_string(), node);
-        save_placement_unlocked(path, &placement);
+        if change(&mut placement.workspaces) {
+            save_placement_unlocked(path, &placement);
+        }
     }
+}
+
+/// The lock is on a file of its own, because a change replaces the file with the nodes. Without
+/// one, on a file system that has no locks or after [`LOCK_WAIT`], the change is made all the same.
+fn lock_between_processes(path: &Path) -> Option<std::fs::File> {
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    let mut options = std::fs::File::options();
+    let lock = options.create(true).truncate(false).write(true);
+    let lock = lock.open(path.with_extension("lock")).ok()?;
+    let started = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Some(lock),
+            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < LOCK_WAIT => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+fn remember_placement_at(path: Option<&Path>, workspace_name: &str, node: SocketAddr) {
+    // Nearly every command remembers the node it was on already.
+    if path.is_some_and(|path| load_placement(path).workspaces.get(workspace_name) == Some(&node)) {
+        return;
+    }
+    change(path, |nodes| {
+        nodes.insert(workspace_name.to_string(), node) != Some(node)
+    });
 }
 
 /// Remove a stale remembered placement for `workspace_name` from the placement file.
@@ -168,13 +216,7 @@ pub fn forget_placement(workspace_name: &str) {
 }
 
 fn forget_placement_at(path: Option<&Path>, workspace_name: &str) {
-    let _guard = placement_lock().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(path) = path {
-        let mut placement = load_placement_unlocked(path);
-        if placement.workspaces.remove(workspace_name).is_some() {
-            save_placement_unlocked(path, &placement);
-        }
-    }
+    change(path, |nodes| nodes.remove(workspace_name).is_some());
 }
 
 /// The remembered placement of `workspace_name`, if any.

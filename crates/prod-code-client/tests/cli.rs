@@ -353,6 +353,7 @@ async fn handle_client(
                             max_ms: 5,
                             before_ready: 4,
                             empty_before_ready: 3,
+                            times: Vec::new(),
                         }],
                         execs: vec![ExecMetric {
                             agent: "cli".to_string(),
@@ -4776,6 +4777,14 @@ where
     (addr, seen)
 }
 
+/// The node that the client keeps for `root`.
+fn remembered(home: &std::path::Path, root: &std::path::Path) -> Option<SocketAddr> {
+    let identity = prod_code_mcp::sync::workspace_identity(root);
+    let name = identity.base.unwrap_or(identity.name);
+    let file = home.join(".local/share/prod_code/placement.json");
+    prod_code_mcp::cluster::PlacementStore::at(file).remembered(&name)
+}
+
 fn remember_lsp_fixture(home: &std::path::Path, root: &std::path::Path, addr: SocketAddr) {
     let identity = prod_code_mcp::sync::workspace_identity(root);
     let name = identity.base.unwrap_or(identity.name);
@@ -5002,6 +5011,7 @@ async fn lsp_mid_session_redirect_reconnects_to_authenticated_target_without_fla
         })
         .expect("target must receive sync on a separate connection after handshake");
     assert!(handshake_index < sync_index, "{seen:?}");
+    assert_eq!(remembered(home.path(), &ws.root()), Some(target_addr));
 
     drop(stdin);
     let status = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait())
@@ -5175,6 +5185,7 @@ async fn lsp_mid_session_redirect_rejects_unauthenticated_target() {
         target_events.is_empty(),
         "unauthenticated redirect target must not receive a handshake or workspace sync: {target_events:?}"
     );
+    assert_eq!(remembered(home.path(), &ws.root()), Some(addr1));
 }
 
 /// When `--watchdog-secs` is set, `prod-code lsp` sends non-blocking idle pings
