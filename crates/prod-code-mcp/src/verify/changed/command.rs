@@ -11,16 +11,17 @@
 //! The command for one kind of check on what was selected of a project. Every command starts as
 //! the one the ordinary planner gives for the whole project and is then limited.
 
-use super::named_test::target_arguments;
-use super::owner::package_dir;
+mod rust;
+
 use super::select::Selection;
-use super::tree::{Tree, dir_of, join, name_of};
+use super::tree::{Tree, join, name_of};
 use crate::verify::plan::js_scope::test_selection;
 use crate::verify::plan::{
     clang_tidy_script, has_xcode_project, is_xcodegen_spec, plan_command_with, plan_xcode_command,
     plan_xcodegen_command, strs,
 };
 use crate::verify::types::{JsTestRunner, ProjectTools, VerifyKind};
+use rust::rust;
 
 /// A command and how much of the project it covers.
 pub(super) struct Command {
@@ -149,84 +150,6 @@ fn all_tests(
     Err(nothing(
         "no test could be matched to the change, and the checkout's whole test suite is not run unasked; scope \"project\" runs it",
     ))
-}
-
-fn rust(
-    tree: &Tree,
-    selection: &Selection,
-    kind: VerifyKind,
-    base: Vec<String>,
-    filter: Option<&str>,
-) -> Commands {
-    if selection.whole {
-        return Ok(vec![one(base, "workspace", vec![])]);
-    }
-    let packages = |names: Vec<String>| names.into_iter().flat_map(|name| ["-p".to_string(), name]);
-    let mark = if kind == VerifyKind::Format {
-        "--all"
-    } else {
-        "--workspace"
-    };
-    let limited = |names: Vec<String>, extra: Vec<String>| {
-        let mut argv = base.clone();
-        replace(&mut argv, mark, packages(names).chain(extra));
-        argv
-    };
-    if selection.packages().is_empty() {
-        return Err(nothing("no package of this workspace was selected"));
-    }
-    if kind != VerifyKind::Test {
-        let names = vec(&selection.packages());
-        return Ok(vec![one(limited(names.clone(), vec![]), "package", names)]);
-    }
-    let mut commands = Vec::new();
-    if !selection.units.is_empty() {
-        let names = vec(&selection.units);
-        let targets = filter.and_then(|name| only_targets(tree, selection, name));
-        let whole = one(vec![], "package", names.clone());
-        commands.push(match targets {
-            Some(targets) => Command {
-                argv: limited(names, targets.clone()),
-                extent: "test target",
-                tests: targets.into_iter().filter(|arg| arg != "--test").collect(),
-                by_filter: true,
-                ..whole
-            },
-            None => Command {
-                argv: limited(names, vec![]),
-                ..whole
-            },
-        });
-    }
-    for (package, targets) in &selection.test_targets {
-        let tests = targets
-            .iter()
-            .flat_map(|name| strs(&["--test", name]))
-            .collect();
-        commands.push(Command {
-            tests: vec(targets),
-            ..one(
-                limited(vec![package.clone()], tests),
-                "test target",
-                vec![package.clone()],
-            )
-        });
-    }
-    Ok(commands)
-}
-
-/// The targets of the one selected package that hold the test a filter names or a changed file,
-/// when the sources prove that the others hold no such test.
-fn only_targets(tree: &Tree, selection: &Selection, filter: &str) -> Option<Vec<String>> {
-    let [package] = &vec(&selection.units)[..] else {
-        return None;
-    };
-    let dir = selection.causes.iter().find_map(|path| {
-        let dir = package_dir(tree, dir_of(path))?;
-        let name = crate::verify::cargo_package_name(&tree.path(&join(dir, "Cargo.toml")))?;
-        (name == *package).then_some(dir)
-    })?;
-    target_arguments(tree, dir, filter, &selection.causes)
 }
 
 fn go(
