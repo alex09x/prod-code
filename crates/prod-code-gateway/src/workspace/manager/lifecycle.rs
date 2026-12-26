@@ -88,7 +88,7 @@ impl WorkspaceManager {
                                 >= RECLAIM_MIN_IDLE.as_secs()
                     })
                     .collect();
-                candidates.sort_by_key(|ws| ws.last_used.load(Ordering::Relaxed));
+                candidates.sort_by_cached_key(|ws| ws.last_used.load(Ordering::Relaxed));
                 let mut freed = 0;
                 candidates
                     .into_iter()

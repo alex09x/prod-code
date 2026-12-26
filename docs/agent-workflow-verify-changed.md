@@ -68,7 +68,8 @@ until it ends.
 
 The time starts with the command. Waiting for the node, the sync and the plan are
 limited by `timeout_ms` only. The node looks every few seconds, so the command can end a
-tenth of the limit later. Everything it has started ends with it.
+tenth of the limit later. The processes it has started end with it, but a container or a
+daemon that has left its parent goes on.
 
 A node with an older prod-code does not know the limit. The result then has a warning
 `idle-timeout-unsupported`, and `timeout_secs` alone limited the command. `code_exec`
@@ -77,7 +78,7 @@ takes the same argument, and `prod-code exec` the option `--idle-timeout-secs`.
 ## Seeing the plan first
 
 `plan_checks` takes the same arguments, needs no `apply` and runs nothing of the
-project. It only asks the node which tools it has.
+project. It only asks the nodes which tools they have.
 
 ```json
 {"steps": [{"id": "plan", "tool": "plan_checks", "args": {
@@ -106,8 +107,10 @@ results names it.
 | Swift | `swiftformat` or `swift format`, files | `swift build` or Xcode, project | `swiftlint`, files | `swift test` of the target, or Xcode |
 
 When the change is in one Rust package and `filter` is the whole name of a test in it,
-only the test targets with this test are built. For a part of a name, or when a macro or
-generated code can make a test of that name, the whole package is.
+only the test targets with this test and those of the changed files are built. The whole
+package is built for a part of a name, when a macro or another item has the name, when
+the package has examples, and for a unit test of a package that also has a program. Tests
+in code that a build script writes are not seen.
 
 Rust commands run with Mitts, or with Cargo when `prod-code.toml` says so. Python uses
 `uv run` in a uv project, and JavaScript the package manager of the lockfile. A format
@@ -115,9 +118,10 @@ check changes no file. For languages with several formatters or linters it runs 
 the project's files name. Without one, the check is `unsupported`.
 
 A check runs on the node of its checkout. When this node lacks the tool, the other nodes
-are asked, and the check goes to one that has it. `available` then names that node, and
-`instead_of` what the other one lacks. A pinned checkout stays on its node, and
-`--remote` with a list keeps the check within the list.
+are asked, and the check goes to one that has it. `plan_checks` names that node in
+`available.node`, and in `available.instead_of` what the other one lacks. The results of
+`verify_changed` do not name it. A pinned checkout stays on its node, and `--remote` with
+a list keeps the check within the list.
 
 `[commands.<language>]` in `prod-code.toml` replaces a command as it does for
 `code_test`. It takes `format` besides `test`, `check`, `lint` and `bench`.
