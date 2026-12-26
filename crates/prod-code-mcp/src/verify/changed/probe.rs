@@ -12,11 +12,19 @@
 //! script outside the checkout's directories, so it runs no project code.
 
 use super::{Check, Plan};
+use crate::cluster::reach::Reach;
 use crate::verify::types::VerifyKind;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::Path;
+use std::time::Duration;
+
+/// How many other nodes are asked for a tool that the node of a check lacks. Each of them gets a
+/// copy of the checkout first.
+const OTHERS: usize = 3;
+/// How long one of them has for that.
+const OTHER_NODE: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct Availability {
@@ -28,6 +36,24 @@ pub(crate) struct Availability {
     pub missing: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
+    /// The node of the check's project and what it lacks, when the check runs on another one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instead_of: Option<String>,
+    /// Why no other node runs a check whose tool is missing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_other: Option<String>,
+}
+
+impl Availability {
+    /// What is missing, where, and why no other node helps.
+    pub fn lack(&self) -> String {
+        let node = self.node.as_deref().unwrap_or("the node");
+        let mut lack = format!("{} is missing on {node}", self.missing.join(", "));
+        if let Some(reason) = &self.no_other {
+            lack = format!("{lack}; {reason}");
+        }
+        lack
+    }
 }
 
 /// Every argument is `directory|kind|name`. It prints a line for each: `yes` with what was
@@ -108,57 +134,136 @@ fn needs(check: &Check) -> Vec<String> {
     }
 }
 
-/// Asks the node of each check whether it has the check's tool. One that cannot be asked leaves
+/// Asks the node of each check whether it has the check's tool. A check whose node lacks it goes
+/// to another node that has it, unless the checkout is pinned. A node that cannot be asked leaves
 /// its checks without an answer.
 pub(crate) async fn probe(remote: SocketAddr, root: &Path, plan: &mut Plan) {
+    probe_within(&Reach::of(root), remote, root, plan).await;
+}
+
+pub(crate) async fn probe_within(
+    reach: &Reach,
+    remote: SocketAddr,
+    root: &Path,
+    plan: &mut Plan,
+) {
     let mut by_node: BTreeMap<SocketAddr, Vec<usize>> = BTreeMap::new();
     for (index, check) in plan.checks.iter().enumerate() {
         if let Ok(node) = super::run::node_for(remote, root, check).await {
             by_node.entry(node).or_default().push(index);
         }
     }
+    let mut lacking: BTreeMap<(SocketAddr, &str), Vec<usize>> = BTreeMap::new();
     for (node, checks) in by_node {
-        let mut specs: Vec<String> = Vec::new();
-        let mut asked: Vec<(usize, Vec<usize>)> = Vec::new();
-        for index in checks {
-            let check = &plan.checks[index];
-            let wanted = needs(check)
-                .into_iter()
-                .map(|need| {
-                    let spec = format!("{}|{need}", check.project);
-                    specs
-                        .iter()
-                        .position(|known| *known == spec)
-                        .unwrap_or_else(|| {
-                            specs.push(spec);
-                            specs.len() - 1
-                        })
-                })
-                .collect();
-            asked.push((index, wanted));
-        }
-        let Some((answers, name)) = ask(node, root, &specs).await else {
-            continue;
-        };
-        for (index, wanted) in asked {
-            let mut result = Availability {
-                ok: true,
-                node: Some(name.clone()),
-                ..Availability::default()
-            };
-            for spec in wanted {
-                match answers.get(spec).and_then(|line| line.strip_prefix("yes ")) {
-                    Some(found) => result.found.push(found.to_string()),
-                    None => {
-                        result.ok = false;
-                        let need = specs[spec].split_once('|').map_or("", |(_, need)| need);
-                        result.missing.push(missing(need));
-                    }
-                }
+        for (index, found) in availability(node, root, plan, &checks).await {
+            let check = &mut plan.checks[index];
+            if !found.ok {
+                let same = lacking.entry((node, check.language)).or_default();
+                same.push(index);
             }
-            plan.checks[index].available = Some(result);
+            check.available = Some(found);
         }
     }
+    for ((node, language), checks) in lacking {
+        look_elsewhere(reach, (node, language), root, plan, checks).await;
+    }
+}
+
+/// Finds a node for the `checks` of one language that `node` has no tool for.
+async fn look_elsewhere(
+    reach: &Reach,
+    (node, language): (SocketAddr, &str),
+    root: &Path,
+    plan: &mut Plan,
+    mut checks: Vec<usize>,
+) {
+    let project = &plan.checks[checks[0]].project;
+    let os = crate::cluster::routing::needed_os(root, project, language);
+    let mut without = Vec::new();
+    for other in reach.others(node, language, os).await.into_iter().take(OTHERS) {
+        let asked = availability(other, root, plan, &checks);
+        let Ok(found) = tokio::time::timeout(OTHER_NODE, asked).await else {
+            continue;
+        };
+        for (index, mut found) in found {
+            if !found.ok {
+                without.extend(found.node);
+                continue;
+            }
+            let check = &mut plan.checks[index];
+            found.instead_of = check.available.as_ref().map(Availability::lack);
+            check.available = Some(found);
+            check.node = Some(other);
+        }
+        checks.retain(|index| plan.checks[*index].node.is_none());
+        if checks.is_empty() {
+            return;
+        }
+    }
+    without.dedup();
+    let reason = match &reach.pin {
+        Some(pin) => Some(format!("no other node was asked, because the checkout is {pin}")),
+        None if without.is_empty() => None,
+        None => Some(format!("it is missing on {} too", without.join(" and "))),
+    };
+    for index in checks {
+        if let Some(available) = &mut plan.checks[index].available {
+            available.no_other.clone_from(&reason);
+        }
+    }
+}
+
+/// What `node` has for the `checks` of the plan; nothing when it cannot be asked.
+async fn availability(
+    node: SocketAddr,
+    root: &Path,
+    plan: &Plan,
+    checks: &[usize],
+) -> Vec<(usize, Availability)> {
+    let mut specs: Vec<String> = Vec::new();
+    let mut asked: Vec<(usize, Vec<usize>)> = Vec::new();
+    for &index in checks {
+        let check = &plan.checks[index];
+        let wanted = needs(check)
+            .into_iter()
+            .map(|need| {
+                let spec = format!("{}|{need}", check.project);
+                specs
+                    .iter()
+                    .position(|known| *known == spec)
+                    .unwrap_or_else(|| {
+                        specs.push(spec);
+                        specs.len() - 1
+                    })
+            })
+            .collect();
+        asked.push((index, wanted));
+    }
+    let Some((answers, name)) = ask(node, root, &specs).await else {
+        return Vec::new();
+    };
+    let result = |wanted: Vec<usize>| {
+        let mut result = Availability {
+            ok: true,
+            node: Some(name.clone()),
+            ..Availability::default()
+        };
+        for spec in wanted {
+            match answers.get(spec).and_then(|line| line.strip_prefix("yes ")) {
+                Some(found) => result.found.push(found.to_string()),
+                None => {
+                    result.ok = false;
+                    let need = specs[spec].split_once('|').map_or("", |(_, need)| need);
+                    result.missing.push(missing(need));
+                }
+            }
+        }
+        result
+    };
+    asked
+        .into_iter()
+        .map(|(index, wanted)| (index, result(wanted)))
+        .collect()
 }
 
 fn missing(need: &str) -> String {

@@ -114,6 +114,11 @@ Rust commands run with Mitts, or with Cargo when `prod-code.toml` says so. Pytho
 check changes no file. For languages with several formatters or linters it runs the one
 the project's files name. Without one, the check is `unsupported`.
 
+A check runs on the node of its checkout. When this node lacks the tool, up to three other
+nodes are asked, and the check goes to the first one that has it. `available` then names
+that node, and `instead_of` what the other one lacks. A pinned checkout stays on its node,
+and `--remote` with a list keeps the check within the list.
+
 `[commands.<language>]` in `prod-code.toml` replaces a command as it does for
 `code_test`. It takes `format` besides `test`, `check`, `lint` and `bench`.
 
@@ -144,7 +149,7 @@ others. In Rust, Go, C, C++ and Swift, `lint` and `test` wait for `check` and ar
 | `passed`, `failed` | The tool ran to its end |
 | `no_tests_matched` | The filter or the named test file selected no test |
 | `no_tests` | The run succeeded and the code has no tests |
-| `tool_unavailable` | The node lacks the tool or its module, for example `pytest` |
+| `tool_unavailable` | The node lacks the tool or its module, for example `pytest`, and so do the other nodes that were asked |
 | `timed_out` | The command was stopped. `stopped_by` names the limit: `timeout_secs` or `idle_timeout_secs` |
 | `not_confirmed` | No answer came back. The command may still run |
 | `not_started` | An earlier check failed, the time was over, or the node refused to run it, for example with a full disk |

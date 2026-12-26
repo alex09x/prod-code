@@ -20,7 +20,8 @@ use tokio_util::codec::Framed;
 
 type Answer = fn(&ExecRequest) -> (i32, String);
 
-/// A node that runs nothing: `answer` gives the exit code and stdout of each command.
+/// A node that runs nothing: `answer` gives the exit code and stdout of each command. It has
+/// every tool besides the one it lacks.
 struct Node {
     remote: SocketAddr,
     commands: Arc<Mutex<Vec<String>>>,
@@ -28,13 +29,17 @@ struct Node {
 
 impl Node {
     async fn start(answer: Answer) -> Self {
+        Self::without("", answer).await
+    }
+
+    async fn without(tool: &'static str, answer: Answer) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let remote = listener.local_addr().unwrap();
         let commands = Arc::new(Mutex::new(Vec::new()));
         let ran = commands.clone();
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
-                tokio::spawn(serve(socket, answer, ran.clone()));
+                tokio::spawn(serve(socket, (tool, answer), ran.clone()));
             }
         });
         Self { remote, commands }
@@ -56,10 +61,15 @@ impl Node {
     }
 }
 
-async fn serve(socket: tokio::net::TcpStream, answer: Answer, ran: Arc<Mutex<Vec<String>>>) {
+async fn serve(
+    socket: tokio::net::TcpStream,
+    (lacks, answer): (&'static str, Answer),
+    ran: Arc<Mutex<Vec<String>>>,
+) {
     let mut wire = Framed::new(socket, ProdCodeCodec::new());
     while let Some(Ok(message)) = wire.next().await {
         let answers = match message {
+            WireMessage::StatusRequest => vec![WireMessage::StatusResponse(serving_python())],
             WireMessage::SyncProbeRequest(request) => {
                 vec![WireMessage::SyncProbeResponse(SyncProbeResponse {
                     server_workspace_root: request.client_workspace_root,
@@ -83,8 +93,9 @@ async fn serve(socket: tokio::net::TcpStream, answer: Answer, ran: Arc<Mutex<Vec
                     .iter()
                     .any(|arg| arg.starts_with("top=$PWD"));
                 let (exit, output) = if asks {
-                    let needs = request.command.len() - 4;
-                    (0, "yes /bin/tool\n".repeat(needs))
+                    let has = |need: &String| need.rsplit('|').next() != Some(lacks);
+                    let line = |need| if has(need) { "yes /bin/tool\n" } else { "no\n" };
+                    (0, request.command[4..].iter().map(line).collect())
                 } else {
                     let dir = request.subdir.as_deref().unwrap_or(".");
                     let line = format!("{dir}: {}", request.command.join(" "));
@@ -123,6 +134,27 @@ async fn serve(socket: tokio::net::TcpStream, answer: Answer, ran: Arc<Mutex<Vec
     }
 }
 
+fn serving_python() -> prod_code_protocol::StatusResponse {
+    prod_code_protocol::StatusResponse {
+        server_pid: 1,
+        uptime_seconds: 1,
+        active_sessions: 0,
+        loaded_workspaces: 0,
+        detected_engines: vec!["python".into()],
+        memory_rss_bytes: None,
+        total_queries: 0,
+        active_queries: 0,
+        load_average_millis: None,
+        cpu_count: None,
+        platform: Some("linux aarch64".into()),
+        running_commands: vec![],
+        host: Default::default(),
+        version: None,
+        git_commit: None,
+        workspace_indexes: vec![],
+    }
+}
+
 /// The exit code with which a test's node says that it stopped the command for its idle limit.
 const STOPPED_FOR_IDLING: i32 = -1;
 
@@ -145,6 +177,77 @@ const CHANGED: [&str; 3] = [
 
 fn go_event(action: &str, test: &str) -> String {
     format!("{{\"Action\":\"{action}\",\"Package\":\"p\",\"Test\":\"{test}\"}}\n")
+}
+
+/// What became of the Python test on nodes of which the first is that of the checkout.
+async fn python_test_on(nodes: &[&Node], policy: crate::cluster::NodePolicy) -> (Value, Value) {
+    use crate::verify::changed::{ChangedFile, Limits, Request, Scope, plan, probe_within, run};
+    let ws = checkout();
+    let root = ws.root().canonicalize().unwrap();
+    let request = Request {
+        files: vec![ChangedFile {
+            path: CHANGED[2].to_string(),
+            gone: false,
+        }],
+        checks: vec![crate::verify::VerifyKind::Test],
+        scope: Scope::Affected,
+        dependents: false,
+        filter: None,
+        edited: Default::default(),
+    };
+    let mut plan = plan(&root, &request);
+    let own = nodes[0].remote;
+    let addresses: Vec<SocketAddr> = nodes.iter().map(|node| node.remote).collect();
+    let reach = crate::cluster::reach::Reach::under(&policy, &addresses, "app".into());
+    probe_within(&reach, own, &root, &mut plan).await;
+    let limits = Limits {
+        filter: None,
+        command: 60.into(),
+        deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(20),
+    };
+    let outcomes = run(own, &root, &plan, &limits).await;
+    let check = serde_json::to_value(&plan.checks[0]).unwrap();
+    (check["available"].clone(), outcomes[0].value.clone())
+}
+
+/// The node of the checkout has no pytest, and the next one neither. The third runs the test.
+#[tokio::test]
+async fn a_check_goes_to_a_node_that_has_its_tool() {
+    let own = Node::without("pytest", |_| (1, String::new())).await;
+    let bare = Node::without("pytest", |_| (1, String::new())).await;
+    let other = Node::start(|_| (0, "1 passed in 0.01s\n".into())).await;
+    let (available, result) = python_test_on(&[&own, &bare, &other], Default::default()).await;
+    assert_eq!(result["status"], "passed", "{result}");
+    assert_eq!(other.ran().len(), 1, "{:?}", other.ran());
+    assert!(own.ran().is_empty() && bare.ran().is_empty());
+    let lacks = format!("the Python module pytest is missing on {}", own.remote);
+    let instead = available["instead_of"].as_str().unwrap();
+    assert!(instead.starts_with(&lacks), "{available}");
+
+    let (available, result) = python_test_on(&[&own, &bare], Default::default()).await;
+    assert_eq!(result["status"], "tool_unavailable", "{result}");
+    let no_other = format!("it is missing on {} linux aarch64 too", bare.remote);
+    assert_eq!(available["no_other"], no_other);
+}
+
+#[tokio::test]
+async fn a_check_of_a_pinned_checkout_never_moves() {
+    use crate::cluster::{Endpoint, NodePolicy, PinMode};
+    let own = Node::without("pytest", |_| (1, String::new())).await;
+    let other = Node::start(|_| (0, "1 passed in 0.01s\n".into())).await;
+    let policy = NodePolicy {
+        mode: PinMode::Strict,
+        endpoints: vec![Endpoint {
+            name: "build-a".into(),
+            addrs: vec![own.remote],
+        }],
+        source: "--pin-node".into(),
+    };
+    let (_, result) = python_test_on(&[&own, &other], policy).await;
+    assert_eq!(result["status"], "tool_unavailable", "{result}");
+    let why = result.to_string();
+    assert!(why.contains("pinned to build-a (--pin-node)"), "{why}");
+    assert!(other.ran().is_empty());
 }
 
 #[tokio::test]

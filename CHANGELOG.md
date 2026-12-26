@@ -8,6 +8,7 @@
 ### Changed
 - `verify_changed` builds only the Rust test targets that hold the test named by `filter`. For one library test of prod-code itself it compiled and started 167 test programs, which took 57 s. With `--lib` the same check takes 37 s. This needs a change in one package and the whole name of the test. For a part of a name, or when anything but a test function could match, the whole package is built as before. The plan says which targets are built.
 - The search index no longer slows builds down on its node. It uses two threads (eight before), works only a tenth of the time while a command runs, and computes a declaration that several worktrees share once. After an edit it computes only the changed declarations. A library that compiles in 38 s on an idle node took 94 s next to the old index, and a `verify_changed` with a limit of 140 s timed out. With this version and the narrower test selection it takes 53 s under the same load.
+- A check of `verify_changed` goes to another node when the node of the checkout lacks its tool. A Python test came back as `tool_unavailable` from a node without `pytest`, although other nodes had it. A pinned checkout stays on its node, and the result names the pin.
 - A command that is stopped or cancelled takes everything it has started with it. A test server in a session of its own stayed on the node.
 - A shadow run is listed among the running commands of its node.
 - `code_exec` refuses a `timeout_secs` that is not a whole number. It ignored such a value.
