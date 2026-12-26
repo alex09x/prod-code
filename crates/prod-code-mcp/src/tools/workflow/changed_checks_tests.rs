@@ -22,14 +22,15 @@ use tokio_util::codec::Framed;
 mod nodes;
 
 type Answer = fn(&ExecRequest) -> (i32, String);
+type Seen = Arc<Mutex<Vec<String>>>;
 
 /// A node that runs nothing: `answer` gives the exit code and stdout of each command. It has
 /// every tool besides the one it lacks.
 struct Node {
     remote: SocketAddr,
-    commands: Arc<Mutex<Vec<String>>>,
+    commands: Seen,
     /// The checkouts it got a copy of.
-    copies: Arc<Mutex<Vec<String>>>,
+    copies: Seen,
 }
 
 impl Node {
@@ -79,7 +80,7 @@ impl Node {
 async fn serve(
     socket: tokio::net::TcpStream,
     (lacks, answer): (&'static str, Answer),
-    (ran, copies): (Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<String>>>),
+    (ran, copies): (Seen, Seen),
 ) {
     let mut wire = Framed::new(socket, ProdCodeCodec::new());
     while let Some(Ok(message)) = wire.next().await {
