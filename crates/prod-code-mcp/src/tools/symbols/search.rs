@@ -32,18 +32,20 @@ tokio::task_local! {
 /// Runs `lookup`, which looks names up for who only reads the answer: a search in Rust code then
 /// does not wait for the index to have the latest changes. A name can stand for a new item in
 /// them as well, so nothing may be written from what is found.
-pub async fn while_reading<T>(lookup: impl Future<Output = T>) -> T {
-    // On the heap: this future is awaited deep in the tools.
-    READING.scope(false, Box::pin(lookup)).await
+pub fn while_reading<T>(lookup: impl Future<Output = T>) -> impl Future<Output = T> {
+    // On the heap before anybody awaits it: this happens deep in the tools.
+    READING.scope(false, Box::pin(lookup))
 }
 
 /// Runs `lookup`, whose names are listed and none is chosen. If the answer is only read, every
 /// name with the query in it is one.
-pub(crate) async fn while_listing<T>(lookup: impl Future<Output = T>) -> T {
+pub(crate) fn while_listing<T>(lookup: impl Future<Output = T>) -> impl Future<Output = T> {
     let lookup = Box::pin(lookup);
-    match READING.try_with(|_| ()) {
-        Ok(()) => READING.scope(true, lookup).await,
-        Err(_) => lookup.await,
+    async move {
+        match READING.try_with(|_| ()) {
+            Ok(()) => READING.scope(true, lookup).await,
+            Err(_) => lookup.await,
+        }
     }
 }
 

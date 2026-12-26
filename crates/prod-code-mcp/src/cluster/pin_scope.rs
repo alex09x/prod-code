@@ -76,16 +76,13 @@ pub fn node_policy() -> NodePolicy {
 }
 
 /// Runs `work` under `policy`, the policy of the checkout at `root`.
-pub async fn with_root_policy<F: Future>(root: &Path, policy: NodePolicy, work: F) -> F::Output {
-    SCOPED
-        .scope(
-            Scoped {
-                root: canonical(root),
-                policy,
-            },
-            work,
-        )
-        .await
+pub fn with_root_policy<F: Future>(
+    root: &Path,
+    policy: NodePolicy,
+    work: F,
+) -> impl Future<Output = F::Output> + use<F> {
+    let root = canonical(root);
+    SCOPED.scope(Scoped { root, policy }, Box::pin(work))
 }
 
 /// The policy work on the checkout at `root` runs under.

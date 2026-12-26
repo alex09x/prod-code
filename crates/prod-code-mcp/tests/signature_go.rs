@@ -1874,12 +1874,12 @@ async fn public_mcp_requires_well_formed_receiver_implementation_evidence() {
 /// writes nothing, `verify: "compile"` is refused before gopls is asked for an edit (it would
 /// run `cargo check` and write on its word), and `apply` writes a program that runs the same.
 ///
-/// It runs on a 1.75 MiB stack, under the 2 MiB of a default test or Tokio thread (#1597). The
-/// path needed about 1.5 MiB in a debug build when this was set: an async layer that eats the
+/// It runs on a 1.25 MiB stack, under the 2 MiB of a default test or Tokio thread (#1597). The
+/// path needed less than 0.9 MiB in a debug build when this was set: an async layer that eats the
 /// rest of that headroom fails here first, and not as an abort in some later change.
 #[test]
 fn the_mcp_tool_previews_applies_and_refuses_go_reorders() {
-    const HEADROOM_STACK: usize = 1792 * 1024;
+    const HEADROOM_STACK: usize = 1280 * 1024;
     let run = std::thread::Builder::new()
         .stack_size(HEADROOM_STACK)
         .spawn(|| {

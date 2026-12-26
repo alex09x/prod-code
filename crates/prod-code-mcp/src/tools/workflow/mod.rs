@@ -75,6 +75,18 @@ pub(super) async fn execute(
     .await
 }
 
+/// A call of the tool, with notes of its own. It goes to the heap here: whoever holds its future
+/// by value has room for it in the frame that every other tool runs above.
+pub(super) fn call(
+    placement: crate::cluster::PlacementStore,
+    remote: SocketAddr,
+    configured: std::path::PathBuf,
+    args: Value,
+) -> futures_util::future::BoxFuture<'static, Result<McpToolCallResult>> {
+    let call = async move { execute_with(&placement, remote, &configured, args).await };
+    Box::pin(crate::session::with_own_notes(call))
+}
+
 pub(super) async fn execute_with(
     placement: &crate::cluster::PlacementStore,
     remote: SocketAddr,
@@ -95,11 +107,11 @@ pub(super) async fn execute_with(
     let root = resolve_workspace_root(configured, "code_definition", &mut selection)?;
     verification::preflight(&plan, &root)?;
     let only_reads = plan.only_reads();
-    let steps = runner::run(plan, |tool, args| {
+    let steps = Box::pin(runner::run(plan, |tool, args| {
         let root = root.clone();
         let placement = placement.clone();
         async move { invoke_with(&placement, remote, &root, &tool, args).await }
-    });
+    }));
     let report = match only_reads {
         true => symbols::while_reading(steps).await,
         false => steps.await,
