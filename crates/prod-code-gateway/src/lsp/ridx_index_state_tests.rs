@@ -123,6 +123,7 @@ async fn a_session_status_lists_every_loaded_workspace_with_its_state() {
 
     let root = own.root.clone();
     let view = SessionView {
+        search: None,
         validation_guard: None,
         session_id: 1,
         worktree_root: root.clone(),

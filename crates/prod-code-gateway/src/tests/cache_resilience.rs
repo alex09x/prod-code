@@ -26,6 +26,33 @@ async fn refresh_engines_safely_handles_unloaded_or_failing_updates() {
     refresh_engines(&manager, &ws_dir, &files).await;
 }
 
+/// A formatter or a generator that runs on the node rewrites files no sync will carry there.
+#[tokio::test]
+async fn files_that_a_command_wrote_are_searched() {
+    let storage = tempfile::tempdir().unwrap();
+    let state = ServerState::new(storage.path().join("storage"));
+    let copy = state.storage_root.join("ws");
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(copy.join("lib.rs"), "pub fn paint_the_fence() {}\n").unwrap();
+    let found = |query: &str| {
+        state
+            .search_indexes
+            .search(&copy, query, 5, None)
+            .hits
+            .len()
+    };
+    assert_eq!((found("fence"), found("zebra")), (1, 0));
+    let content = b"pub fn water_the_zebra() {}\n".to_vec();
+    std::fs::write(copy.join("lib.rs"), &content).unwrap();
+    let files = [FileDelta {
+        relative_path: "lib.rs".to_string(),
+        content: Some(content),
+        is_executable: false,
+    }];
+    refresh_engines(&state.workspace_manager, &copy, &files).await;
+    assert_eq!((found("fence"), found("zebra")), (0, 1));
+}
+
 #[test]
 fn test_effective_prune_timeouts() {
     let cli = ServerCli {

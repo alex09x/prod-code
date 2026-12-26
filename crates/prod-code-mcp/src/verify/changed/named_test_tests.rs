@@ -74,10 +74,7 @@ fn a_test_is_built_with_the_targets_that_hold_it() {
     checkout.write("crates/app/tests/again.rs", more);
     checkout.commit();
     let of = |filter| arguments(&checkout, filter);
-    assert_eq!(
-        of("goes_down").as_deref(),
-        Some("--test again --test walk")
-    );
+    assert_eq!(of("goes_down").as_deref(), Some("--test again --test walk"));
     assert_eq!(
         of("issue_7_names_hidden_files").as_deref(),
         Some("--lib --test again")
@@ -93,7 +90,10 @@ fn the_targets_of_changed_files_are_built_too() {
     assert_eq!(of(&[scan]).as_deref(), Some("--lib --test walk"));
     let smoke = "crates/app/tests/smoke.rs";
     assert_eq!(of(&[smoke]).as_deref(), Some("--test smoke --test walk"));
-    assert_eq!(of(&["crates/other/src/lib.rs"]).as_deref(), Some("--test walk"));
+    assert_eq!(
+        of(&["crates/other/src/lib.rs"]).as_deref(),
+        Some("--test walk")
+    );
     for of_no_target in ["Cargo.toml", "build.rs", "tests/data/a.json"] {
         let path = format!("crates/app/{of_no_target}");
         assert_eq!(of(&[&path]), None, "{of_no_target}");
@@ -114,7 +114,10 @@ fn a_name_that_is_not_a_tests_alone_limits_nothing() {
         ("scan", "a module and its file: every test in it matches"),
         ("tests", "a module of tests, and a directory"),
         ("nowhere", "no test has it, which the run has to say"),
-        ("app", "the package's directory, which its documentation tests are named after"),
+        (
+            "app",
+            "the package's directory, which its documentation tests are named after",
+        ),
         ("line", "what every documentation test has in its name"),
         ("", "no name"),
         ("issue-7", "no name"),
@@ -129,7 +132,10 @@ fn a_name_that_is_not_a_tests_alone_limits_nothing() {
     ] {
         let checkout = self::checkout();
         checkout.write("crates/app/tests/smoke.rs", test);
-        assert_eq!(arguments(&checkout, "retry").as_deref(), Some("--test smoke"));
+        assert_eq!(
+            arguments(&checkout, "retry").as_deref(),
+            Some("--test smoke")
+        );
         checkout.write(&format!("crates/app/{path}"), text);
         checkout.commit();
         assert_eq!(arguments(&checkout, "retry"), None, "{path}");

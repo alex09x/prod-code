@@ -13,9 +13,7 @@
 //! A checkout of 20 000 declarations keeps the model busy for minutes, and the model fills the
 //! memory bus and not the cores: with eight threads of 32 the compile of one crate beside it took
 //! 47 s and not 18 s, at any priority. Two threads took it to 23 s and still embed at 60% of the
-//! speed. A search answers from the words of a declaration meanwhile, so commands come first. The
-//! passes of several workspaces take turns, work and rest together, so that ten new worktrees take
-//! no more from a build than one.
+//! speed. A search answers from the words of a declaration meanwhile, so commands come first.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -55,11 +53,12 @@ fn key(passage: &str) -> u128 {
 /// Processor threads of the model that embeds declarations.
 pub(crate) const PASSAGE_THREADS: usize = 2;
 
-/// How long the pass rests after a batch that took `batch`: nine times as long while the node
-/// runs a command, so that it goes on, with a tenth of the time.
-pub(crate) fn rest_after(batch: Duration, command_running: bool) -> Duration {
+/// How long a pass rests after a batch that took `batch`, one of `passes` that go on now: long
+/// enough that together they take a tenth of the time while the node runs a command. An edit
+/// still gets its few vectors at once, because the rest comes after them.
+pub(crate) fn rest_after(batch: Duration, command_running: bool, passes: usize) -> Duration {
     if command_running {
-        (batch * 9).min(Duration::from_secs(20))
+        (batch * 9).min(Duration::from_secs(20)) * passes.max(1) as u32
     } else {
         Duration::ZERO
     }
@@ -89,9 +88,10 @@ mod tests {
     #[test]
     fn the_pass_takes_a_tenth_of_the_time_while_a_command_runs() {
         let batch = Duration::from_millis(400);
-        assert_eq!(rest_after(batch, false), Duration::ZERO);
-        assert_eq!(rest_after(batch, true), Duration::from_millis(3600));
+        assert_eq!(rest_after(batch, false, 3), Duration::ZERO);
+        assert_eq!(rest_after(batch, true, 1), Duration::from_millis(3600));
+        assert_eq!(rest_after(batch, true, 3), Duration::from_millis(10_800));
         let slow = Duration::from_secs(60);
-        assert_eq!(rest_after(slow, true), Duration::from_secs(20));
+        assert_eq!(rest_after(slow, true, 1), Duration::from_secs(20));
     }
 }

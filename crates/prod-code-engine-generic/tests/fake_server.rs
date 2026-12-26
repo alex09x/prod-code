@@ -389,7 +389,11 @@ async fn a_question_waits_until_the_server_has_listed_a_new_file() {
         prod_code_protocol::readiness::pyright_found_sources,
     );
     let engine = GenericLspEngine::spawn(dir.path(), settings).await.unwrap();
-    for (kind, name, waits) in [(1, "new.py", true), (2, "new.py", false), (1, "a.txt", false)] {
+    for (kind, name, waits) in [
+        (1, "new.py", true),
+        (2, "new.py", false),
+        (1, "a.txt", false),
+    ] {
         let uri = url::Url::from_file_path(dir.path().join(name)).unwrap();
         let events = serde_json::json!({ "changes": [{ "uri": uri.as_str(), "type": kind }] });
         engine
@@ -400,7 +404,10 @@ async fn a_question_waits_until_the_server_has_listed_a_new_file() {
         assert_eq!(busy.is_some(), waits, "{kind} {name}: {busy:?}");
         if waits {
             let query = serde_json::json!({ "query": "indexed" });
-            let answer = engine.send_request("workspace/symbol", query).await.unwrap();
+            let answer = engine
+                .send_request("workspace/symbol", query)
+                .await
+                .unwrap();
             let found = answer["result"].as_array().map(Vec::len);
             assert_eq!(found, Some(1), "{answer}");
         }

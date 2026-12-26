@@ -133,7 +133,11 @@ fn a_log_server_is_busy_until_it_has_listed_an_added_file() {
     assert!(pyright.known());
     assert!(pyright.takes_answer(&answer(&first)));
     pyright.on_message(&line);
-    assert_eq!(busy(), listing, "the server has not heard of the second file");
+    assert_eq!(
+        busy(),
+        listing,
+        "the server has not heard of the second file"
+    );
     assert!(pyright.takes_answer(&answer(&second)));
     assert_eq!(busy(), listing);
     pyright.on_message(&line);
@@ -165,7 +169,6 @@ async fn a_log_server_is_busy_until_its_line_and_others_never() {
     assert!(pyright.working(), "a health probe sees the work");
     pyright.on_message(&progress("check", json!({ "kind": "end" })));
     assert!(!pyright.working());
-
 
     let unknown = Readiness::new(ReadySignal::Unknown);
     assert!(!unknown.known());

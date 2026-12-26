@@ -38,6 +38,8 @@ pub struct WorkspaceManager {
     /// The workspaces in use lately, set once by the server (#1976); a manager built without
     /// one (a test, an embedding) records nothing.
     pub(crate) recent: std::sync::OnceLock<Arc<crate::warmup::RecentWorkspaces>>,
+    /// The search indexes, which have to know what changes in a copy, set once by the server.
+    search: std::sync::OnceLock<crate::search::SearchIndexes>,
 }
 
 impl Default for WorkspaceManager {
@@ -75,12 +77,22 @@ impl WorkspaceManager {
             rust_loader: None,
             load_semaphore: Arc::new(tokio::sync::Semaphore::new(max_concurrent_loads)),
             recent: std::sync::OnceLock::new(),
+            search: std::sync::OnceLock::new(),
         }
     }
 
     /// Has the manager note the workspaces it serves in `recent`; only the first call counts.
     pub fn record_recent(&self, recent: Arc<crate::warmup::RecentWorkspaces>) {
         let _ = self.recent.set(recent);
+    }
+
+    /// Has `search` learn of files that change in the copies; only the first call counts.
+    pub fn record_search(&self, search: crate::search::SearchIndexes) {
+        let _ = self.search.set(search);
+    }
+
+    pub(crate) fn search(&self) -> Option<&crate::search::SearchIndexes> {
+        self.search.get()
     }
 
     #[cfg(test)]

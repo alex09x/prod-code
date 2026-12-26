@@ -17,10 +17,10 @@
 //! functions and in no other name of the package: not a module, a file or an item, whose tests
 //! and documentation examples would match as well.
 
-use super::targets::{Targets, is_root};
+use super::targets::{EDITION, Targets, is_root};
 use super::tree::{Tree, inside, join};
 use ra_ap_syntax::ast::{self, HasAttrs};
-use ra_ap_syntax::{AstNode, Edition, NodeOrToken, SourceFile, SyntaxKind, SyntaxToken};
+use ra_ap_syntax::{AstNode, NodeOrToken, SourceFile, SyntaxKind, SyntaxToken};
 use std::collections::BTreeSet;
 
 /// The arguments that select the targets of the package at `dir` with a match for `filter` and
@@ -168,7 +168,7 @@ fn held(text: &str, name: &str, wanted: &str) -> Option<Held> {
     if !joins && !words(text).contains(wanted) {
         return Some(Held::Nothing);
     }
-    let file = SourceFile::parse(text, Edition::CURRENT).tree();
+    let file = SourceFile::parse(text, EDITION).tree();
     let mut held = Held::Nothing;
     for token in file.syntax().descendants_with_tokens() {
         let NodeOrToken::Token(token) = token else {
@@ -187,9 +187,15 @@ fn held(text: &str, name: &str, wanted: &str) -> Option<Held> {
         // and `#[case::the_name(1)]` do, and `paste! { fn [<the_ $name>]() {} }` joins any name.
         // A macro in a function body makes none.
         let parent = token.parent()?;
-        let in_attribute = token.parent_ancestors().any(|a| ast::Attr::can_cast(a.kind()));
+        let in_attribute = token
+            .parent_ancestors()
+            .any(|a| ast::Attr::can_cast(a.kind()));
         let in_macro = ast::TokenTree::can_cast(parent.kind());
-        let in_body = || token.parent_ancestors().any(|a| ast::BlockExpr::can_cast(a.kind()));
+        let in_body = || {
+            token
+                .parent_ancestors()
+                .any(|a| ast::BlockExpr::can_cast(a.kind()))
+        };
         if in_attribute || in_macro && !in_body() {
             return None;
         }

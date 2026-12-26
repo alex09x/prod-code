@@ -18,6 +18,9 @@ use ra_ap_syntax::{AstNode, Edition, SourceFile, SyntaxKind, SyntaxNode};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
+/// The edition to read sources in: `gen` is a name in it, which it is in most packages.
+pub(super) const EDITION: Edition = Edition::Edition2021;
+
 /// The arguments that select each target, and its files. They are named relative to the checkout,
 /// as a `#[path]` may lead out of the package.
 pub(super) struct Targets(Vec<(Vec<String>, BTreeSet<String>)>);
@@ -50,7 +53,10 @@ impl Targets {
 
     /// Every file that one of them is made of.
     pub fn files(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().flat_map(|(_, files)| files).map(String::as_str)
+        self.0
+            .iter()
+            .flat_map(|(_, files)| files)
+            .map(String::as_str)
     }
 
     /// The arguments that select the targets with `file` in them.
@@ -86,7 +92,7 @@ fn root_of(file: &str) -> Option<Root> {
 
 struct Modules<'a> {
     tree: &'a Tree<'a>,
-    declared: HashMap<String, Rc<[Declared]>>,
+    declared: HashMap<String, Option<Rc<[Declared]>>>,
 }
 
 /// Another file that a source takes in.
@@ -116,11 +122,13 @@ impl Modules<'_> {
             } else {
                 join(folder, stem)
             };
-            for declared in self.declared_in(&file).iter() {
+            for declared in self.declared_in(&file)?.iter() {
                 let (candidates, by_path) = match declared {
                     Declared::Included(path) => (vec![join(folder, path)], true),
                     Declared::Module { around, name, path } => {
-                        let at = around.iter().fold(below.clone(), |at, name| join(&at, name));
+                        let at = around
+                            .iter()
+                            .fold(below.clone(), |at, name| join(&at, name));
                         match path {
                             Some(path) if around.is_empty() => (vec![join(folder, path)], true),
                             Some(path) => (vec![join(&at, path)], true),
@@ -141,57 +149,93 @@ impl Modules<'_> {
         Some(found)
     }
 
-    fn declared_in(&mut self, file: &str) -> Rc<[Declared]> {
+    fn declared_in(&mut self, file: &str) -> Option<Rc<[Declared]>> {
         if let Some(known) = self.declared.get(file) {
-            return Rc::clone(known);
+            return known.clone();
         }
-        let text = self.tree.text(file).unwrap_or_default();
-        let declared: Rc<[Declared]> = other_files(&text).into();
-        self.declared.insert(file.to_string(), Rc::clone(&declared));
+        let declared = self.tree.text(file).and_then(|text| other_files(&text));
+        let declared: Option<Rc<[Declared]>> = declared.map(Rc::from);
+        self.declared.insert(file.to_string(), declared.clone());
         declared
     }
 }
 
-fn other_files(text: &str) -> Vec<Declared> {
+/// The files that a source takes in. `None` when it may take in one that is not seen here: a
+/// module that a macro declares, or one whose path depends on the platform.
+fn other_files(text: &str) -> Option<Vec<Declared>> {
     // Most files declare none, and need no parser to say so.
     let one = |rest: &str| {
-        let name = |c: char| c.is_alphanumeric() || c == '_' || c == '#';
+        let name = |c: char| c.is_alphanumeric() || "_#$".contains(c);
         let after = rest.trim_start().trim_start_matches(name);
         after.trim_start().starts_with(';')
     };
     if !text.contains("include!") && !text.split("mod ").skip(1).any(one) {
-        return Vec::new();
+        return Some(Vec::new());
     }
-    let file = SourceFile::parse(text, Edition::CURRENT).tree();
-    let modules = file.syntax().descendants().filter_map(ast::Module::cast);
+    let file = SourceFile::parse(text, EDITION).tree();
+    if file
+        .syntax()
+        .descendants()
+        .any(|part| declares_in_macro(&part))
+    {
+        return None;
+    }
     let name_of = |module: &ast::Module| {
         let name = module.name()?.text().to_string();
         Some(name.trim_start_matches("r#").to_string())
     };
-    let modules = modules
-        .filter(|module| module.item_list().is_none())
-        .filter_map(|module| {
-            let above = module.syntax().ancestors().skip(1);
-            let mut around: Vec<String> = above
-                .filter_map(ast::Module::cast)
-                .filter_map(|module| name_of(&module))
-                .collect();
-            around.reverse();
-            Some(Declared::Module {
-                around,
-                name: name_of(&module)?,
-                path: path_of(module.syntax()),
-            })
+    let mut declared = Vec::new();
+    for module in file.syntax().descendants().filter_map(ast::Module::cast) {
+        if module.item_list().is_some() {
+            continue;
+        }
+        let above = module.syntax().ancestors().skip(1);
+        let mut around: Vec<String> = above
+            .filter_map(ast::Module::cast)
+            .map(|module| name_of(&module))
+            .collect::<Option<_>>()?;
+        around.reverse();
+        declared.push(Declared::Module {
+            around,
+            name: name_of(&module)?,
+            path: path_of(module.syntax())?,
         });
+    }
     let calls = file.syntax().descendants().filter_map(ast::MacroCall::cast);
-    modules.chain(calls.filter_map(included)).collect()
+    declared.extend(calls.filter_map(included));
+    Some(declared)
+}
+
+/// Whether `part` is what a macro between items is given or makes, with a `mod name;` in it.
+fn declares_in_macro(part: &SyntaxNode) -> bool {
+    let is_tree = ast::TokenTree::can_cast(part.kind());
+    if !is_tree
+        || part
+            .ancestors()
+            .any(|above| ast::BlockExpr::can_cast(above.kind()))
+    {
+        return false;
+    }
+    let mut module = false;
+    part.children_with_tokens().any(|inner| {
+        match inner.kind() {
+            SyntaxKind::MOD_KW => module = true,
+            // `mod name { .. }`
+            SyntaxKind::TOKEN_TREE => module = false,
+            _ => {}
+        }
+        module && inner.kind() == SyntaxKind::SEMICOLON
+    })
 }
 
 /// The file of an `include!("..")` that stands between items. One with a computed path holds
 /// code that a build script wrote.
 fn included(call: ast::MacroCall) -> Option<Declared> {
     let between = [SyntaxKind::SOURCE_FILE, SyntaxKind::ITEM_LIST];
-    let is_item = call.syntax().parent().is_some_and(|p| between.contains(&p.kind()));
+    let is_item = call
+        .syntax()
+        .parent()
+        .is_some_and(|p| between.contains(&p.kind()));
     let name = call.path()?.segment()?.syntax().text().to_string();
     let argument = call.token_tree()?.syntax().text().to_string();
     let argument = argument.trim_matches(|c: char| "({[]})".contains(c) || c.is_whitespace());
@@ -199,16 +243,19 @@ fn included(call: ast::MacroCall) -> Option<Declared> {
     (is_item && name == "include" && !path.contains('"')).then(|| Declared::Included(path.into()))
 }
 
-fn path_of(module: &SyntaxNode) -> Option<String> {
-    let attributes = module.children().filter_map(ast::Attr::cast);
-    attributes
-        .map(|attribute| attribute.syntax().text().to_string())
-        .filter(|text| {
-            text.trim_start_matches("#[")
-                .trim_start()
-                .starts_with("path")
-        })
-        .find_map(|text| Some(text.split('"').nth(1)?.to_string()))
+/// The `#[path = ".."]` of a module, if it has one. `None` when it has one only on some platforms.
+fn path_of(module: &SyntaxNode) -> Option<Option<String>> {
+    for attribute in module.children().filter_map(ast::Attr::cast) {
+        let text = attribute.syntax().text().to_string();
+        let text = text.trim_start_matches("#[").trim_start();
+        if text.starts_with("path") {
+            return Some(Some(text.split('"').nth(1)?.to_string()));
+        }
+        if text.starts_with("cfg_attr") && text.contains("path") {
+            return None;
+        }
+    }
+    Some(None)
 }
 
 /// `a/../b` as `b`. `None` when it leaves the checkout.
@@ -237,19 +284,32 @@ mod tests {
         for (path, text) in [
             (
                 "src/lib.rs",
-                "mod scan;\nmod inner { mod deep; }\nmod r#async;\ninclude!(\"items.rs\");\n",
+                "mod scan;\nmod inner { mod deep; }\nmod r#async;\nmod gen;\ninclude!(\"items.rs\");\n",
             ),
-            ("src/scan.rs", "mod walk;\n#[cfg(test)]\n#[path = \"scan_tests.rs\"]\nmod tests;\n"),
+            (
+                "src/scan.rs",
+                "mod walk;\n#[cfg(test)]\n#[path = \"scan_tests.rs\"]\nmod tests;\n",
+            ),
             ("src/scan/walk.rs", ""),
             ("src/scan_tests.rs", "mod cases;\n"),
             ("src/cases.rs", ""),
             ("src/inner/deep.rs", ""),
             ("src/async.rs", ""),
+            (
+                "src/gen.rs",
+                "make! { mod inline { fn g(); } }\nfn f() { quote! { mod made; } }",
+            ),
             ("src/unused.rs", ""),
             ("src/items.rs", "fn f() { include!(\"no.rs\"); }"),
             ("src/bin/tool.rs", ""),
-            ("tests/walk.rs", "#[path = \"../src/scan/walk.rs\"]\nmod walk;\nmod common;\n"),
-            ("tests/big/main.rs", "mod common { }\n#[path = \"../../../shared.rs\"]\nmod shared;\n"),
+            (
+                "tests/walk.rs",
+                "#[path = \"../src/scan/walk.rs\"]\nmod walk;\nmod common;\n",
+            ),
+            (
+                "tests/big/main.rs",
+                "mod common { }\n#[path = \"../../../shared.rs\"]\nmod shared;\n",
+            ),
             ("tests/common/mod.rs", ""),
             ("../shared.rs", ""),
         ] {
@@ -271,6 +331,7 @@ mod tests {
             ("src/cases.rs", "--lib"),
             ("src/inner/deep.rs", "--lib"),
             ("src/async.rs", "--lib"),
+            ("src/gen.rs", "--lib"),
             ("src/items.rs", "--lib"),
             ("src/unused.rs", ""),
             ("src/bin/tool.rs", "--bins"),
@@ -280,8 +341,16 @@ mod tests {
         }
         assert_eq!(with("crates/shared.rs"), "--test big");
 
-        // A module that is somewhere else than it seems makes everything uncertain.
-        checkout.write("crates/app/tests/walk.rs", "mod nowhere;\n");
-        assert!(Targets::of(&Tree::new(checkout.root(), &[]), "crates/app").is_none());
+        // A module that may be somewhere else than it seems makes everything uncertain.
+        for text in [
+            "mod nowhere;\n",
+            "on_unix! { mod common; }\n",
+            "macro_rules! modules { ($($name:ident)*) => { $(mod $name;)* } }\n",
+            "#[cfg_attr(unix, path = \"unix.rs\")]\nmod common;\n",
+        ] {
+            checkout.write("crates/app/tests/walk.rs", text);
+            let targets = Targets::of(&Tree::new(checkout.root(), &[]), "crates/app");
+            assert!(targets.is_none(), "{text}");
+        }
     }
 }

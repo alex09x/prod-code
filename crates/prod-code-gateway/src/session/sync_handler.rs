@@ -29,6 +29,7 @@ pub async fn handle_session_sync(
     // A client that tracks symlinks waits for this acknowledgement and otherwise takes the
     // gateway for an old one (#1996).
     let symlinks_requested = req.symlinks.is_some();
+    let touched: Vec<String> = req.files.iter().map(|f| f.relative_path.clone()).collect();
     let (
         _sync_guard,
         files_updated,
@@ -168,6 +169,9 @@ pub async fn handle_session_sync(
         stale_paths.push(prod_code_protocol::messages::sync::SYNC_SYMLINKS_ACK.to_string());
     }
 
+    if let Some(search) = &view.search {
+        search.files_changed(&view.workspace.root, &touched);
+    }
     view.accounted.notify_watched_files(&watched).await;
     let duration_ms = start.elapsed().as_millis() as u64;
     let _ = out_tx

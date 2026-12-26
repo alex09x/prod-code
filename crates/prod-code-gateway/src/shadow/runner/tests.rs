@@ -109,7 +109,9 @@ async fn a_shadow_run_is_listed_while_it_runs() {
     let mark = "sleep 1; : shadow-run-that-is-listed";
     let listed = || {
         let commands = crate::state::process::running_commands();
-        commands.iter().any(|command| command.command.contains(mark))
+        commands
+            .iter()
+            .any(|command| command.command.contains(mark))
     };
     let mut req = request();
     req.command = ["sh", "-c", mark].map(String::from).to_vec();

@@ -148,17 +148,23 @@ impl Drop for Started {
 }
 
 /// The processes of this machine: a busy child and one that writes are seen, a sleeping one
-/// does nothing.
+/// does nothing. The kernel cuts the name of the busy one in the middle of a letter.
 #[test]
 fn work_of_real_processes_is_seen() {
     let dir = tempfile::tempdir().unwrap();
+    let long_name = dir.path().join("проверка-имени");
+    std::os::unix::fs::symlink("/bin/sh", &long_name).unwrap();
     let file = dir.path().join("written");
     let writes = format!(
         "perl -e '$| = 1; while (1) {{ print 0 x 100000; select undef, undef, undef, 0.05 }}' > '{}'",
         file.display()
     );
-    let start = |script: &str| Started::new(Path::new("/bin/sh"), script);
-    let started = ["while :; do :; done", "sleep 30", writes.as_str()].map(start);
+    let sh = Path::new("/bin/sh");
+    let started = [
+        Started::new(&long_name, "while :; do :; done"),
+        Started::new(sh, "sleep 30"),
+        Started::new(sh, &writes),
+    ];
     let mut works = started.each_ref().map(Started::work);
     std::thread::sleep(Duration::from_millis(700));
     let [busy, asleep, writer] = works.each_mut().map(CommandWork::since_last);
