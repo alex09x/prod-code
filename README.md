@@ -130,18 +130,18 @@ For MCP, launch `prod-code mcp` over stdio in the checkout with `PROD_CODE_REMOT
 
 ## Citation
 
-For all archived versions, use [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284). For v0.7.5, see [CITATION.cff](CITATION.cff) or copy the BibTeX entry below.
+For all archived versions, use [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284). For v0.8.0, see [CITATION.cff](CITATION.cff) or copy the BibTeX entry below.
 
 ```bibtex
-@software{panasenko_2026_25557462,
+@software{panasenko_2026_25647292,
   author       = {Panasenko, Alexander},
   title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
   month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {0.7.5},
-  doi          = {10.5281/zenodo.25557462},
-  url          = {https://doi.org/10.5281/zenodo.25557462}
+  version      = {0.8.0},
+  doi          = {10.5281/zenodo.25647292},
+  url          = {https://doi.org/10.5281/zenodo.25647292}
 }
 ```
 
