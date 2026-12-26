@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.8.0
+
 ### Added
 - `idle_timeout_secs` stops a command that makes no progress for that long, within `timeout_secs`: no output, and next to no CPU time or I/O of its processes. A compiler that prints nothing keeps its command alive, also when sccache runs it, and so does the work of containers and iOS simulators. `verify_changed` and `code_exec` take it, and `prod-code exec` has `--idle-timeout-secs`. A stopped check says so in `stopped_by`. The node needs this version too, and the result has a warning when it is older.
 
