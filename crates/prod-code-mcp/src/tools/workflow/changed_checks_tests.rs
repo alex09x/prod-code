@@ -25,6 +25,8 @@ type Answer = fn(&ExecRequest) -> (i32, String);
 struct Node {
     remote: SocketAddr,
     commands: Arc<Mutex<Vec<String>>>,
+    /// The checkouts it got a copy of.
+    copies: Arc<Mutex<Vec<String>>>,
 }
 
 impl Node {
@@ -36,13 +38,23 @@ impl Node {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let remote = listener.local_addr().unwrap();
         let commands = Arc::new(Mutex::new(Vec::new()));
-        let ran = commands.clone();
+        let copies = Arc::new(Mutex::new(Vec::new()));
+        let seen = (commands.clone(), copies.clone());
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
-                tokio::spawn(serve(socket, (tool, answer), ran.clone()));
+                tokio::spawn(serve(socket, (tool, answer), seen.clone()));
             }
         });
-        Self { remote, commands }
+        Self {
+            remote,
+            commands,
+            copies,
+        }
+    }
+
+    fn has_copy_of(&self, root: &Path) -> bool {
+        let root = root.to_str().unwrap();
+        self.copies.lock().unwrap().iter().any(|copy| copy == root)
     }
 
     /// The commands of the checks, without the question about the tools.
@@ -64,13 +76,15 @@ impl Node {
 async fn serve(
     socket: tokio::net::TcpStream,
     (lacks, answer): (&'static str, Answer),
-    ran: Arc<Mutex<Vec<String>>>,
+    (ran, copies): (Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<String>>>),
 ) {
     let mut wire = Framed::new(socket, ProdCodeCodec::new());
     while let Some(Ok(message)) = wire.next().await {
         let answers = match message {
             WireMessage::StatusRequest => vec![WireMessage::StatusResponse(serving_python())],
             WireMessage::SyncProbeRequest(request) => {
+                let root = request.client_workspace_root.clone();
+                copies.lock().unwrap().push(root);
                 vec![WireMessage::SyncProbeResponse(SyncProbeResponse {
                     server_workspace_root: request.client_workspace_root,
                     seeded: false,
@@ -198,7 +212,9 @@ async fn python_test_on(nodes: &[&Node], policy: crate::cluster::NodePolicy) -> 
     let mut plan = plan(&root, &request);
     let own = nodes[0].remote;
     let addresses: Vec<SocketAddr> = nodes.iter().map(|node| node.remote).collect();
-    let reach = crate::cluster::reach::Reach::under(&policy, &addresses, "app".into());
+    let empty = tempfile::tempdir().unwrap();
+    let from = Some(empty.path().canonicalize().unwrap());
+    let reach = crate::cluster::reach::Reach::under(policy, &addresses, "app".into(), from);
     probe_within(&reach, own, &root, &mut plan).await;
     let limits = Limits {
         filter: None,
@@ -206,11 +222,15 @@ async fn python_test_on(nodes: &[&Node], policy: crate::cluster::NodePolicy) -> 
         deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(20),
     };
     let outcomes = run(own, &root, &plan, &limits).await;
+    // Only the node of the checkout and the one that ran the check have a copy.
+    for node in &nodes[1..] {
+        assert_eq!(node.has_copy_of(&root), !node.ran().is_empty());
+    }
     let check = serde_json::to_value(&plan.checks[0]).unwrap();
     (check["available"].clone(), outcomes[0].value.clone())
 }
 
-/// The node of the checkout has no pytest, and the next one neither. The third runs the test.
+/// The node of the checkout has no pytest, and another one neither. The third runs the test.
 #[tokio::test]
 async fn a_check_goes_to_a_node_that_has_its_tool() {
     let own = Node::without("pytest", |_| (1, String::new())).await;

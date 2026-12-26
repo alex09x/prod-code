@@ -20,11 +20,8 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
-/// How many other nodes are asked for a tool that the node of a check lacks. Each of them gets a
-/// copy of the checkout first.
-const OTHERS: usize = 3;
-/// How long one of them has for that.
-const OTHER_NODE: Duration = Duration::from_secs(45);
+/// How long another node has to say whether it has a tool.
+const OTHER_NODE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct Availability {
@@ -136,17 +133,12 @@ fn needs(check: &Check) -> Vec<String> {
 
 /// Asks the node of each check whether it has the check's tool. A check whose node lacks it goes
 /// to another node that has it, unless the checkout is pinned. A node that cannot be asked leaves
-/// its checks without an answer.
-pub(crate) async fn probe(remote: SocketAddr, root: &Path, plan: &mut Plan) {
-    probe_within(&Reach::of(root), remote, root, plan).await;
+/// its checks without an answer. `state` is the directory where the client keeps its own files.
+pub(crate) async fn probe(state: Option<&Path>, remote: SocketAddr, root: &Path, plan: &mut Plan) {
+    probe_within(&Reach::of(root, state), remote, root, plan).await;
 }
 
-pub(crate) async fn probe_within(
-    reach: &Reach,
-    remote: SocketAddr,
-    root: &Path,
-    plan: &mut Plan,
-) {
+pub(crate) async fn probe_within(reach: &Reach, remote: SocketAddr, root: &Path, plan: &mut Plan) {
     let mut by_node: BTreeMap<SocketAddr, Vec<usize>> = BTreeMap::new();
     for (index, check) in plan.checks.iter().enumerate() {
         if let Ok(node) = super::run::node_for(remote, root, check).await {
@@ -169,7 +161,9 @@ pub(crate) async fn probe_within(
     }
 }
 
-/// Finds a node for the `checks` of one language that `node` has no tool for.
+/// Finds a node for the `checks` of one language that `node` has no tool for. All others are asked
+/// at once and from an empty directory, so that only the one that is chosen gets a copy of the
+/// checkout.
 async fn look_elsewhere(
     reach: &Reach,
     (node, language): (SocketAddr, &str),
@@ -177,37 +171,48 @@ async fn look_elsewhere(
     plan: &mut Plan,
     mut checks: Vec<usize>,
 ) {
-    let project = &plan.checks[checks[0]].project;
-    let os = crate::cluster::routing::needed_os(root, project, language);
-    let mut without = Vec::new();
-    for other in reach.others(node, language, os).await.into_iter().take(OTHERS) {
-        let asked = availability(other, root, plan, &checks);
-        let Ok(found) = tokio::time::timeout(OTHER_NODE, asked).await else {
-            continue;
-        };
-        for (index, mut found) in found {
-            if !found.ok {
-                without.extend(found.node);
-                continue;
+    // What stands in the checkout, such as node_modules, is on no other node either.
+    let of_the_node = |need: &String| need.starts_with("cmd|") || need.starts_with("module|");
+    checks.retain(|index| needs(&plan.checks[*index]).iter().all(of_the_node));
+    let Some(first) = checks.first() else {
+        return;
+    };
+    let mut reason = None;
+    if let Some(pin) = &reach.pin {
+        reason = Some(format!(
+            "no other node was asked, because the checkout is {pin}"
+        ));
+    } else if let Some(from) = &reach.from {
+        let project = &plan.checks[*first].project;
+        let os = crate::cluster::routing::needed_os(root, project, language);
+        let others = reach.others(node, language, os).await;
+        let ask =
+            |other| tokio::time::timeout(OTHER_NODE, availability(other, from, plan, &checks));
+        let asked = futures_util::future::join_all(others.iter().copied().map(ask));
+        let answers = crate::cluster::with_root_policy(from, reach.policy.clone(), asked).await;
+        let mut without = Vec::new();
+        for (other, found) in others.iter().zip(answers) {
+            for (index, mut found) in found.unwrap_or_default() {
+                let check = &mut plan.checks[index];
+                if !found.ok {
+                    without.extend(found.node);
+                } else if check.node.is_none() {
+                    found.instead_of = check.available.as_ref().map(Availability::lack);
+                    check.available = Some(found);
+                    check.node = Some(*other);
+                }
             }
-            let check = &mut plan.checks[index];
-            found.instead_of = check.available.as_ref().map(Availability::lack);
-            check.available = Some(found);
-            check.node = Some(other);
         }
-        checks.retain(|index| plan.checks[*index].node.is_none());
-        if checks.is_empty() {
-            return;
+        without.dedup();
+        if !without.is_empty() {
+            reason = Some(format!("it is missing on {} too", without.join(", ")));
         }
     }
-    without.dedup();
-    let reason = match &reach.pin {
-        Some(pin) => Some(format!("no other node was asked, because the checkout is {pin}")),
-        None if without.is_empty() => None,
-        None => Some(format!("it is missing on {} too", without.join(" and "))),
-    };
     for index in checks {
-        if let Some(available) = &mut plan.checks[index].available {
+        let check = &mut plan.checks[index];
+        if check.node.is_none()
+            && let Some(available) = &mut check.available
+        {
             available.no_other.clone_from(&reason);
         }
     }

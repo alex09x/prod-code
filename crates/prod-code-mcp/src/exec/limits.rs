@@ -72,7 +72,7 @@ impl IdleOutcome {
     pub fn note(&self) -> Option<String> {
         match self {
             Self::Applied(idle) if idle.stopped => Some(format!(
-                "Stopped by idle_timeout_secs: no output and no CPU time or I/O of the command for {} s.",
+                "Stopped by idle_timeout_secs: no progress for {} s, which is no output and next to no CPU time or I/O of the command.",
                 idle.limit_secs
             )),
             Self::Unsupported => Some(

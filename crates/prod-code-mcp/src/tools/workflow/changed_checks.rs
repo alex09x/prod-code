@@ -247,11 +247,16 @@ pub(super) async fn plan(
 ) -> Result<Value> {
     let root = std::fs::canonicalize(root)?;
     let (request, _) = request(placement, &root, &args)?;
-    let plan = planned(remote, &root, request).await?.1;
+    let plan = planned(placement, remote, &root, request).await?.1;
     Ok(serde_json::to_value(&plan)?)
 }
 
-async fn planned(remote: SocketAddr, root: &Path, request: Request) -> Result<(Request, Plan)> {
+async fn planned(
+    placement: &crate::cluster::PlacementStore,
+    remote: SocketAddr,
+    root: &Path,
+    request: Request,
+) -> Result<(Request, Plan)> {
     let (request, mut plan) = {
         let root = root.to_path_buf();
         tokio::task::spawn_blocking(move || {
@@ -260,7 +265,7 @@ async fn planned(remote: SocketAddr, root: &Path, request: Request) -> Result<(R
         })
         .await?
     };
-    let asked = crate::verify::changed::probe(remote, root, &mut plan);
+    let asked = crate::verify::changed::probe(placement.directory(), remote, root, &mut plan);
     // A node that does not say leaves the plan as it is.
     let _ = tokio::time::timeout_at(super::runner::answer_by(), asked).await;
     Ok((request, plan))
@@ -281,7 +286,8 @@ pub(super) async fn verify(
         let _read = super::super::execution::workspace_mutation_lock(&root)
             .read_owned()
             .await;
-        let (request, plan) = planned(remote, &root, request).await.map_err(refused)?;
+        let planned = planned(placement, remote, &root, request).await;
+        let (request, plan) = planned.map_err(refused)?;
         let limits = Limits {
             filter: request.filter.as_deref(),
             command,

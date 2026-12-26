@@ -16,27 +16,34 @@ use super::pin::{NodePolicy, PinMode};
 use super::routing::{ROUTING, placement_workspace};
 use super::selection::{rendezvous_order, runs_os, status_fits};
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Where work on one checkout may run besides its own node.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Reach {
     nodes: Vec<SocketAddr>,
     workspace: String,
+    pub policy: NodePolicy,
     /// What holds the checkout to one node, as a message says it.
     pub pin: Option<String>,
+    /// An empty directory to ask the other nodes from. A question from the checkout would put a
+    /// copy of it on each of them.
+    pub from: Option<PathBuf>,
 }
 
 impl Reach {
     /// Of the checkout at `root`, under the policy that governs it now. Without a cluster, as in
-    /// a program that was given one node, there is no other.
-    pub fn of(root: &Path) -> Self {
+    /// a program that was given one node, there is no other. `state` is where the client keeps
+    /// its own files.
+    pub fn of(root: &Path, state: Option<&Path>) -> Self {
         let Some(routing) = ROUTING.get() else {
             return Self::default();
         };
         let workspace = placement_workspace(root);
+        let from = state.map(|state| state.join("ask-for-tools"));
+        let from = from.filter(|from| std::fs::create_dir_all(from).is_ok());
         match super::pin_scope::effective_policy(root, &routing.policy) {
-            Ok(policy) => Self::under(&policy, &routing.nodes, workspace),
+            Ok(policy) => Self::under(policy, &routing.nodes, workspace, from),
             // A pin that cannot be read may be any.
             Err(error) => Self {
                 pin: Some(format!("{error:#}")),
@@ -45,18 +52,20 @@ impl Reach {
         }
     }
 
-    pub fn under(policy: &NodePolicy, nodes: &[SocketAddr], workspace: String) -> Self {
-        if policy.mode == PinMode::Strict {
-            return Self {
-                pin: Some(policy.describe()),
-                ..Self::default()
-            };
-        }
-        let allowed = nodes.iter().copied().filter(|node| policy.allows(*node));
+    pub fn under(
+        policy: NodePolicy,
+        nodes: &[SocketAddr],
+        workspace: String,
+        from: Option<PathBuf>,
+    ) -> Self {
+        let pin = (policy.mode == PinMode::Strict).then(|| policy.describe());
+        let allowed = |node: &SocketAddr| pin.is_none() && policy.allows(*node);
         Self {
-            nodes: allowed.collect(),
+            nodes: nodes.iter().copied().filter(allowed).collect(),
             workspace,
-            pin: None,
+            policy,
+            pin,
+            from,
         }
     }
 
