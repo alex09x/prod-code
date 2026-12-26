@@ -190,10 +190,10 @@ impl SymbolEdit {
                 bail!("{name} has no fields in braces");
             };
             let mut spans = Vec::new();
-            if let Some(last) = code.last_code(open + 1, close)
-                && code.code(last) != Some(b',')
+            if let Some(end) = code.last_end(open + 1, close)
+                && !code.text[..end].ends_with(',')
             {
-                spans.push(span(last + 1, last + 1, ","));
+                spans.push(span(end, end, ","));
             }
             let text = format!("{},", self.text.trim().trim_end_matches(','));
             let with_comma = Self {
