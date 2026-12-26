@@ -45,6 +45,7 @@ async fn server_reload_waits_for_privately_owned_pending_read() {
     let complete = Arc::new(AtomicBool::new(false));
     let attempts = Arc::new(AtomicUsize::new(0));
     let mut reload = Reload::new(None);
+    reload.holds_runs = || false; // Not the runs of tests beside this one.
     reload.exe = Some("unused-test-executable".into());
     let requested = reload.requested.clone();
     let notify = reload.notify.clone();

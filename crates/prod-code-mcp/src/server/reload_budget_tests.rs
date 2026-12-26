@@ -41,6 +41,7 @@ async fn issue_1814_reload_drain_refuses_new_work_before_its_budget_expires() {
     })
     .await;
     let mut reload = Reload::new(None);
+    reload.holds_runs = || false; // Not the runs of tests beside this one.
     reload.exe = Some("unused-test-executable".into());
     reload.timeout = Duration::from_secs(2);
     reload.cancel_safe_input = true;
