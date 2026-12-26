@@ -102,7 +102,8 @@ fn unbuilt_state(root: &Value, name: &str, just_started: bool) -> String {
 /// final (#2101): where a name is declared and what it is. A position it gives is checked
 /// against the current source by whoever uses it. Uses (references, implementations, callers)
 /// are what refactorings write their edits from, and an edit tool applies before it reads a
-/// note, so those wait for an index that covers every change, as before.
+/// note, so those wait for an index that covers every change. Only a question that says it is for
+/// reading ([`prod_code_protocol::readiness::READING_MEMBER`]) can get them before.
 pub fn may_answer_from_loaded_index(method: &str) -> bool {
     matches!(
         method,
@@ -176,6 +177,7 @@ pub fn loaded_index_busy(
         for_ms,
         unreported: false,
         not_indexed: None,
+        early: None,
     })
 }
 

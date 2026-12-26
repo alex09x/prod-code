@@ -1743,24 +1743,30 @@ async fn a_symbol_argument_is_resolved_before_the_tool_runs() {
     let lib = write(&ws, "src/lib.rs", "pub fn record() {}\n");
     commit(&ws);
     let path = lib.clone();
-    let def_path = lib.clone();
-    let remote = scripted_gateway(Arc::new(move |method, _| match method {
+    let remote = scripted_gateway(Arc::new(move |method, params| match method {
         "workspace/symbol" => {
             serde_json::Value::Array(vec![answers::symbol("record", 12, &path, 1, 8)])
         }
-        "textDocument/definition" => answers::locations(&def_path, &[(9, 1)]),
+        "textDocument/hover" => {
+            let at = &params["position"];
+            answers::hover(&format!("asked at {}:{}", at["line"], at["character"]))
+        }
         _ => serde_json::Value::Null,
     }))
     .await;
     let result = execute_tool(
         remote,
         &ws.root(),
-        "code_definition",
+        "code_hover",
         serde_json::json!({ "symbol": "record" }),
     )
     .await
-    .expect("the symbol resolves and the definition query runs");
-    assert!(text_of(&result).contains(":9:1"), "{}", text_of(&result));
+    .expect("the symbol resolves and the hover query runs");
+    assert!(
+        text_of(&result).contains("asked at 0:7"),
+        "{}",
+        text_of(&result)
+    );
 }
 
 /// The first `workspace/symbol` is answered empty by a server that does not report its indexing,
@@ -1772,7 +1778,6 @@ async fn an_empty_lookup_on_the_way_does_not_mark_an_answer_that_was_found() {
     let lib = write(&ws, "src/lib.rs", "pub fn record() {}\n");
     commit(&ws);
     let path = lib.clone();
-    let def_path = lib.clone();
     let symbol_answers = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let notes_given = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let remote = scripted_gateway(Arc::new(move |method, params| match method {
@@ -1790,7 +1795,6 @@ async fn an_empty_lookup_on_the_way_does_not_mark_an_answer_that_was_found() {
                 serde_json::Value::Array(vec![answers::symbol("record", 12, &path, 1, 8)])
             }
         }
-        "textDocument/definition" => answers::locations(&def_path, &[(9, 1)]),
         _ => serde_json::Value::Null,
     }))
     .await;
@@ -1801,9 +1805,9 @@ async fn an_empty_lookup_on_the_way_does_not_mark_an_answer_that_was_found() {
         serde_json::json!({ "symbol": "record" }),
     )
     .await
-    .expect("the symbol resolves and the definition query runs");
+    .expect("the symbol resolves");
     let text = text_of(&result);
-    assert!(text.contains(":9:1"), "{text}");
+    assert!(text.contains(":1:8"), "{text}");
     assert!(!text.contains("not proven final"), "{text}");
     assert!(
         result
@@ -1988,6 +1992,48 @@ async fn a_symbol_name_with_two_unrelated_hits_is_ambiguous() {
         format!("{err:#}").contains("is ambiguous (4 candidates)"),
         "{err:#}"
     );
+
+    // 4. A definition lists them all, and not what a search of the sources comes to first.
+    write(
+        &ws,
+        "src/0.rs",
+        &"fn f() {\n    let record = 1;\n}\n".repeat(10),
+    );
+    let by_name = serde_json::json!({ "symbol": "record" });
+    let listed = execute_tool(remote_four, &ws.root(), "code_definition", by_name).await;
+    let listed = text_of(&listed.expect("the candidates are the answer"));
+    assert!(listed.contains("is ambiguous (4 candidates)"), "{listed}");
+    assert!(listed.contains("4. [Function] record"), "{listed}");
+}
+
+/// The sources are read when the index does not have a name. They have the variables of the name
+/// too, and a bare name means the function.
+#[tokio::test]
+async fn a_function_of_the_sources_is_found_among_the_variables_of_its_name() {
+    let ws = rust_workspace("fn f() {\n    let lonely = 1;\n}\n");
+    for file in 10..22 {
+        write(
+            &ws,
+            &format!("src/a{file}.rs"),
+            "fn f() {\n    let lonely = 1;\n}\n",
+        );
+    }
+    write(&ws, "src/z.rs", "pub fn lonely() {}\n");
+    commit(&ws);
+    // Whether the server has read the files, or knows none of them.
+    for has_read in [true, false] {
+        let remote = scripted_gateway(Arc::new(move |method, params| match method {
+            "workspace/symbol" => serde_json::json!([]),
+            "textDocument/hover" if has_read => hover_naming_its_file(params),
+            _ => serde_json::Value::Null,
+        }))
+        .await;
+        let by_name = serde_json::json!({ "symbol": "lonely" });
+        let found = execute_tool(remote, &ws.root(), "code_definition", by_name).await;
+        let found = text_of(&found.unwrap());
+        assert!(found.contains("src/z.rs:1:8"), "{has_read}: {found}");
+        assert!(!found.contains("let lonely"), "{has_read}: {found}");
+    }
 }
 
 #[tokio::test]
@@ -6077,21 +6123,16 @@ async fn code_exec_does_not_block_navigation_and_writes_back_changes() {
     )
     .await
     .expect("references complete while the command is running");
-    let definition_elapsed = started.elapsed();
+    // Not a limit in milliseconds: a node with other work to do took 0.7 s for both.
+    assert!(
+        !exec_task.is_finished(),
+        "both answers took {:?}, as long as the command",
+        started.elapsed()
+    );
     let exec = exec_task
         .await
         .expect("the command task joins")
         .expect("the command returns normally");
-    let max_navigation_wait = if live {
-        std::time::Duration::from_secs(2)
-    } else {
-        std::time::Duration::from_millis(600)
-    };
-
-    assert!(
-        definition_elapsed < max_navigation_wait,
-        "definition took {definition_elapsed:?} while code_exec was active"
-    );
     assert!(!exec.is_error, "{}", text_of(&exec));
     assert!(!definition.is_error, "{}", text_of(&definition));
     assert!(!references.is_error, "{}", text_of(&references));
@@ -9370,20 +9411,8 @@ async fn code_definition_reads_body_from_another_local_git_worktree() {
         "/// Body read from the sibling checkout.\npub struct Overlay {\n    pub sibling: u32,\n}\n",
     )
     .unwrap();
-    let uri = url::Url::from_file_path(&sibling_source)
-        .unwrap()
-        .to_string();
-    let uri_for_symbol = uri.clone();
     let sibling_source_for_definition = sibling_source.clone();
     let lsp: Answer = Arc::new(move |method, _| match method {
-        "workspace/symbol" => serde_json::json!([{
-            "name": "Overlay",
-            "kind": 23,
-            "location": {
-                "uri": uri_for_symbol,
-                "range": { "start": { "line": 1, "character": 11 }, "end": { "line": 1, "character": 18 } }
-            }
-        }]),
         "textDocument/definition" => answers::locations(&sibling_source_for_definition, &[(2, 12)]),
         "textDocument/documentSymbol" => serde_json::json!([]),
         _ => serde_json::Value::Null,
@@ -9399,7 +9428,7 @@ async fn code_definition_reads_body_from_another_local_git_worktree() {
         remote,
         &ws.root(),
         "code_definition",
-        serde_json::json!({ "symbol": "Overlay", "path": "src/lib.rs", "body": true }),
+        serde_json::json!({ "path": "src/lib.rs", "line": 1, "character": 12, "body": true }),
     )
     .await
     .expect("definition lookup returns a body from the sibling worktree");
@@ -9611,8 +9640,8 @@ async fn code_callers_returns_partial_tree_when_server_time_budget_expires() {
                       "fromRanges": [ { "start": { "line": 2, "character": 20 }, "end": { "line": 2, "character": 24 } } ] }
                 ])
             } else {
-                // Well past the budget below, which a loaded node still needs for the first level.
-                std::thread::sleep(std::time::Duration::from_millis(1000));
+                // Well past the budget below. A busy node needed 1.2 s for the first level.
+                std::thread::sleep(std::time::Duration::from_millis(3000));
                 serde_json::json!([
                     { "from": { "name": "top", "uri": format!("file://{}", path.display()),
                                 "selectionRange": { "start": { "line": 3, "character": 7 }, "end": { "line": 3, "character": 10 } } },
@@ -9633,7 +9662,7 @@ async fn code_callers_returns_partial_tree_when_server_time_budget_expires() {
             "line": 1,
             "character": 8,
             "depth": 3,
-            "budget_ms": 400
+            "budget_ms": 2500
         }),
     )
     .await

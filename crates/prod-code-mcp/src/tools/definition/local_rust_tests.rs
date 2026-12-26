@@ -47,6 +47,46 @@ async fn concrete_impl_names_do_not_jump_to_an_unrelated_trait_or_free_function(
     }
 }
 
+/// A function or a type found by its name is its own definition: nobody has to wait for the
+/// index to say so. Asked by its position alone, the server decides.
+#[tokio::test]
+async fn a_declaration_found_by_name_is_its_own_definition() {
+    let ws = Workspace::new(&[(
+        "lib.rs",
+        "/// Counts.\nfn helper() -> u8 {\n    1\n}\npub struct Ledger {\n    pub total: u8,\n}\n\
+         enum Kind { A }\nfn elsewhere() {}\nimpl Ledger {\n    fn close(&self) {}\n}\n\
+         trait Run { fn run(&self); }\nconst MAX: u8 = 1;\ntype Id = u8;\n",
+    )]);
+    let path = ws.path("lib.rs");
+    let gateway = ScriptedGateway::start(move |method, _| match method {
+        "textDocument/definition" => {
+            json!([answers::symbol("elsewhere", 12, &path, 9, 4)["location"]])
+        }
+        _ => json!([]),
+    })
+    .await;
+    for (line, character, name, body) in [
+        (2, 4, "helper", "/// Counts."),
+        (5, 12, "Ledger", "pub total: u8"),
+        (8, 6, "Kind", "enum Kind { A }"),
+        (11, 8, "Ledger::close", "fn close(&self) {}"),
+        (13, 7, "Run", "trait Run"),
+        (13, 16, "Run::run", "fn run(&self);"),
+        (14, 7, "MAX", "const MAX"),
+        (15, 6, "Id", "type Id"),
+    ] {
+        let mut args = json!({"path":"lib.rs","line":line,"character":character,"symbol":name});
+        let own = format!("lib.rs:{line}:{character}");
+        for named in [true, false] {
+            let reply = handle_definition(gateway.addr(), &ws.root(), &args).await;
+            let McpContentItem::Text { text } = &reply.unwrap().content[0];
+            assert_eq!(text.contains(&own), named, "{text}");
+            assert_eq!(text.contains(body), named, "{text}");
+            args.as_object_mut().unwrap().remove("symbol");
+        }
+    }
+}
+
 #[tokio::test]
 async fn stale_function_location_cannot_return_another_body() {
     let ws = Workspace::new(&[("lib.rs", "fn helper_a() {}\nfn helper_b() {}\n")]);

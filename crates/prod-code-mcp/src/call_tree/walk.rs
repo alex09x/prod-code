@@ -24,7 +24,7 @@ use super::cache::{
 use super::types::{
     CallTree, Node, key_of, node_of, valid_lsp_range, validate_call_hierarchy_item,
 };
-use crate::tools::execute_lsp_query;
+use crate::tools::{execute_lsp_query, for_reading, for_reading_any};
 
 struct Walk<'a> {
     remote: SocketAddr,
@@ -85,22 +85,23 @@ impl Walk<'_> {
                     .filter(|e| e.timestamp.elapsed().as_secs() < 60)
                     .map(|e| e.edges.clone())
             };
-            let (edges, from_cache) = match cached_edges {
-                Some(edges) => (edges, true),
+            let (edges, keep) = match cached_edges {
+                Some(edges) => (edges, false),
                 None => {
                     if tokio::time::Instant::now() >= self.deadline {
                         self.record_timeout(level.saturating_sub(1));
                         return Ok(Vec::new());
                     }
-                    let query_fut = execute_lsp_query(
-                        self.remote,
-                        self.root,
-                        self.file,
-                        method,
-                        serde_json::json!({ "item": item }),
-                    );
+                    // Nothing calls a test or `main`, and many functions call nothing.
+                    let question = serde_json::json!({ "item": item });
+                    let question = match self.incoming && level == 1 {
+                        true => for_reading(self.file, question),
+                        false => for_reading_any(self.file, question),
+                    };
+                    let query_fut =
+                        execute_lsp_query(self.remote, self.root, self.file, method, question);
                     match tokio::time::timeout_at(self.deadline, query_fut).await {
-                        Ok(res) => (res?, false),
+                        Ok(res) => (res?, !crate::session::has_indexing_notes(self.root)),
                         Err(_) => {
                             self.record_timeout(level.saturating_sub(1));
                             return Ok(Vec::new());
@@ -110,7 +111,7 @@ impl Walk<'_> {
             };
             let edges_array = match &edges {
                 serde_json::Value::Null => {
-                    if !from_cache {
+                    if keep {
                         let mut lock = CALL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
                         lock.insert(
                             cache_key,
@@ -148,7 +149,7 @@ impl Walk<'_> {
                     );
                 }
             }
-            if !from_cache {
+            if keep {
                 let mut lock = CALL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
                 lock.insert(
                     cache_key,
@@ -257,26 +258,26 @@ pub async fn call_tree_with_budget(
             .filter(|e| e.timestamp.elapsed().as_secs() < 60)
             .map(|e| e.items.clone())
     };
-    let (items, from_cache) = match cached_items {
-        Some(items) => (items, true),
+    let (items, keep) = match cached_items {
+        Some(items) => (items, false),
         None => {
             let res = execute_lsp_query(
                 remote,
                 root,
                 file,
                 "textDocument/prepareCallHierarchy",
-                serde_json::json!({
+                for_reading(file, serde_json::json!({
                     "textDocument": { "uri": uri },
                     "position": { "line": line.saturating_sub(1), "character": character.saturating_sub(1) },
-                }),
+                })),
             )
             .await?;
-            (res, false)
+            (res, !crate::session::has_indexing_notes(root))
         }
     };
     let items_array = match &items {
         serde_json::Value::Null => {
-            if !from_cache {
+            if keep {
                 let mut lock = PREPARE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
                 lock.insert(
                     prepare_key,
@@ -294,7 +295,7 @@ pub async fn call_tree_with_budget(
         ),
     };
     if items_array.is_empty() {
-        if !from_cache {
+        if keep {
             let mut lock = PREPARE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
             lock.insert(
                 prepare_key,
@@ -309,7 +310,7 @@ pub async fn call_tree_with_budget(
     for item in items_array {
         validate_call_hierarchy_item(item)?;
     }
-    if !from_cache {
+    if keep {
         let mut lock = PREPARE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         lock.insert(
             prepare_key,

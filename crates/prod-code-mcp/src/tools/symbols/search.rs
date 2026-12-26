@@ -14,14 +14,47 @@ use super::matching::{bare_symbol_name, names_type, qualifier_matches};
 use super::nested_projects::{read_name_scan_text, representative_source_file};
 use super::types::{MalformedLspCoordinate, SymbolHit, lsp_position, symbol_kind_name};
 use super::unindexed::declared_at;
-use crate::tools::execute_lsp_query;
+use crate::tools::{execute_lsp_query, for_reading, for_reading_any};
 use anyhow::Result;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::path::Path;
 use url::Url;
 
 mod rust_bindings;
 pub(super) use rust_bindings::owner_bonus;
+
+tokio::task_local! {
+    /// Set while names are looked up for who only reads the answer: true when they are listed.
+    static READING: bool;
+}
+
+/// Runs `lookup`, which looks names up for who only reads the answer: a search in Rust code then
+/// does not wait for the index to have the latest changes. A name can stand for a new item in
+/// them as well, so nothing may be written from what is found.
+pub async fn while_reading<T>(lookup: impl Future<Output = T>) -> T {
+    // On the heap: this future is awaited deep in the tools.
+    READING.scope(false, Box::pin(lookup)).await
+}
+
+/// Runs `lookup`, whose names are listed and none is chosen. If the answer is only read, every
+/// name with the query in it is one.
+pub(crate) async fn while_listing<T>(lookup: impl Future<Output = T>) -> T {
+    let lookup = Box::pin(lookup);
+    match READING.try_with(|_| ()) {
+        Ok(()) => READING.scope(true, lookup).await,
+        Err(_) => lookup.await,
+    }
+}
+
+/// `params` of a search asked in `file`, marked when its answer is only read.
+pub(super) fn search_params(file: &Path, params: serde_json::Value) -> serde_json::Value {
+    match READING.try_with(|listed| *listed) {
+        Ok(true) => for_reading_any(file, params),
+        Ok(false) => for_reading(file, params),
+        Err(_) => params,
+    }
+}
 
 /// `workspace/symbol` through the pooled session of the project `hint` belongs to (the root
 /// when absent). Hits without a range (LSP `WorkspaceSymbol` without resolve) are skipped.
@@ -58,7 +91,13 @@ pub(crate) async fn workspace_symbol_search_with_retry_policy(
         Some(h) => representative_source_file(h).unwrap_or_else(|| h.to_path_buf()),
         None => representative_source_file(root).unwrap_or_else(|| root.to_path_buf()),
     };
-    let params = serde_json::json!({ "query": query, "limit": limit.max(1) });
+    let search = |query: &str, limit: usize| {
+        search_params(
+            &anchor,
+            serde_json::json!({ "query": query, "limit": limit }),
+        )
+    };
+    let params = search(query, limit.max(1));
     let asked = std::time::Instant::now();
     let mut res =
         execute_lsp_query(remote, root, &anchor, "workspace/symbol", params.clone()).await?;
@@ -98,7 +137,7 @@ pub(crate) async fn workspace_symbol_search_with_retry_policy(
             .iter()
             .any(|h| bare_symbol_name(&h.name).eq_ignore_ascii_case(bare))
         {
-            let bare_params = serde_json::json!({ "query": bare, "limit": limit.max(200) });
+            let bare_params = search(bare, limit.max(200));
             if let Ok(bare_res) =
                 execute_lsp_query(remote, root, &anchor, "workspace/symbol", bare_params).await
                 && let Ok(bare_hits) =

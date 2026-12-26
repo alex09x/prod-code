@@ -151,6 +151,39 @@ fn stderr(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).unwrap()
 }
 
+/// A busy node sends a new client elsewhere, and the next question of the checkout starts there.
+#[tokio::test]
+async fn a_question_that_is_sent_to_another_node_is_answered_there() {
+    let ws = workspace();
+    let there = ScriptedGateway::start(|method, _| match method {
+        "textDocument/hover" => json!({ "contents": "from there" }),
+        _ => Value::Null,
+    })
+    .await;
+    let node = there.addr();
+    let here = ScriptedGateway::start(move |method, _| match method {
+        "prod-code/handshake" => json!({ "redirect": node.to_string() }),
+        _ => Value::Null,
+    })
+    .await;
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join(".local/share/prod_code/placement.json");
+    let store = prod_code_mcp::cluster::PlacementStore::at(store);
+    let name = prod_code_mcp::sync::workspace_identity(&ws.root()).name;
+    store.remember(&name, here.addr());
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_prod-code"))
+        .args(["-r", &format!("{},{node}", here.addr())])
+        .args(["hover", "src/lib.rs", "1", "8"])
+        .env("HOME", home.path())
+        .current_dir(ws.root())
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(stdout(&output), "from there\n", "{}", stderr(&output));
+    assert_eq!((here.calls(), there.calls()), (0, 1));
+    assert_eq!(store.remembered(&name), Some(node));
+}
+
 #[tokio::test]
 async fn hover_contents_table() {
     let ws = workspace();
@@ -226,8 +259,9 @@ async fn definition_locations_objects_and_refusals() {
         (json!({}), None),
         (Value::Null, None),
     ] {
-        let gateway = ScriptedGateway::start(move |method, _| {
-            if method == "textDocument/definition" {
+        let gateway = ScriptedGateway::start(move |method, params| {
+            // Such a question may be answered before the index has the latest changes.
+            if method == "textDocument/definition" && params["prodCodeReading"] == true {
                 answer.clone()
             } else {
                 Value::Null
@@ -266,8 +300,8 @@ async fn implementation_answer_shapes_and_default_positions() {
         ),
         (Value::Null, "No implementations found.\n".into()),
     ] {
-        let gateway = ScriptedGateway::start(move |method, _| {
-            if method == "textDocument/implementation" {
+        let gateway = ScriptedGateway::start(move |method, params| {
+            if method == "textDocument/implementation" && params["prodCodeReading"] == true {
                 answer.clone()
             } else {
                 Value::Null

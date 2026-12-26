@@ -188,7 +188,8 @@ pub async fn run_slice(
             (std::fs::canonicalize(&abs).unwrap_or(abs), line, character)
         }
         None => {
-            let hit = prod_code_mcp::tools::resolve_symbol(remote, &root, &target, None).await?;
+            let hit = prod_code_mcp::tools::resolve_symbol(remote, &root, &target, None);
+            let hit = prod_code_mcp::tools::while_reading(hit).await?;
             println!(
                 "{} {} at {}:{}:{}",
                 hit.kind,
@@ -217,5 +218,8 @@ pub async fn run_slice(
         std::process::exit(1);
     }
     println!("{rendered}");
+    for note in prod_code_mcp::session::take_indexing_notes(&root) {
+        println!("{}", prod_code_mcp::tools::indexing_note_line(&note));
+    }
     Ok(())
 }

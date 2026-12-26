@@ -14,7 +14,7 @@ use prod_code_protocol::HostResources;
 
 use super::helpers::{node_on, node_with};
 use crate::cluster::pick::pick_node_with;
-use crate::cluster::placement::{Placement, load_placement, save_placement};
+use crate::cluster::placement::{Placement, PlacementStore, load_placement, save_placement};
 
 #[tokio::test]
 async fn the_public_pick_refuses_an_empty_node_list_before_reading_any_placement() {
@@ -105,6 +105,29 @@ async fn coverage_w2_pick_refuses_missing_engines_and_replaces_absent_placement(
         load_placement(&path).workspaces,
         std::collections::BTreeMap::from([("sample".into(), selected)])
     );
+}
+
+/// The nodes are asked for up to seconds, and another process can remember its own meanwhile.
+#[tokio::test]
+async fn a_choice_keeps_what_another_process_remembered_meanwhile() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("placement.json");
+    let store = PlacementStore::at(&path);
+    let node = node_on(&["rust"], Some("linux x86_64")).await;
+    // Who asks here comes to the node, after the other process has written.
+    let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let nodes = [door.local_addr().unwrap(), node];
+    let theirs = store.clone();
+    tokio::spawn(async move {
+        while let Ok((mut from, _)) = door.accept().await {
+            theirs.remember("theirs", node);
+            let mut to = tokio::net::TcpStream::connect(node).await.unwrap();
+            tokio::spawn(async move { tokio::io::copy_bidirectional(&mut from, &mut to).await });
+        }
+    });
+    let chosen = pick_node_with(&nodes, "ours", Some("rust"), None, Some(&path)).await;
+    assert_eq!(store.remembered("ours"), Some(chosen.unwrap()));
+    assert_eq!(store.remembered("theirs"), Some(node));
 }
 
 /// Without a cluster answer, a node short of memory or disk is passed over for a busier one

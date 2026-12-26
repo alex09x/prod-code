@@ -14,6 +14,8 @@ use crate::parameter_object::Language;
 mod cpp;
 #[path = "mask_js.rs"]
 mod js;
+#[path = "mask_rust.rs"]
+mod rust;
 
 pub(crate) use js::ambiguous_regex_prefix;
 
@@ -22,6 +24,9 @@ pub(crate) use js::ambiguous_regex_prefix;
 /// template literals (`${...}`), Python f-strings (`f"...{...}..."`), and Swift string
 /// interpolations (`"\(...)"`) remain `true`.
 pub fn lexical_code_mask(text: &str, lang: Language) -> Vec<bool> {
+    if lang == Language::Rust {
+        return rust::code_mask(text);
+    }
     let mut code = vec![false; text.len()];
     scan_code_into_mask(text, 0, text.len(), lang, None, &mut code);
     code

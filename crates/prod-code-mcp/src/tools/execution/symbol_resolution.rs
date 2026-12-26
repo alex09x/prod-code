@@ -18,7 +18,8 @@ use super::super::compile_gate::resolve_file_path;
 use super::super::inspection_handlers::with_indexing_notes;
 use super::super::schemas::SYMBOL_ADDRESSABLE;
 use super::super::symbols::{
-    DEFAULT_AMBIGUOUS_CANDIDATE_LIMIT, resolve_symbol, resolve_symbol_candidates,
+    DEFAULT_AMBIGUOUS_CANDIDATE_LIMIT, SymbolHit, ambiguous_candidates_error, resolve_symbol,
+    resolve_symbol_candidates, while_reading,
 };
 use super::budgets::{
     DefinitionBudget, references_busy_message, references_subrequest_timeout_message,
@@ -29,6 +30,15 @@ use crate::protocol::{McpContentItem, McpToolCallResult};
 pub(super) enum SymbolResolution {
     Dispatch(Value, Option<DefinitionBudget>),
     Respond(McpToolCallResult),
+}
+
+/// The answer of a definition that has several candidates: their list, with what the index did not
+/// have yet.
+fn listed(root: &Path, symbol: &str, candidates: &[SymbolHit]) -> Result<SymbolResolution> {
+    // An empty answer on the way to them is nothing to tell any more, as for a single one.
+    crate::session::retain_busy_indexing_notes(root);
+    let list = ambiguous_candidates_error(root, symbol, candidates).to_string();
+    with_indexing_notes(Ok(McpToolCallResult::text(list)), root).map(SymbolResolution::Respond)
 }
 
 pub(super) fn is_multi_candidate_navigation_tool(tool_name: &str) -> bool {
@@ -80,11 +90,13 @@ pub(super) fn resolve_symbol_args<'a>(
             .map(|path| resolve_file_path(workspace_root, path));
         let lookup = async {
             if is_multi_candidate_navigation_tool(tool_name) {
-                let max_candidates = args
-                    .get("max_candidates")
-                    .and_then(Value::as_u64)
-                    .map(|n| n as usize)
-                    .unwrap_or(DEFAULT_AMBIGUOUS_CANDIDATE_LIMIT);
+                let max_candidates = match args.get("max_candidates").and_then(Value::as_u64) {
+                    // This one lists them, however many there are. As an error the list gave way
+                    // to a search of the sources, whose first ten were locals of the name.
+                    _ if tool_name == "code_definition" => usize::MAX,
+                    Some(most) => most as usize,
+                    None => DEFAULT_AMBIGUOUS_CANDIDATE_LIMIT,
+                };
                 Box::pin(resolve_symbol_candidates(
                     remote,
                     workspace_root,
@@ -94,15 +106,12 @@ pub(super) fn resolve_symbol_args<'a>(
                 ))
                 .await
             } else {
-                Ok(vec![
-                    Box::pin(resolve_symbol(
-                        remote,
-                        workspace_root,
-                        &symbol_trimmed,
-                        hint.as_deref(),
-                    ))
-                    .await?,
-                ])
+                let hit = resolve_symbol(remote, workspace_root, &symbol_trimmed, hint.as_deref());
+                let hit = match tool_name {
+                    "code_slice" => while_reading(hit).await?,
+                    _ => Box::pin(hit).await?,
+                };
+                Ok(vec![hit])
             }
         };
         let mut candidates = match (reference_budget, tool_name == "code_references") {
@@ -162,14 +171,7 @@ pub(super) fn resolve_symbol_args<'a>(
                         }
                         return Ok(SymbolResolution::Dispatch(owned, None));
                     } else if unindexed_hits.len() > 1 {
-                        return Ok(SymbolResolution::Respond(McpToolCallResult::text(
-                            super::super::symbols::matching::ambiguous_candidates_error(
-                                workspace_root,
-                                &symbol_trimmed,
-                                &unindexed_hits,
-                            )
-                            .to_string(),
-                        )));
+                        return listed(workspace_root, &symbol_trimmed, &unindexed_hits);
                     }
                     return Err(error);
                 }
@@ -200,14 +202,7 @@ pub(super) fn resolve_symbol_args<'a>(
 
         if candidates.len() > 1 {
             if tool_name == "code_definition" {
-                return Ok(SymbolResolution::Respond(McpToolCallResult::text(
-                    super::super::symbols::matching::ambiguous_candidates_error(
-                        workspace_root,
-                        &symbol_trimmed,
-                        &candidates,
-                    )
-                    .to_string(),
-                )));
+                return listed(workspace_root, &symbol_trimmed, &candidates);
             }
             return Ok(SymbolResolution::Respond(
                 resolve_multiple_candidates(
@@ -246,7 +241,7 @@ async fn resolve_multiple_candidates(
     workspace_root: &Path,
     tool_name: &str,
     args: Value,
-    candidates: Vec<crate::tools::symbols::SymbolHit>,
+    candidates: Vec<SymbolHit>,
     reference_budget: Option<DefinitionBudget>,
 ) -> Result<McpToolCallResult> {
     let total = candidates.len();

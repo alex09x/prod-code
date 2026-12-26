@@ -203,6 +203,7 @@ impl Readiness {
                 for_ms: waited.as_millis() as u64,
                 unreported: false,
                 not_indexed: None,
+                early: None,
             });
         }
         if let Some(work) = state
@@ -218,6 +219,7 @@ impl Readiness {
                 for_ms: work.began.elapsed().as_millis() as u64,
                 unreported: false,
                 not_indexed: None,
+                early: None,
             });
         }
         let starting = |detail: &str| {
@@ -228,6 +230,7 @@ impl Readiness {
                 for_ms: state.started.elapsed().as_millis() as u64,
                 unreported: false,
                 not_indexed: None,
+                early: None,
             })
         };
         match self.signal {

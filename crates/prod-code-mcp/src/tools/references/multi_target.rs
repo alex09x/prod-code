@@ -219,6 +219,7 @@ pub(crate) async fn collect_multi_target_references(
                 "textDocument": { "uri": &uri_str },
                 "position": { "line": index, "character": col }
             });
+            let params = crate::tools::compile_gate::for_reading_any(&path, params);
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             let query_timeout = remaining.min(std::time::Duration::from_secs(2));
             if query_timeout.is_zero() {
@@ -253,11 +254,14 @@ pub(crate) async fn collect_multi_target_references(
                 let use_line = (index + 1) as u64;
                 let use_col = (col + 1) as u64;
 
-                let ref_params = serde_json::json!({
-                    "textDocument": { "uri": &uri_str },
-                    "position": { "line": index, "character": col },
-                    "context": { "includeDeclaration": include_decl }
-                });
+                let ref_params = crate::tools::compile_gate::for_reading(
+                    &path,
+                    serde_json::json!({
+                        "textDocument": { "uri": &uri_str },
+                        "position": { "line": index, "character": col },
+                        "context": { "includeDeclaration": include_decl }
+                    }),
+                );
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 let query_timeout = remaining.min(std::time::Duration::from_secs(2));
                 if query_timeout.is_zero() {
@@ -391,8 +395,5 @@ pub(crate) async fn collect_multi_target_references(
 
 fn multi_target_budget_note(previous: Option<String>) -> Option<String> {
     let note = "(partial references: multi-target scan reached its time budget; pass `path` or a narrower symbol to inspect remaining candidates)";
-    Some(match previous {
-        Some(previous) => format!("{previous}{note}\n"),
-        None => note.to_string(),
-    })
+    Some(format!("{}{note}\n", previous.unwrap_or_default()))
 }

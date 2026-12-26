@@ -15,6 +15,7 @@ ROOT_DOC_FILES = frozenset(
     {
         "AGENTS.md",
         "CHANGELOG.md",
+        "CITATION.cff",
         "CLAUDE.md",
         "CONTRIBUTING.md",
         "GEMINI.md",
@@ -22,6 +23,11 @@ ROOT_DOC_FILES = frozenset(
         "LICENSE-APACHE",
         "LICENSE-MIT",
         "README.md",
+        "REFERENCE.md",
+        "ROADMAP-AUDIT.md",
+        "ROADMAP.md",
+        "SECURITY.md",
+        "llms.txt",
     }
 )
 
@@ -37,7 +43,7 @@ SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 
 def is_doc_file(path: str) -> bool:
-    return path in ROOT_DOC_FILES or path.startswith("docs/")
+    return path in ROOT_DOC_FILES or path.startswith(("docs/", "readme/"))
 
 
 def _git(root: Path, *args: str) -> str:

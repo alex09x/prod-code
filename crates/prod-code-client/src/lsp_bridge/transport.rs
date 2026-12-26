@@ -108,7 +108,6 @@ pub fn spawn_editor_stdout_task(
     mut socket_rx: SplitStream<Framed<prod_code_protocol::AnyStream, ProdCodeCodec>>,
     stdout_files: Arc<prod_code_client::editor_files::RemoteFiles>,
     stdout_trace: LspTrace,
-    stdout_identity: prod_code_mcp::sync::WorkspaceIdentity,
     editor_out: Arc<tokio::sync::Mutex<tokio::io::Stdout>>,
     pending_requests: PendingRequests,
     outstanding_ping: Arc<AtomicBool>,
@@ -152,7 +151,6 @@ pub fn spawn_editor_stdout_task(
                         tracing::info!(%target_addr, ?reason, "received dynamic rebalance redirect from gateway");
                         if let Ok(addr) = resolve_redirect_target(&target_addr) {
                             redirect_target = Some(addr);
-                            prod_code_mcp::cluster::remember_placement(&stdout_identity.name, addr);
                         }
                         continue;
                     }

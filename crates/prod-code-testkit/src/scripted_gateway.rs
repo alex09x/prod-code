@@ -123,7 +123,8 @@ async fn serve(socket: TcpStream, answer: Answer, calls: Arc<AtomicUsize>) -> an
                 // Shown to the script as `prod-code/handshake`, so a test can see what a session
                 // asked for (`purpose`, `preferred_engine`); an answer with `engine_age_ms` says
                 // how long ago the engine was loaded (#381). `refuse_handshake` models a startup
-                // refusal before any request is dispatched; other answers leave both unsaid.
+                // refusal before any request is dispatched, and `redirect` sends the client to
+                // another node; other answers leave these unsaid.
                 let said = answer(
                     "prod-code/handshake",
                     &serde_json::json!({
@@ -135,6 +136,16 @@ async fn serve(socket: TcpStream, answer: Answer, calls: Arc<AtomicUsize>) -> an
                     framed
                         .send(WireMessage::Disconnect {
                             reason: reason.to_string(),
+                        })
+                        .await?;
+                    return Ok(());
+                }
+                if let Some(target_addr) = said.get("redirect").and_then(|v| v.as_str()) {
+                    let (target_addr, reason) = (target_addr.to_string(), None);
+                    framed
+                        .send(WireMessage::Redirect {
+                            target_addr,
+                            reason,
                         })
                         .await?;
                     return Ok(());
@@ -201,12 +212,16 @@ async fn serve(socket: TcpStream, answer: Answer, calls: Arc<AtomicUsize>) -> an
                     .get("params")
                     .cloned()
                     .unwrap_or(serde_json::Value::Null);
-                let result = if method == "initialize" {
+                let mut result = if method == "initialize" {
                     serde_json::json!({ "capabilities": { "hoverProvider": true } })
                 } else {
                     calls.fetch_add(1, Ordering::Relaxed);
                     answer(method, &params)
                 };
+                let then_redirect = result[answers::THEN_REDIRECT].as_str().map(str::to_string);
+                if then_redirect.is_some() {
+                    result = result["answer"].take();
+                }
                 if result.get(NO_RESPONSE).and_then(|v| v.as_bool()) == Some(true) {
                     continue;
                 }
@@ -274,6 +289,16 @@ async fn serve(socket: TcpStream, answer: Answer, calls: Arc<AtomicUsize>) -> an
                 framed
                     .send(WireMessage::LspPayload(response.to_string()))
                     .await?;
+                if let Some(target_addr) = then_redirect {
+                    let reason = None;
+                    framed
+                        .send(WireMessage::Redirect {
+                            target_addr,
+                            reason,
+                        })
+                        .await?;
+                    break;
+                }
             }
             WireMessage::ShadowRunRequest(req) => {
                 // The proposed files go to the script too, so a test can hand them to a real

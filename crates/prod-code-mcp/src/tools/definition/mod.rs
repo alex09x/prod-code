@@ -88,7 +88,7 @@ pub(crate) async fn handle_definition(
         workspace_root,
         &file_path,
         "textDocument/definition",
-        params,
+        crate::tools::for_reading(&file_path, params),
     )
     .await
     {

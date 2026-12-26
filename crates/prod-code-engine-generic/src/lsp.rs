@@ -10,19 +10,19 @@
 
 use anyhow::{Context, Result};
 use prod_code_protocol::readiness::{BUSY_MEMBER, Busy, ReadyState, is_empty_answer, needs_index};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 use tokio::sync::oneshot;
 
 use crate::engine::GenericLspEngine;
+use crate::ridx::{Early, only_reads};
 use crate::types::{
-    DocumentOwner, InitializationGuard, OrdinaryActivity, PendingRequest, lock_unpoisoned,
-    validate_initialize_response,
+    DocumentOwner, InitializationGuard, OrdinaryActivity, validate_initialize_response,
 };
 use std::path::Path;
 use url::Url;
+
+mod exchange;
 
 pub(crate) fn workspace_file_uri(path: &Path) -> Result<String> {
     let absolute_path = normalize_workspace_root(path)?;
@@ -56,6 +56,13 @@ pub(crate) fn normalize_workspace_root(path: &Path) -> Result<std::path::PathBuf
 impl GenericLspEngine {
     /// Perform the standard LSP initialize handshake.
     pub async fn initialize(&self) -> Result<serde_json::Value> {
+        // A server that opens a large project can take minutes to answer.
+        let limit = self.config.request_timeout.max(Duration::from_secs(180));
+        self.initialize_within(limit).await
+    }
+
+    /// [`Self::initialize`], with `limit` for the server's answer.
+    pub async fn initialize_within(&self, limit: Duration) -> Result<serde_json::Value> {
         let _activity = OrdinaryActivity::begin(&self.ordinary_activity, &self.ordinary_epoch);
         let mut handshake = InitializationGuard {
             engine: self,
@@ -116,9 +123,8 @@ impl GenericLspEngine {
         if let Some(options) = &self.config.initialization_options {
             init_params["initializationOptions"] = options.clone();
         }
-        let init_timeout = self.config.request_timeout.max(Duration::from_secs(180));
         let resp = self
-            .send_request_with_timeout("initialize", init_params, init_timeout)
+            .send_request_with_timeout("initialize", init_params, limit)
             .await?;
 
         let capabilities = validate_initialize_response(&resp)?;
@@ -172,7 +178,10 @@ impl GenericLspEngine {
             "arguments": command.get("arguments").cloned().unwrap_or(serde_json::json!([])),
         });
         let response = self.send_request("workspace/executeCommand", params).await;
-        let edit = match tokio::time::timeout(Duration::from_secs(5), rx).await {
+        // No edit follows the answer of a command that failed.
+        let ran = matches!(&response, Ok(answer) if answer.get("error").is_none());
+        let wait = Duration::from_secs(if ran { 5 } else { 0 });
+        let edit = match tokio::time::timeout(wait, rx).await {
             Ok(Ok(edit)) if !edit.is_null() => Some(edit),
             _ => None,
         };
@@ -193,7 +202,7 @@ impl GenericLspEngine {
     /// of `method` would, without asking anything else. Other servers have no such gate.
     pub async fn wait_for_index(&self, method: &str) -> Result<()> {
         if self.config.is_ridx() {
-            self.ridx_index_gate(method).await?;
+            self.ridx_index_gate(method, false, None).await?;
         }
         Ok(())
     }
@@ -247,15 +256,20 @@ impl GenericLspEngine {
                 // decide it (`end` comes for a failed build too, and a rebuild longer than the
                 // wait must not let an older index answer), so it is not waited on: the status
                 // is, under the one index-wait deadline. A read-only question a rebuild outlasts
-                // is answered from the loaded index with a note (#2101).
-                self.ridx_index_gate(method)
+                // is answered from the loaded index with a note (#2101), and one of a client that
+                // only reads does not wait when ridx goes by the text of the changed files.
+                let seen = match self.answer_early(method, &params, timeout).await? {
+                    Early::Answer(answer) => return Ok(answer),
+                    Early::Wait(seen) => seen,
+                };
+                self.ridx_index_gate(method, only_reads(&params), seen)
                     .await
                     .with_context(|| format!("'{method}' is not asked"))?
             } else {
                 match self.readiness.wait(self.config.index_wait).await {
                     Some(busy) => Some(busy),
                     None => self
-                        .ridx_index_gate(method)
+                        .ridx_index_gate(method, false, None)
                         .await
                         .with_context(|| format!("'{method}' is not asked"))?,
                 }
@@ -270,83 +284,22 @@ impl GenericLspEngine {
             && busy.as_ref().is_some_and(|busy| busy.not_indexed.is_some()))
         .then(|| self.subscribe());
 
-        let deadline = tokio::time::Instant::now() + timeout;
-        let req_id = self.next_req_id.fetch_add(1, Ordering::Relaxed);
-        let payload = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "method": method,
-            "params": params
-        });
-
-        let body = payload.to_string();
-        let frame = format!("Content-Length: {}\r\n\r\n{}", body.len(), body);
-        let mut writer = tokio::time::timeout_at(deadline, self.stdin.lock())
-            .await
-            .with_context(|| format!("Timeout waiting to send LSP request '{method}'"))?;
-        if !self.is_alive.load(Ordering::Acquire) {
-            let details = self
-                .exit_details()
-                .await
-                .map(|d| format!(": {d}"))
-                .unwrap_or_default();
-            anyhow::bail!("Language server process has exited before request '{method}'{details}");
-        }
-        let (tx, rx) = oneshot::channel();
-        lock_unpoisoned(&self.pending_requests).insert(req_id, tx);
-        // Declared after `writer`: cancellation or a write error retires the partial stream
-        // while this request still owns the writer lock, before a queued writer can wake.
-        let mut pending = PendingRequest {
-            id: req_id,
-            pending: Arc::clone(&self.pending_requests),
-            child: Arc::clone(&self._child),
-            is_alive: Arc::clone(&self.is_alive),
-            frame_written: false,
+        let mut val = self.ask(method, &params, timeout).await?;
+        let busy = match &mut said {
+            Some(said) => crate::ridx::coverage::places_left(said).await,
+            None => busy,
         };
-        tokio::time::timeout_at(deadline, writer.write_all(frame.as_bytes()))
-            .await
-            .with_context(|| format!("Timeout writing LSP request '{method}'"))?
-            .with_context(|| format!("Failed to write LSP request '{method}'"))?;
-        tokio::time::timeout_at(deadline, writer.flush())
-            .await
-            .with_context(|| format!("Timeout flushing LSP request '{method}'"))?
-            .with_context(|| format!("Failed to flush LSP request '{method}'"))?;
-        pending.frame_written = true;
-        drop(writer);
-
-        match tokio::time::timeout_at(deadline, rx).await {
-            Ok(Ok(mut val)) => {
-                // A delivered response remains valid even if the reader has since observed EOF.
-                let busy = match &mut said {
-                    Some(said) => crate::ridx::coverage::places_left(said).await,
-                    None => busy,
-                };
-                if let Some(busy) = busy {
-                    val[BUSY_MEMBER] = serde_json::to_value(busy)?;
-                } else if needs_index(method)
-                    && is_empty_answer(&val)
-                    && let Some(unreported) = self.readiness.unreported()
-                {
-                    // A server that should say when it has indexed, and has not, answered with
-                    // nothing: that is not proven to be the whole answer (#1969).
-                    val[BUSY_MEMBER] = serde_json::to_value(unreported)?;
-                }
-                Ok(val)
-            }
-            Ok(Err(_)) => {
-                let details = self
-                    .exit_details()
-                    .await
-                    .map(|d| format!(": {d}"))
-                    .unwrap_or_default();
-                anyhow::bail!(
-                    "Language server process has exited while answering '{method}'{details}"
-                )
-            }
-            Err(_) => {
-                anyhow::bail!("Timeout waiting for response to '{method}'");
-            }
+        if let Some(busy) = busy {
+            val[BUSY_MEMBER] = serde_json::to_value(busy)?;
+        } else if needs_index(method)
+            && is_empty_answer(&val)
+            && let Some(unreported) = self.readiness.unreported()
+        {
+            // A server that should say when it has indexed, and has not, answered with
+            // nothing: that is not proven to be the whole answer (#1969).
+            val[BUSY_MEMBER] = serde_json::to_value(unreported)?;
         }
+        Ok(val)
     }
 
     /// Send a notification to the language server.

@@ -14,7 +14,6 @@ use std::path::Path;
 
 use super::exec_handler::{parse_exec_argv, resolve_exec_subdir};
 use super::resolve_file_path;
-use super::symbols::resolve_symbol;
 use crate::protocol::McpToolCallResult;
 
 pub(crate) async fn handle_search(
@@ -147,28 +146,18 @@ pub(crate) async fn handle_slice(
     workspace_root: &Path,
     args: &serde_json::Value,
 ) -> Result<McpToolCallResult> {
-    let (file_path, line, character, symbol_based) =
-        if let Some(sym) = args.get("symbol").and_then(|v| v.as_str()) {
-            let hint = args.get("path").and_then(|v| v.as_str()).map(Path::new);
-            let hit = resolve_symbol(remote, workspace_root, sym, hint).await?;
-            (hit.path, hit.line, hit.col, true)
-        } else {
-            let path_str = args
-                .get("path")
-                .and_then(|v| v.as_str())
-                .context("Missing 'path' argument (or pass 'symbol')")?;
-            let line =
-                args.get("line")
-                    .and_then(|v| v.as_u64())
-                    .context("Missing 'line' argument (or pass 'symbol')")? as u32;
-            let character = args.get("character").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
-            (
-                resolve_file_path(workspace_root, path_str),
-                line,
-                character,
-                false,
-            )
-        };
+    // A symbol has been resolved to its position by now.
+    let symbol_based = args.get("symbol").is_some_and(|v| v.is_string());
+    let path_str = args
+        .get("path")
+        .and_then(|v| v.as_str())
+        .context("Missing 'path' argument (or pass 'symbol')")?;
+    let line = args
+        .get("line")
+        .and_then(|v| v.as_u64())
+        .context("Missing 'line' argument (or pass 'symbol')")? as u32;
+    let character = args.get("character").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+    let file_path = resolve_file_path(workspace_root, path_str);
 
     let depth = args
         .get("depth")

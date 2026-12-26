@@ -18,7 +18,7 @@ use super::candidates::{candidate_names, check_pos, lines_of, relative};
 use super::facts::{FileFacts, decl_at, file_facts};
 use super::lsp::{Decl, Pos, Source, parse_locations};
 use super::types::{GapKind, MAX_NAMES_PER_ITEM, SliceGap, SliceItem, SliceOptions, SliceReport};
-use crate::session::LspSession;
+use crate::session::{LspSession, Moved};
 
 /// Builds the slice. `seed` is a file and a 1-based position on the symbol's name.
 pub async fn slice(
@@ -57,7 +57,18 @@ pub async fn slice_with_options(
     options: SliceOptions,
 ) -> Result<SliceReport> {
     let mut session = LspSession::open(remote, root, Some(seed_file)).await?;
-    let result = slice_with(&mut session, root, seed_file, seed_line, seed_col, options).await;
+    let mut result = slice_with(&mut session, root, seed_file, seed_line, seed_col, &options).await;
+    if let Err(error) = &result
+        && let Some(to) = error.downcast_ref::<Moved>().and_then(|moved| moved.to)
+    {
+        // What was read so far came from the node that sent the session away. It opens another
+        // session when the new one cannot be reached.
+        session = match LspSession::open(to, root, Some(seed_file)).await {
+            Ok(session) => session,
+            Err(_) => LspSession::open(remote, root, Some(seed_file)).await?,
+        };
+        result = slice_with(&mut session, root, seed_file, seed_line, seed_col, &options).await;
+    }
     session.close().await;
     result
 }
@@ -71,7 +82,7 @@ async fn slice_with(
     seed_file: &Path,
     seed_line: u32,
     seed_col: u32,
-    options: SliceOptions,
+    options: &SliceOptions,
 ) -> Result<SliceReport> {
     let (Some(line), Some(character)) = (seed_line.checked_sub(1), seed_col.checked_sub(1)) else {
         anyhow::bail!(
@@ -215,12 +226,15 @@ async fn slice_with(
                 "textDocument": { "uri": uri },
                 "position": { "line": line.saturating_sub(1), "character": col.saturating_sub(1) },
             });
+            // Half of the words stand for nothing that is declared.
+            let params = crate::tools::for_reading_any(&file, params);
             asked += 1;
             let found = match session
                 .query(&file, "textDocument/definition", params)
                 .await
             {
                 Ok(found) => found,
+                Err(e) if e.is::<Moved>() => return Err(e),
                 Err(e) => {
                     report.gaps.push(SliceGap {
                         kind: GapKind::QueryFailed,
@@ -268,6 +282,7 @@ async fn slice_with(
                                 facts.insert(path.clone(), f);
                                 None
                             }
+                            Err(e) if e.is::<Moved>() => return Err(e),
                             Err(e) => {
                                 let why = format!("{e:#}");
                                 unreadable.insert(path.clone(), why.clone());

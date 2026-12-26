@@ -104,6 +104,10 @@ pub async fn handle_reconnect(
     .await
     {
         Ok((new_tx, new_rx, replay_after_init, new_remote)) => {
+            if is_redirect {
+                let store = prod_code_mcp::cluster::PlacementStore::user();
+                store.remember_move(ctx.cwd, ctx.engine, new_remote);
+            }
             if *remote != new_remote {
                 *remote = new_remote;
                 keeper.abort();
@@ -120,7 +124,6 @@ pub async fn handle_reconnect(
                 new_rx,
                 Arc::clone(ctx.files),
                 ctx.trace.clone(),
-                ctx.identity.clone(),
                 Arc::clone(ctx.editor_out),
                 Arc::clone(ctx.pending_requests),
                 Arc::clone(outstanding_ping),

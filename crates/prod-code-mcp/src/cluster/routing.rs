@@ -115,6 +115,18 @@ pub(crate) fn placement_workspace(root: &Path) -> String {
     identity.base.unwrap_or(identity.name)
 }
 
+/// The name under which the node that serves `engine` in the checkout at `root` is remembered.
+/// The checkout's own engine, or none, stands for the checkout.
+pub fn placement_name(root: &Path, engine: Option<&str>) -> String {
+    let workspace = placement_workspace(root);
+    match engine {
+        Some(engine) if Some(engine) != crate::sync::expected_engine(root) => {
+            format!("{workspace}#{engine}")
+        }
+        _ => workspace,
+    }
+}
+
 /// The name under which the node of `path` in the checkout at `root` is remembered: a project
 /// of another language inside the checkout has a node of its own (#125).
 pub(crate) fn placement_key(root: &Path, path: &str) -> String {

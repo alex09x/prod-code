@@ -208,3 +208,66 @@ fn workspace_generation_invalidates_cached_graph() {
     );
     clear_call_hierarchy_cache();
 }
+
+/// An answer from an index that lacks a change comes with a note. It is not kept for the next
+/// call, which may be asked half a minute later because of that note.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)] // The other tests empty the cache.
+async fn an_answer_with_a_note_is_not_kept() {
+    use prod_code_protocol::readiness::{Busy, READING_MEMBER};
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let _guard = TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let ws = prod_code_testkit::Workspace::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n",
+        ),
+        ("src/lib.rs", "pub fn leaf() {}\npub fn mid() { leaf() }\n"),
+    ]);
+    let lib = url::Url::from_file_path(ws.path("src/lib.rs"))
+        .unwrap()
+        .to_string();
+    let item = move |name: &str, line: u64| {
+        let start = json!({ "line": line, "character": 7 });
+        let range = json!({ "start": start, "end": start });
+        json!({ "name": name, "kind": 12, "uri": lib, "range": range, "selectionRange": range })
+    };
+    let noted = Arc::new(AtomicBool::new(true));
+    let note = noted.clone();
+    let gateway = prod_code_testkit::ScriptedGateway::start(move |method, params| match method {
+        "prod-code/busy" if note.load(Ordering::SeqCst) => {
+            let mut busy = Busy::unreported(3000);
+            busy.title = "rebuilding its index".to_string();
+            serde_json::to_value(Busy::early("src/a.rs changed".to_string(), busy)).unwrap()
+        }
+        "textDocument/prepareCallHierarchy" | "callHierarchy/incomingCalls" => {
+            // A tree is read and nothing is written from it.
+            assert_eq!(params[READING_MEMBER], true, "{method}");
+            match method {
+                "textDocument/prepareCallHierarchy" => json!([item("leaf", 0)]),
+                _ if params["item"]["name"] == "leaf" => {
+                    json!([{ "from": item("mid", 1), "fromRanges": [item("leaf", 1)["range"]] }])
+                }
+                _ => json!([]),
+            }
+        }
+        _ => json!([]),
+    })
+    .await;
+    let root = ws.root();
+    let file = root.join("src/lib.rs");
+    let kept = async || {
+        let tree = super::call_tree(gateway.addr(), &root, &file, 1, 8, true, 1).await;
+        assert_eq!(tree.unwrap().unwrap().count(), 1);
+        let notes = crate::session::take_indexing_notes(&root).len();
+        let name = normalize_root(&root);
+        let calls = CALL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        (notes, calls.keys().filter(|key| key.1 == name).count())
+    };
+    assert_eq!(kept().await, (1, 0));
+    noted.store(false, Ordering::SeqCst);
+    assert_eq!(kept().await, (0, 1));
+}

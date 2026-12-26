@@ -84,6 +84,7 @@ pub async fn run_definition(remote: SocketAddr, file: &Path, line: u32, col: u32
         "textDocument": { "uri": file_uri },
         "position": { "line": lsp_line, "character": lsp_col }
     });
+    let params = prod_code_mcp::tools::for_reading(&abs_path, params);
 
     let result = execute_lsp_query(remote, file, "textDocument/definition", params).await?;
     let ws_root = find_workspace_root(&abs_path).unwrap_or_else(|| abs_path.clone());
@@ -169,6 +170,7 @@ pub async fn run_implementations(
         "textDocument": { "uri": file_uri },
         "position": { "line": line.saturating_sub(1), "character": col.saturating_sub(1) },
     });
+    let params = prod_code_mcp::tools::for_reading(&abs_path, params);
     let result = execute_lsp_query(remote, file, "textDocument/implementation", params).await?;
     let arr = match &result {
         serde_json::Value::Array(a) => a.clone(),

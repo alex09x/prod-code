@@ -371,19 +371,15 @@ async fn test_tune_socket_buffers_applied() {
 
     let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
     let sock = socket2::SockRef::from(&stream);
-    let recv_before = sock.recv_buffer_size().unwrap();
-    let send_before = sock.send_buffer_size().unwrap();
-    // Request a size above ordinary defaults. The OS may clamp it, so assert that each
-    // resulting buffer increased rather than expecting the exact requested size.
-    tune_with_buffer_sizes(&stream, Some(16 * 1024 * 1024), Some(16 * 1024 * 1024));
-    let recv_buf = sock.recv_buffer_size().unwrap();
-    let send_buf = sock.send_buffer_size().unwrap();
-    assert!(
-        recv_buf > recv_before,
-        "recv buffer should increase from {recv_before} after tuning, got {recv_buf}"
-    );
-    assert!(
-        send_buf > send_before,
-        "send buffer should increase from {send_before} after tuning, got {send_buf}"
-    );
+    // Below every default (87380 bytes on some systems) and every limit, which cuts a large size
+    // short. Linux makes the buffer twice as large as asked.
+    let asked = 32 * 1024;
+    let given = asked..=2 * asked;
+    let sizes = || (sock.recv_buffer_size(), sock.send_buffer_size());
+    let (recv, send) = sizes();
+    assert!(!given.contains(&recv.unwrap()) && !given.contains(&send.unwrap()));
+    tune_with_buffer_sizes(&stream, Some(asked), Some(asked));
+    let (recv, send) = sizes();
+    assert!(given.contains(&recv.unwrap()), "receive buffer");
+    assert!(given.contains(&send.unwrap()), "send buffer");
 }

@@ -176,7 +176,8 @@ pub async fn open_editor_session(
                 tracing::info!(%target_addr, ?reason, "received transparent redirect from gateway");
                 remote = resolve_redirect_target(&target_addr)
                     .with_context(|| format!("invalid redirect target address: {target_addr}"))?;
-                prod_code_mcp::cluster::remember_placement(&identity.name, remote);
+                let store = prod_code_mcp::cluster::PlacementStore::user();
+                store.remember_move(cwd, engine, remote);
                 continue;
             }
             Some(Ok(WireMessage::Disconnect { reason })) => {

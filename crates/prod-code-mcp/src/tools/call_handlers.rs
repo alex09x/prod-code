@@ -46,7 +46,7 @@ pub(crate) async fn handle_implementations(
         workspace_root,
         &file_path,
         "textDocument/implementation",
-        params,
+        crate::tools::for_reading(&file_path, params),
     )
     .await?;
     let arr = match &res {

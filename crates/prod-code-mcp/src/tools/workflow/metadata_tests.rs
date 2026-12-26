@@ -18,7 +18,7 @@ async fn selected_outputs_do_not_hide_upstream_index_and_limit_warnings() {
     .unwrap();
     let report = runner::run(plan, |tool, _| async move {
         Ok(if tool == "symbols" {
-            json!({"items":[],"truncated":true,"exhaustive":false,"indexing_notes":["indexing"]})
+            json!({"items":[],"truncated":true,"exhaustive":false,"indexing_notes":["indexing"],"answer_final":false})
         } else {
             json!({"text":"body"})
         })
@@ -55,11 +55,13 @@ fn indexing_notes_have_a_structured_channel_without_losing_text_or_prior_fields(
             text: "indexing (1 / 3, 33%) for 2 s".into(),
             retry_after_secs: Some(6),
             not_indexed: None,
+            early: false,
         },
         crate::session::IndexingNote {
             text: "loading its project for 1 s".into(),
             retry_after_secs: Some(30),
             not_indexed: None,
+            early: false,
         },
     ];
     let result = super::super::inspection_handlers::append_indexing_notes(original, notes);
@@ -91,6 +93,7 @@ fn a_server_that_does_not_report_is_not_proven_final_and_has_no_time_to_come_bac
         text: "the server does not say whether it is still indexing".into(),
         retry_after_secs: None,
         not_indexed: None,
+        early: false,
     };
     let result = super::super::inspection_handlers::append_indexing_notes(
         McpToolCallResult::text("body"),
@@ -118,6 +121,7 @@ fn a_server_that_does_not_report_is_not_proven_final_and_has_no_time_to_come_bac
         text: "indexing for 2 s".into(),
         retry_after_secs: Some(12),
         not_indexed: None,
+        early: false,
     };
     let both = super::super::inspection_handlers::indexing_structured(&[silent, busy]);
     assert_eq!(both["retry_after_secs"], 12);
@@ -136,6 +140,7 @@ fn an_index_without_some_targets_is_named_under_the_answer() {
         text: prod_code_protocol::readiness::Busy::not_indexed(not_indexed.clone()).describe(),
         retry_after_secs: None,
         not_indexed: Some(not_indexed),
+        early: false,
     };
     let result = super::super::inspection_handlers::append_indexing_notes(
         McpToolCallResult::text("Found 1 reference(s)"),
@@ -148,6 +153,47 @@ fn an_index_without_some_targets_is_named_under_the_answer() {
     let structured = result.structured_content.unwrap();
     assert_eq!(structured["answer_final"], false);
     assert!(structured.get("retry_after_secs").is_none());
+}
+
+/// An answer that did not wait for a change names it and is not asked for again.
+#[test]
+fn an_early_answer_does_not_ask_for_a_second_question() {
+    let early = crate::session::IndexingNote {
+        text: "src/a.rs changed. This answer goes by its saved text".into(),
+        retry_after_secs: None,
+        not_indexed: None,
+        early: true,
+    };
+    let result = super::super::inspection_handlers::append_indexing_notes(
+        McpToolCallResult::text("src/b.rs:3"),
+        vec![early.clone()],
+    );
+    let structured = result.structured_content.unwrap();
+    assert!(structured.get("answer_final").is_none(), "{structured}");
+    assert!(structured.get("retry_after_secs").is_none(), "{structured}");
+    // Nor does a workflow with such a step end as a partial one.
+    let warnings = super::metadata::warnings(&structured);
+    assert_eq!(warnings, ["latest_changes_not_indexed"]);
+    assert!(!super::metadata::partial(&warnings));
+    let McpContentItem::Text { text } = &result.content[1];
+    assert_eq!(
+        text,
+        "(src/a.rs changed. This answer goes by its saved text.)"
+    );
+
+    // Another question of the same call waited in vain: that one is to be asked again.
+    let behind = crate::session::IndexingNote {
+        text: "rebuilding its index for 12 s".into(),
+        retry_after_secs: Some(20),
+        not_indexed: None,
+        early: false,
+    };
+    let members = super::super::inspection_handlers::indexing_structured(&[early, behind]);
+    assert_eq!(members["answer_final"], false);
+    assert_eq!(members["retry_after_secs"], 20);
+    let warnings = super::metadata::warnings(&members.clone().into());
+    assert_eq!(warnings, ["index_may_be_incomplete"]);
+    assert_eq!(members["indexing_notes"].as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -167,7 +213,7 @@ async fn warning_metadata_and_memory_failures_still_obey_output_budget() {
         .collect::<Vec<_>>();
     let plan = plan::Plan::parse(json!({"max_bytes":4096,"steps":steps})).unwrap();
     let report = runner::run(plan, |_, _| async {
-        Ok(json!({"text":"x".repeat(270_000),"truncated":true,"exhaustive":false,"indexing_notes":["indexing"]}))
+        Ok(json!({"text":"x".repeat(270_000),"truncated":true,"exhaustive":false,"indexing_notes":["indexing"],"answer_final":false}))
     }).await;
     assert!(serde_json::to_vec(&report).unwrap().len() <= 4096);
     for (index, step) in report["steps"].as_array().unwrap().iter().enumerate() {

@@ -23,7 +23,9 @@ mod types;
 
 pub(crate) use pool::is_connection_error;
 pub use pool::{pooled_engine_age, pooled_index_age, pooled_index_gated, pooled_query};
-pub(crate) use types::OPENED_VERSION;
 pub use types::{
     INDEXING_GRACE, IndexingNote, LspSession, retain_busy_indexing_notes, take_indexing_notes,
+};
+pub(crate) use types::{
+    Moved, OPENED_VERSION, has_indexing_notes, take_notes_of_call, with_own_notes,
 };

@@ -18,7 +18,9 @@ use url::Url;
 
 use crate::sync::{push_session_sync, workspace_identity};
 
-use super::types::{LspSession, OPENED_VERSION, budget_for, record_indexing_note, text_hash};
+use super::types::{
+    LspSession, Moved, OPENED_VERSION, budget_for, record_indexing_note, text_hash,
+};
 
 impl LspSession {
     /// Whether the gateway holds this session's index questions until its server is ready
@@ -120,19 +122,17 @@ impl LspSession {
                     reason,
                 }))) => {
                     tracing::info!(%target_addr, ?reason, "received dynamic redirect mid-session from gateway");
-                    let ws_identity = workspace_identity(&self.root);
-                    // A pinned workspace does not remember a node outside its pin (#1793).
+                    // A pinned workspace does not follow a node outside its pin (#1793).
                     crate::cluster::policy_for_root(&self.root)?.check_redirect(&target_addr)?;
-                    if let Some(addr) = crate::cluster::parse_remotes(&target_addr)
-                        .ok()
-                        .and_then(|addrs| addrs.into_iter().next())
+                    let moved = Moved::error(target_addr, reason);
+                    if !self.follows_moves
+                        && let Some(to) = moved.downcast_ref::<Moved>().and_then(|moved| moved.to)
                     {
-                        crate::cluster::remember_placement(&ws_identity.name, addr);
+                        let engine = crate::sync::expected_engine(&self.root);
+                        let store = crate::cluster::PlacementStore::user();
+                        store.remember_move(&self.root, engine, to);
                     }
-                    anyhow::bail!(
-                        "session rebalanced to {target_addr}: {}",
-                        reason.unwrap_or_default()
-                    );
+                    return Err(moved);
                 }
                 Ok(Some(Ok(WireMessage::Disconnect { reason }))) => {
                     anyhow::bail!("gateway closed the session: {reason}");

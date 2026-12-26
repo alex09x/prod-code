@@ -73,13 +73,13 @@ fn a_summary_reaches_past_a_restart_into_the_daily_files() {
 fn summary_groups_and_percentiles() {
     let temp = tempfile::tempdir().unwrap();
     let m = Metrics::new(temp.path().join("metrics"));
-    for d in [10, 20, 30, 40, 1000] {
+    for d in [10, 1000, 30, 1004, 1051] {
         let mut e = Event::blank("lsp");
         e.agent = "claude-code".into();
         e.workspace = "ws".into();
         e.method = "textDocument/hover".into();
         e.duration_ms = d;
-        e.ok = d != 1000;
+        e.ok = d < 1000;
         m.record(e);
     }
     let mut x = Event::blank("exec");
@@ -90,9 +90,11 @@ fn summary_groups_and_percentiles() {
     let s = m.summary("n", 0);
     assert_eq!(s.queries.len(), 1);
     assert_eq!(s.queries[0].count, 5);
-    assert_eq!(s.queries[0].errors, 1);
-    assert_eq!(s.queries[0].p50_ms, 30);
-    assert_eq!(s.queries[0].max_ms, 1000);
+    assert_eq!(s.queries[0].errors, 3);
+    assert_eq!(s.queries[0].p50_ms, 1000);
+    assert_eq!(s.queries[0].max_ms, 1051);
+    // Two digits are enough to put the times of several nodes together.
+    assert_eq!(s.queries[0].times, [(10, 1), (30, 1), (1000, 2), (1100, 1)]);
     assert_eq!(s.execs[0].failures, 1);
     // The writer task drains the queue to disk; here we drain it by hand.
     let mut rx = m.take_receiver().unwrap();
@@ -180,6 +182,7 @@ fn engine_state_names_what_the_engine_was_doing() {
         for_ms: 1000,
         unreported: false,
         not_indexed: None,
+        early: None,
     };
     let refs = "textDocument/references";
     assert_eq!(engine_state(refs, None), Some("ready"));
@@ -195,6 +198,10 @@ fn engine_state_names_what_the_engine_was_doing() {
         left: None,
     });
     assert_eq!(engine_state(refs, Some(&lacking)), Some("ready"));
+    // And when what it still had to do was not about the question.
+    let mut early = work("rebuilding its index");
+    early.early = Some("a.rs changed".to_string());
+    assert_eq!(engine_state(refs, Some(&early)), Some("ready"));
     assert_eq!(
         engine_state(refs, Some(&Busy::unreported(2000))),
         Some("unreported")

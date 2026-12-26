@@ -27,6 +27,15 @@ pub fn failure(message: &str) -> serde_json::Value {
     serde_json::json!({ FAILURE: { "code": -32603, "message": message } })
 }
 
+/// The key under which [`then_redirect`] names the other node.
+pub const THEN_REDIRECT: &str = "prod-code/then-redirect";
+
+/// `answer`, and behind it the gateway sends the session to `node` and ends it, as a node short of
+/// memory does with sessions that ask nothing at the moment.
+pub fn then_redirect(answer: serde_json::Value, node: std::net::SocketAddr) -> serde_json::Value {
+    serde_json::json!({ THEN_REDIRECT: node.to_string(), "answer": answer })
+}
+
 /// A clean pull-diagnostics report.
 pub fn no_diagnostics() -> serde_json::Value {
     serde_json::json!({ "kind": "full", "items": [] })

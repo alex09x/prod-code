@@ -17,7 +17,7 @@ use crate::sync::{engine_project, workspace_identity};
 
 use super::lifecycle::{PoolKey, QueryLease};
 pub(crate) use super::lifecycle::{pool, session_slot};
-use super::types::{LspSession, OPEN_BUDGET, budget_for, timeout_error};
+use super::types::{LspSession, Moved, OPEN_BUDGET, budget_for, timeout_error};
 
 pub(crate) fn is_connection_error(err: &anyhow::Error) -> bool {
     let text = format!("{err:#}").to_ascii_lowercase();
@@ -154,6 +154,14 @@ pub async fn pooled_index_gated(remote: SocketAddr, root: &Path, file: &Path) ->
         .unwrap_or(false)
 }
 
+/// Whether `node` answers and, for a file of a language, has a server for it.
+async fn serves(node: SocketAddr, engine: Option<&str>) -> bool {
+    match engine {
+        Some(engine) => crate::cluster::default_serves(node, engine).await,
+        None => crate::cluster::is_alive(node).await,
+    }
+}
+
 /// Runs one query on the pooled session for `root` (opening it on first use): local
 /// changes are pushed first when the watcher saw any, and a session whose connection died
 /// (gateway restart) is replaced and the query retried once.
@@ -246,6 +254,8 @@ pub(crate) async fn pooled_query_with_budget_in(
     // connection too, rather than caching an interrupted sync or an unread reply (#430).
     let mut session = stored.take();
     let result = tokio::time::timeout_at(deadline, async {
+        // Where the gateway sent the question in the first attempt.
+        let mut moved: Option<SocketAddr> = None;
         for attempt in 0..2 {
             // The node a valid remembered placement names, when there is one.
             let mut placed: Option<SocketAddr> = None;
@@ -267,11 +277,7 @@ pub(crate) async fn pooled_query_with_budget_in(
                 && let Some(remembered) = placement.remembered(key)
                 && policy.allows(remembered)
             {
-                let valid = match file_engine {
-                    Some(eng) => crate::cluster::default_serves(remembered, eng).await,
-                    None => crate::cluster::is_alive(remembered).await,
-                };
-                if valid {
+                if serves(remembered, file_engine).await {
                     placed = Some(remembered);
                 } else {
                     placement.forget(key);
@@ -279,19 +285,14 @@ pub(crate) async fn pooled_query_with_budget_in(
             } else if belongs_to_root_engine
                 && let Some(remembered) = placement.remembered(ws_name)
                 && policy.allows(remembered)
+                && serves(remembered, file_engine).await
             {
-                let valid = match file_engine {
-                    Some(eng) => crate::cluster::default_serves(remembered, eng).await,
-                    None => crate::cluster::is_alive(remembered).await,
-                };
-                if valid {
-                    placed = Some(remembered);
-                }
+                placed = Some(remembered);
             }
             // Without a remembered placement, a session already on an address the policy allows
             // stays put, even when that address is not the first one the pin names (#2266); the
             // pinned node is chosen from the request's remote only when there is no session.
-            let wanted = match (placed, session.as_ref()) {
+            let wanted = match (moved.or(placed), session.as_ref()) {
                 (Some(placed), _) => placed,
                 (None, Some(current)) if policy.allows(current.remote) => current.remote,
                 (None, _) => crate::cluster::place_within(&policy, remote)?,
@@ -311,7 +312,9 @@ pub(crate) async fn pooled_query_with_budget_in(
             }
             if session.is_none() {
                 let generation = crate::watch::current_generation(&root);
-                session = Some(LspSession::open(wanted, &root, Some(file)).await?);
+                let mut opened = LspSession::open(wanted, &root, Some(file)).await?;
+                opened.follows_moves = true;
+                session = Some(opened);
                 crate::watch::mark_synced(&root, generation);
                 slot.generation.store(generation, Ordering::Relaxed);
             }
@@ -333,6 +336,14 @@ pub(crate) async fn pooled_query_with_budget_in(
                 Ok(value) => return Ok(value),
                 Err(err) if is_connection_error(&err) => {
                     session = None;
+                    // Not every address of the cluster can be reached from here.
+                    if let Some(to) = err.downcast_ref::<Moved>().and_then(|moved| moved.to)
+                        && policy.allows(to)
+                        && serves(to, file_engine).await
+                    {
+                        placement.remember_move(&root, file_engine, to);
+                        moved = Some(to);
+                    }
                     // A timeout is already a spent budget; repeating the same analysis
                     // immediately used to double the wait. The next call may retry it.
                     let lower = format!("{err:#}").to_ascii_lowercase();

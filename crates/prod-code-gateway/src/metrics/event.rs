@@ -58,7 +58,8 @@ pub fn engine_state(
     }
     Some(match busy {
         None => "ready",
-        Some(busy) if busy.not_indexed.is_some() => "ready",
+        // The index was ready for this question.
+        Some(busy) if busy.not_indexed.is_some() || busy.early.is_some() => "ready",
         Some(busy) if busy.unreported => "unreported",
         Some(busy) if busy.title == "starting" => "loading",
         Some(_) => "indexing",

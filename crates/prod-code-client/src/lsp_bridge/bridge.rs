@@ -104,7 +104,6 @@ pub async fn run_lsp_bridge(
         socket_rx,
         Arc::clone(&files),
         trace.clone(),
-        identity.clone(),
         Arc::clone(&editor_out),
         Arc::clone(&pending_requests),
         Arc::clone(&outstanding_ping),

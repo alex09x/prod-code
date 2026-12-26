@@ -16,7 +16,7 @@ pub(crate) use super::search::declarations_in;
 use super::search::{workspace_symbol_search, workspace_symbol_search_auxiliary};
 use super::types::{SymbolHit, is_malformed_lsp_coordinate};
 use super::unanswered::server_did_not_start;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::net::SocketAddr;
 use std::path::Path;
 
@@ -110,8 +110,9 @@ pub(crate) async fn symbol_search_across_projects(
         remote
     };
 
+    // A gateway holds a search for ten seconds and then answers from the index it has.
     let primary_deadline =
-        deadline.min(tokio::time::Instant::now() + std::time::Duration::from_secs(10));
+        deadline.min(tokio::time::Instant::now() + std::time::Duration::from_secs(12));
     let mut primary_timed_out = false;
     let mut primary_error = None;
     let search = workspace_symbol_search(primary_node, root, query, hint, limit);
@@ -175,9 +176,17 @@ pub(crate) async fn symbol_search_across_projects(
         }
     };
     if primary_timed_out && hits.is_empty() {
-        let fallback_decls =
+        let declared =
             super::declared_at::scan_timeout_fallback_declarations(root, name, hint, limit);
-        extend_unique(&mut hits, fallback_decls);
+        // The first of several functions that a part of the files has is not the one asked for.
+        let declared = declared.with_context(|| {
+            format!(
+                "timed out: the index did not answer the search for `{name}`, and there was not \
+                 enough time to read the sources for it; ask again in a moment, or give the path \
+                 and line"
+            )
+        })?;
+        extend_unique(&mut hits, declared);
         if !hits.is_empty() {
             return Ok(hits);
         }

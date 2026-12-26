@@ -198,6 +198,7 @@ fn busy_goes_over_the_wire_without_empty_members() {
         for_ms: 3200,
         unreported: false,
         not_indexed: None,
+        early: None,
     };
     let json = serde_json::to_value(&busy).unwrap();
     assert_eq!(
@@ -310,6 +311,7 @@ fn the_time_to_ask_again_comes_from_the_progress_and_stays_within_bounds() {
         for_ms,
         unreported: false,
         not_indexed: None,
+        early: None,
     };
     // 40% in 12 s: 18 s still to go.
     assert_eq!(busy(Some(40), 12_000).retry_after_secs(), 18);

@@ -67,6 +67,11 @@ pub(super) async fn wait_for_message_capped<T>(
             Ok(Some(Ok(WireMessage::Disconnect { reason }))) => {
                 anyhow::bail!("gateway disconnected while waiting for {what}: {reason}")
             }
+            // Sent while the session was idle, and read by the first sync after that.
+            Ok(Some(Ok(WireMessage::Redirect {
+                target_addr,
+                reason,
+            }))) => return Err(crate::session::Moved::error(target_addr, reason)),
             Ok(Some(Ok(msg))) => match pick(msg) {
                 Some(value) => return Ok(value),
                 None => anyhow::bail!("unexpected message while waiting for {what}"),

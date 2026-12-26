@@ -10,7 +10,7 @@
 
 use super::matching::qualifier_matches;
 use super::nested_projects::representative_source_file;
-use super::search::parse_workspace_symbol_hits;
+use super::search::{parse_workspace_symbol_hits, search_params};
 use super::types::{SymbolHit, is_malformed_lsp_coordinate};
 use anyhow::Result;
 use std::net::SocketAddr;
@@ -44,17 +44,18 @@ pub(super) async fn dependency_symbol_search(
     let query = |query: String| {
         let anchor = anchor.clone();
         async move {
+            let params = serde_json::json!({
+                "query": query,
+                "limit": 200,
+                "searchScope": "dependencies",
+                "prodCodeTimeoutMs": DEPENDENCY_SEARCH_BUDGET.as_millis() as u64,
+            });
             let response = crate::tools::execute_lsp_query(
                 remote,
                 root,
                 &anchor,
                 "workspace/symbol",
-                serde_json::json!({
-                    "query": query,
-                    "limit": 200,
-                    "searchScope": "dependencies",
-                    "prodCodeTimeoutMs": DEPENDENCY_SEARCH_BUDGET.as_millis() as u64,
-                }),
+                search_params(&anchor, params),
             )
             .await?;
             let mut hits = parse_workspace_symbol_hits(root, &query, &response, 200)?;

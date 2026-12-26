@@ -50,6 +50,12 @@ pub struct Busy {
     /// to ask again soon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_indexed: Option<NotIndexed>,
+    /// The answer did not wait for the changes that the loaded index lacks, and this says which
+    /// these are and what may be missing: "src/a.rs changed and is not in the index yet. This
+    /// answer goes by the saved text of Rust files. ...". `unreported` is set too, as for
+    /// `not_indexed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early: Option<String>,
 }
 
 /// Targets of the project that an index has no data for.
@@ -95,6 +101,16 @@ impl Busy {
             for_ms: 0,
             unreported: true,
             not_indexed: Some(targets),
+            early: None,
+        }
+    }
+
+    /// The note for an answer that did not wait for the work in `busy`.
+    pub fn early(note: String, busy: Self) -> Self {
+        Self {
+            early: Some(note),
+            unreported: true,
+            ..busy
         }
     }
 
@@ -108,6 +124,7 @@ impl Busy {
             for_ms,
             unreported: true,
             not_indexed: None,
+            early: None,
         }
     }
 
@@ -118,6 +135,9 @@ impl Busy {
                 Some(left) => left.clone(),
                 None => format!("the index has no data for {}", lacking.targets),
             };
+        }
+        if let Some(early) = &self.early {
+            return early.clone();
         }
         if self.unreported {
             return "the server does not say whether it is still indexing".to_string();
@@ -197,6 +217,14 @@ impl ReadyState {
 /// the notification the gateway turns it into for its client.
 pub const BUSY_MEMBER: &str = "prodCodeIndexing";
 pub const BUSY_NOTIFICATION: &str = "prod-code/indexing";
+
+/// The member of a question's parameters with which a client says that it only reads the answer. It
+/// can then come before the index has the latest changes, with a note. With `true` an answer that
+/// has nothing, or for a search nothing of exactly the name, waits all the same. With
+/// [`READING_ANY`] it does not, where nothing is as good an answer. A tool that writes edits from the answer leaves
+/// the member out, and its question waits.
+pub const READING_MEMBER: &str = "prodCodeReading";
+pub const READING_ANY: &str = "any";
 
 /// Requests a server answers from its index, which are empty or partial until it has indexed.
 pub fn needs_index(method: &str) -> bool {

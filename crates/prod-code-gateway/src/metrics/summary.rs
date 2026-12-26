@@ -27,6 +27,27 @@ pub(crate) struct Sample {
     pub(crate) empty: bool,
 }
 
+/// `ms` rounded to two digits: 158 is 160 and 10038 is 10000.
+fn two_digits(ms: u64) -> u64 {
+    let mut unit = 1;
+    while ms / unit >= 100 {
+        unit *= 10;
+    }
+    (ms + unit / 2) / unit * unit
+}
+
+/// How many of the sorted `samples` took how long.
+fn times(samples: &[Sample]) -> Vec<(u64, u64)> {
+    let mut times: Vec<(u64, u64)> = Vec::new();
+    for ms in samples.iter().map(|sample| two_digits(sample.ms)) {
+        match times.last_mut() {
+            Some((last, count)) if *last == ms => *count += 1,
+            _ => times.push((ms, 1)),
+        }
+    }
+    times
+}
+
 /// Events summed by agent, host, workspace and method (or command).
 #[derive(Default)]
 pub(crate) struct Summary {
@@ -138,6 +159,7 @@ impl Summary {
                         .iter()
                         .filter(|sample| sample.before_ready && sample.empty)
                         .count() as u64,
+                    times: times(&samples),
                 }
             })
             .collect();
