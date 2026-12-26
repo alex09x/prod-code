@@ -31,11 +31,11 @@ pub fn budget_from_secs(secs: Option<u64>) -> anyhow::Result<std::time::Duration
     Ok(std::time::Duration::from_secs(secs))
 }
 
-pub(crate) async fn within_deadline<T>(
+pub(crate) fn within_deadline<T>(
     deadline: tokio::time::Instant,
     future: impl std::future::Future<Output = T>,
-) -> Result<T, tokio::time::error::Elapsed> {
-    tokio::time::timeout_at(deadline, future).await
+) -> impl std::future::Future<Output = Result<T, tokio::time::error::Elapsed>> {
+    tokio::time::timeout_at(deadline, Box::pin(future))
 }
 
 pub(crate) fn record_timeout(

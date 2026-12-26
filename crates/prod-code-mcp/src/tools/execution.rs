@@ -17,6 +17,7 @@ use super::inspection_handlers::with_indexing_notes;
 use super::references::references_across;
 use super::schemas::SYMBOL_ADDRESSABLE;
 pub(crate) use super::workspace_writer::workspace_mutation_lock;
+use crate::heap::on_heap;
 use crate::protocol::McpToolCallResult;
 
 mod budgets;
@@ -184,13 +185,7 @@ pub fn execute_tool_at_with<'a>(
         if tool_name == "code_workflow" {
             // Each nested operation acquires its own locks. Holding an outer workspace
             // lock while calling back into execute_tool would deadlock writers.
-            return crate::session::with_own_notes(super::workflow::execute_with(
-                &placement,
-                remote,
-                &configured_workspace_root,
-                args,
-            ))
-            .await;
+            return super::workflow::call(placement, remote, configured_workspace_root, args).await;
         }
         let fallback = html_fallback::request(tool_name, &args);
         // For the C/C++ note: the checkout the call selects, by the arguments it came with.
@@ -287,13 +282,15 @@ fn execute_selected<'a>(
         if SYMBOL_ADDRESSABLE.contains(&tool_name) {
             let batch_symbols = super::batch::extract_batch_symbols(&args);
             if batch_symbols.len() > 1 && is_multi_candidate_navigation_tool(tool_name) {
-                return super::batch::execute_batch_symbols(
-                    remote,
-                    workspace_root,
-                    tool_name,
-                    args,
-                    &batch_symbols,
-                )
+                return on_heap(|| {
+                    super::batch::execute_batch_symbols(
+                        remote,
+                        workspace_root,
+                        tool_name,
+                        args,
+                        &batch_symbols,
+                    )
+                })
                 .await;
             } else if batch_symbols.len() == 1
                 && args.get("symbol").and_then(|v| v.as_str()).is_none()
@@ -312,7 +309,7 @@ fn execute_selected<'a>(
             && !dirs.is_empty()
         {
             let dirs = dirs.clone();
-            let request = references_across(remote, workspace_root, args, &dirs);
+            let request = on_heap(|| references_across(remote, workspace_root, args, &dirs));
             return match reference_budget {
                 Some(budget) => {
                     let sync_stage = crate::sync::types::SyncStageTracker::new();
@@ -366,7 +363,10 @@ fn execute_selected<'a>(
         };
         // A pull names checkout-relative artifact paths that need not exist locally (#1145).
         if tool_name == "code_pull" {
-            return dispatch_tool_with(&placement, remote, workspace_root, tool_name, args).await;
+            return on_heap(|| {
+                dispatch_tool_with(&placement, remote, workspace_root, tool_name, args)
+            })
+            .await;
         }
         // Normalize path parameter across aliases: path, file_path, file, package, crate (#673, #900)
         let mut args = args;
@@ -461,7 +461,8 @@ fn execute_selected<'a>(
             },
             None => remote.await?,
         };
-        let dispatch = dispatch_tool_with(&placement, remote, workspace_root, tool_name, args);
+        let dispatch =
+            on_heap(|| dispatch_tool_with(&placement, remote, workspace_root, tool_name, args));
         let result = match reference_budget {
             Some(budget) => {
                 let sync_stage = crate::sync::types::SyncStageTracker::new();

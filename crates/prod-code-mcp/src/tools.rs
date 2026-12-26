@@ -9,6 +9,7 @@
  */
 
 pub use self::execution::resolve_workspace_root;
+use crate::heap::on_heap;
 use crate::protocol::{McpTool, McpToolCallResult};
 use crate::report::ReportRequest;
 use anyhow::{Context, Result};
@@ -79,24 +80,24 @@ pub(crate) async fn dispatch_tool_with(
     args: serde_json::Value,
 ) -> Result<McpToolCallResult> {
     match tool_name {
-        "code_symbols" => Box::pin(handle_symbols(remote, root, &args)).await,
-        "code_safe_delete" => Box::pin(handle_safe_delete(remote, root, &args)).await,
+        "code_symbols" => on_heap(|| handle_symbols(remote, root, &args)).await,
+        "code_safe_delete" => on_heap(|| handle_safe_delete(remote, root, &args)).await,
         "code_assists" | "code_assist" => {
-            Box::pin(handle_assists(remote, root, tool_name, &args)).await
+            on_heap(|| handle_assists(remote, root, tool_name, &args)).await
         }
         "code_check" | "code_lint" | "code_test" | "code_benchmarks" => {
-            Box::pin(handle_check(remote, root, tool_name, &args)).await
+            on_heap(|| handle_check(remote, root, tool_name, &args)).await
         }
-        "code_rename" => Box::pin(handle_rename(remote, root, &args)).await,
-        "code_exec" => Box::pin(handle_exec(placement, remote, root, &args)).await,
-        "code_coverage" => Box::pin(handle_coverage(placement, remote, root, &args)).await,
-        "code_pull" => Box::pin(pull_handler::handle_pull(placement, remote, root, &args)).await,
-        "code_definition" => Box::pin(handle_definition(remote, root, &args)).await,
+        "code_rename" => on_heap(|| handle_rename(remote, root, &args)).await,
+        "code_exec" => on_heap(|| handle_exec(placement, remote, root, &args)).await,
+        "code_coverage" => on_heap(|| handle_coverage(placement, remote, root, &args)).await,
+        "code_pull" => on_heap(|| pull_handler::handle_pull(placement, remote, root, &args)).await,
+        "code_definition" => on_heap(|| handle_definition(remote, root, &args)).await,
 
         "code_callers" | "code_callees" => {
-            Box::pin(handle_callers(remote, root, tool_name, &args)).await
+            on_heap(|| handle_callers(remote, root, tool_name, &args)).await
         }
-        "code_implementations" => Box::pin(handle_implementations(remote, root, &args)).await,
+        "code_implementations" => on_heap(|| handle_implementations(remote, root, &args)).await,
         "code_supertypes" => {
             let path_str = args
                 .get("path")
@@ -110,14 +111,10 @@ pub(crate) async fn dispatch_tool_with(
             };
             let depth = args.get("depth").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
             let file_path = resolve_file_path(root, path_str);
-            let found = crate::supertypes::supertypes(
-                remote,
-                root,
-                &file_path,
-                num("line")?,
-                num("character")?,
-                depth,
-            )
+            let (line, character) = (num("line")?, num("character")?);
+            let found = on_heap(|| {
+                crate::supertypes::supertypes(remote, root, &file_path, line, character, depth)
+            })
             .await?;
             Ok(McpToolCallResult::text(found.render(root)))
         }
@@ -127,28 +124,31 @@ pub(crate) async fn dispatch_tool_with(
             let budget =
                 crate::impact::budget_from_secs(args.get("budget_secs").and_then(|v| v.as_u64()))?;
             let report =
-                crate::impact::analyze_with_budget(remote, root, base, depth, budget).await?;
+                on_heap(|| crate::impact::analyze_with_budget(remote, root, base, depth, budget))
+                    .await?;
             Ok(McpToolCallResult::text(report.render()))
         }
-        "code_diagnose_failure" => Box::pin(handle_diagnose_failure(remote, root, &args)).await,
+        "code_diagnose_failure" => on_heap(|| handle_diagnose_failure(remote, root, &args)).await,
         "code_diagnostics" | "code_validate_edit" => {
-            Box::pin(handle_diagnostics(remote, root, tool_name, &args)).await
+            on_heap(|| handle_diagnostics(remote, root, tool_name, &args)).await
         }
-        "code_validate_edits" => Box::pin(handle_validate_edits(remote, root, &args)).await,
-        "code_shadow_run" => Box::pin(handle_shadow_run(remote, root, &args)).await,
-        "code_slice" => Box::pin(handle_slice(remote, root, &args)).await,
-        "code_search" => Box::pin(handle_search(remote, root, &args)).await,
-        "code_grep" => Box::pin(handle_grep(remote, root, &args)).await,
-        "code_codemod" => Box::pin(handle_codemod(remote, root, &args)).await,
-        "code_schema_rename" => Box::pin(handle_schema_rename(remote, root, &args)).await,
-        "code_encapsulate_field" => Box::pin(handle_encapsulate_field(remote, root, &args)).await,
-        "code_migrate_type" => Box::pin(handle_migrate_type(remote, root, &args)).await,
-        "code_extract_field" => Box::pin(handle_extract_field(remote, root, &args)).await,
-        "code_wrap_return" => Box::pin(handle_wrap_return(remote, root, &args)).await,
-        "code_make_static" => Box::pin(handle_make_static(remote, root, &args)).await,
-        "code_inline_parameter" => Box::pin(handle_inline_parameter(remote, root, &args)).await,
-        "code_introduce_variable" => Box::pin(handle_introduce_variable(remote, root, &args)).await,
-        "code_extract_function" => Box::pin(handle_extract_function(remote, root, &args)).await,
+        "code_validate_edits" => on_heap(|| handle_validate_edits(remote, root, &args)).await,
+        "code_shadow_run" => on_heap(|| handle_shadow_run(remote, root, &args)).await,
+        "code_slice" => on_heap(|| handle_slice(remote, root, &args)).await,
+        "code_search" => on_heap(|| handle_search(remote, root, &args)).await,
+        "code_grep" => on_heap(|| handle_grep(remote, root, &args)).await,
+        "code_codemod" => on_heap(|| handle_codemod(remote, root, &args)).await,
+        "code_schema_rename" => on_heap(|| handle_schema_rename(remote, root, &args)).await,
+        "code_encapsulate_field" => on_heap(|| handle_encapsulate_field(remote, root, &args)).await,
+        "code_migrate_type" => on_heap(|| handle_migrate_type(remote, root, &args)).await,
+        "code_extract_field" => on_heap(|| handle_extract_field(remote, root, &args)).await,
+        "code_wrap_return" => on_heap(|| handle_wrap_return(remote, root, &args)).await,
+        "code_make_static" => on_heap(|| handle_make_static(remote, root, &args)).await,
+        "code_inline_parameter" => on_heap(|| handle_inline_parameter(remote, root, &args)).await,
+        "code_introduce_variable" => {
+            on_heap(|| handle_introduce_variable(remote, root, &args)).await
+        }
+        "code_extract_function" => on_heap(|| handle_extract_function(remote, root, &args)).await,
         "code_loop_to_iterator" => {
             let path_str = args
                 .get("path")
@@ -168,9 +168,11 @@ pub(crate) async fn dispatch_tool_with(
             let apply = args.get("apply").and_then(|v| v.as_bool()).unwrap_or(false);
             let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
             let file_path = resolve_file_path(root, path_str);
-            let done = Box::pin(crate::loop_to_iterator::loop_to_iterator_polyglot(
-                remote, root, &file_path, symbol, line, character, apply, force,
-            ))
+            let done = on_heap(|| {
+                crate::loop_to_iterator::loop_to_iterator_polyglot(
+                    remote, root, &file_path, symbol, line, character, apply, force,
+                )
+            })
             .await?;
             let text = done.render();
             Ok(if done.diagnostics.is_empty() {
@@ -179,12 +181,12 @@ pub(crate) async fn dispatch_tool_with(
                 McpToolCallResult::error(text)
             })
         }
-        "code_extract_trait" => Box::pin(handle_extract_trait(remote, root, &args)).await,
+        "code_extract_trait" => on_heap(|| handle_extract_trait(remote, root, &args)).await,
         "code_replace_constructor_with_factory" => {
-            Box::pin(handle_replace_constructor_with_factory(remote, root, &args)).await
+            on_heap(|| handle_replace_constructor_with_factory(remote, root, &args)).await
         }
         "code_replace_constructor_with_builder" => {
-            Box::pin(handle_replace_constructor_with_builder(remote, root, &args)).await
+            on_heap(|| handle_replace_constructor_with_builder(remote, root, &args)).await
         }
         "code_replace_constructor" => {
             let mode = args
@@ -192,40 +194,34 @@ pub(crate) async fn dispatch_tool_with(
                 .and_then(|m| m.as_str())
                 .unwrap_or("factory");
             if mode == "builder" {
-                Box::pin(handle_replace_constructor_with_builder(remote, root, &args)).await
+                on_heap(|| handle_replace_constructor_with_builder(remote, root, &args)).await
             } else {
-                Box::pin(handle_replace_constructor_with_factory(remote, root, &args)).await
+                on_heap(|| handle_replace_constructor_with_factory(remote, root, &args)).await
             }
         }
-        "code_pull_up" => Box::pin(handle_pull_up(remote, root, &args)).await,
-        "code_push_down" => Box::pin(handle_push_down(remote, root, &args)).await,
+        "code_pull_up" => on_heap(|| handle_pull_up(remote, root, &args)).await,
+        "code_push_down" => on_heap(|| handle_push_down(remote, root, &args)).await,
         "code_replace_inheritance_with_delegation" | "code_replace_inheritance" => {
-            Box::pin(handle_replace_inheritance_with_delegation(
-                remote, root, &args,
-            ))
-            .await
+            on_heap(|| handle_replace_inheritance_with_delegation(remote, root, &args)).await
         }
         "code_replace_conditional_with_polymorphism" | "code_replace_conditional" => {
-            Box::pin(handle_replace_conditional_with_polymorphism(
-                remote, root, &args,
-            ))
-            .await
+            on_heap(|| handle_replace_conditional_with_polymorphism(remote, root, &args)).await
         }
-        "code_extract_interface" => Box::pin(handle_extract_interface(remote, root, &args)).await,
-        "code_extract_delegate" => Box::pin(handle_extract_delegate(remote, root, &args)).await,
-        "code_convert_to_method" => Box::pin(handle_convert_to_method(remote, root, &args)).await,
-        "code_invert_boolean" => Box::pin(handle_invert_boolean(remote, root, &args)).await,
-        "code_generify" => Box::pin(handle_generify(remote, root, &args)).await,
-        "code_extract_parameter" => Box::pin(handle_extract_parameter(remote, root, &args)).await,
+        "code_extract_interface" => on_heap(|| handle_extract_interface(remote, root, &args)).await,
+        "code_extract_delegate" => on_heap(|| handle_extract_delegate(remote, root, &args)).await,
+        "code_convert_to_method" => on_heap(|| handle_convert_to_method(remote, root, &args)).await,
+        "code_invert_boolean" => on_heap(|| handle_invert_boolean(remote, root, &args)).await,
+        "code_generify" => on_heap(|| handle_generify(remote, root, &args)).await,
+        "code_extract_parameter" => on_heap(|| handle_extract_parameter(remote, root, &args)).await,
         "code_introduce_parameter_object" => {
-            Box::pin(handle_introduce_parameter_object(remote, root, &args)).await
+            on_heap(|| handle_introduce_parameter_object(remote, root, &args)).await
         }
-        "code_move" => Box::pin(handle_move(remote, root, &args)).await,
-        "code_move_module" => Box::pin(handle_move_module(remote, root, &args)).await,
-        "code_move_method" => Box::pin(handle_move_method(remote, root, &args)).await,
-        "code_change_signature" => Box::pin(handle_change_signature(remote, root, &args)).await,
-        "code_generate_fixture" => Box::pin(handle_generate_fixture(remote, root, &args)).await,
-        "code_dead_code" => Box::pin(handle_dead_code(remote, root, &args)).await,
+        "code_move" => on_heap(|| handle_move(remote, root, &args)).await,
+        "code_move_module" => on_heap(|| handle_move_module(remote, root, &args)).await,
+        "code_move_method" => on_heap(|| handle_move_method(remote, root, &args)).await,
+        "code_change_signature" => on_heap(|| handle_change_signature(remote, root, &args)).await,
+        "code_generate_fixture" => on_heap(|| handle_generate_fixture(remote, root, &args)).await,
+        "code_dead_code" => on_heap(|| handle_dead_code(remote, root, &args)).await,
         "code_prune_orphans" => {
             let max_files = args
                 .get("max_files")
@@ -249,19 +245,21 @@ pub(crate) async fn dispatch_tool_with(
             if commit {
                 apply = true;
             }
-            let pruned = Box::pin(crate::prune::prune_orphans_opts(
-                remote,
-                root,
-                crate::dead_code::DeadCodeOptions {
-                    include_exported: false,
-                    max_files,
-                    reachability,
-                },
-                apply,
-                force,
-                git_patch,
-                commit,
-            ))
+            let pruned = on_heap(|| {
+                crate::prune::prune_orphans_opts(
+                    remote,
+                    root,
+                    crate::dead_code::DeadCodeOptions {
+                        include_exported: false,
+                        max_files,
+                        reachability,
+                    },
+                    apply,
+                    force,
+                    git_patch,
+                    commit,
+                )
+            })
             .await?;
             let text = if git_patch && !apply && !commit {
                 pruned.git_patch.clone().unwrap_or_else(|| pruned.render())
@@ -274,15 +272,15 @@ pub(crate) async fn dispatch_tool_with(
                 McpToolCallResult::error(text)
             })
         }
-        "code_source" => Box::pin(handle_source(remote, root, &args)).await,
-        "code_references" => Box::pin(handle_references(remote, root, &args)).await,
+        "code_source" => on_heap(|| handle_source(remote, root, &args)).await,
+        "code_references" => on_heap(|| handle_references(remote, root, &args)).await,
 
-        "code_outline" => Box::pin(handle_outline(remote, root, &args)).await,
+        "code_outline" => on_heap(|| handle_outline(remote, root, &args)).await,
 
-        "code_hover" | "code_type_at" => Box::pin(handle_hover(remote, root, &args)).await,
+        "code_hover" | "code_type_at" => on_heap(|| handle_hover(remote, root, &args)).await,
 
-        "code_status" => handle_status(remote).await,
-        "code_drop" => crate::drop_copy::tool::handle_drop(remote, root, &args).await,
+        "code_status" => on_heap(|| handle_status(remote)).await,
+        "code_drop" => on_heap(|| crate::drop_copy::tool::handle_drop(remote, root, &args)).await,
         "code_report_issue" => {
             let text = |key: &str| args.get(key).and_then(|v| v.as_str()).unwrap_or("");
             let flag = |key: &str| args.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
@@ -317,7 +315,7 @@ pub(crate) async fn dispatch_tool_with(
             }
         }
 
-        "code_sync" => handle_sync(remote, root, args).await,
+        "code_sync" => on_heap(|| handle_sync(remote, root, args)).await,
 
         "code_dependencies" => handle_dependencies(root, &args).await,
         "code_find_duplicates" => handle_find_duplicates(root, &args).await,

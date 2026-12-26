@@ -198,11 +198,11 @@ impl SyncStageTracker {
     }
 }
 
-pub(crate) async fn scope_sync_stage<F: std::future::Future>(
+pub(crate) fn scope_sync_stage<F: std::future::Future>(
     tracker: std::sync::Arc<SyncStageTracker>,
     fut: F,
-) -> F::Output {
-    ACTIVE_SYNC_STAGE.scope(tracker, fut).await
+) -> impl std::future::Future<Output = F::Output> {
+    ACTIVE_SYNC_STAGE.scope(tracker, Box::pin(fut))
 }
 
 pub(crate) fn set_active_sync_stage(stage: Option<&'static str>) {

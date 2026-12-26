@@ -38,6 +38,7 @@ pub mod fixture;
 pub mod generify;
 mod gone_checkouts;
 pub mod grep;
+mod heap;
 pub mod hot_reload;
 pub mod impact;
 pub mod inline_parameter;

@@ -66,7 +66,9 @@ impl LspSession {
         purpose: Option<&str>,
         budget: std::time::Duration,
     ) -> Result<Self> {
-        tokio::time::timeout(budget, Self::open_inner(remote, root, hint, purpose))
+        // It holds a whole sync, and every tool that opens a session would hold that too.
+        let opened = crate::heap::on_heap(|| Self::open_inner(remote, root, hint, purpose));
+        tokio::time::timeout(budget, opened)
             .await
             .map_err(|_| {
                 timeout_error("opening the session (connect, sync or engine load)", budget)

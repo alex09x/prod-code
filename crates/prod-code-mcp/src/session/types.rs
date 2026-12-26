@@ -121,9 +121,10 @@ tokio::task_local! {
     static CALL_NOTES: Notes;
 }
 
-/// Runs a tool call that has notes of its own.
+/// Runs a tool call that has notes of its own. The scope holds the call by value, and in a debug
+/// build its poll has room for a second one on the stack, so the call goes to the heap.
 pub(crate) fn with_own_notes<F: Future>(call: F) -> impl Future<Output = F::Output> {
-    CALL_NOTES.scope(Notes::default(), call)
+    CALL_NOTES.scope(Notes::default(), Box::pin(call))
 }
 
 fn is_in_call() -> bool {
