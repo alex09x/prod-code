@@ -103,11 +103,11 @@ fn a_stat_line_is_read_past_a_name_with_spaces_and_parentheses() {
 }
 
 #[test]
-fn an_io_file_is_read_without_the_bytes_from_the_cache() {
+fn an_io_file_counts_what_is_written_and_a_part_of_what_the_disk_gave() {
     let io = "rchar: 10\nwchar: 20\nsyscr: 1\nsyscw: 2\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 77\n";
     let read = Work {
         cpu_ms: 5,
-        io_bytes: 4096 + 8192 + 20,
+        io_bytes: 4096 / 8 + 8192 + 20,
     };
     assert_eq!(from_io(io, 5), read);
     assert_eq!(from_io("", 0), Work::default());

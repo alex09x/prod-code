@@ -53,11 +53,11 @@ you can raise `timeout_secs`, and a stuck command still ends early:
 }}]}
 ```
 
-Output is progress, and so is the work of the command's processes: 30 ms of CPU time or
-32 KiB of I/O for each second of the limit. A compiler that prints nothing for minutes
-goes on. A script that waits, such as `until curl -s localhost:8080; do sleep 1; done`,
-is stopped. A loop that asks several times a second or starts a big program each time can
-count as work.
+Output is progress, and so is the work of the command's processes. For each second of
+the limit it takes 30 ms of CPU time, 32 KiB written, or 256 KiB read from the disk. A
+compiler that prints nothing for minutes goes on. A script that waits, such as
+`until curl -s localhost:8080; do sleep 1; done`, is stopped. A loop that asks several
+times a second or starts a big program each time can count as work.
 
 A command can also wait for work that others do. While `sccache`, `docker` or
 `xcodebuild` runs in it, the compilers of the cache, the containers or the apps in the

@@ -43,14 +43,16 @@ fn output_cpu_time_and_io_each_put_the_limit_off() {
     assert!(progress.idle(at(60), 0, work(cpu_ms - 1, io_bytes - 1)));
 }
 
-/// What the loops took in five seconds: the first two on an arm64 Linux node, the last on macOS.
+/// What the loops took in five seconds on Linux nodes, and the log line on macOS.
 #[test]
 fn a_loop_that_waits_for_something_is_idle() {
     let curl_every_second = work(35, 0);
     let file_test_five_times_a_second = work(40, 0);
     let log_line_every_second = work(10, 100 * KIB);
+    let curl_on_zfs = work(25, 5 * 51 * KIB / 8);
     for waits in [
         curl_every_second,
+        curl_on_zfs,
         file_test_five_times_a_second,
         log_line_every_second,
     ] {

@@ -32,13 +32,16 @@ const SERVERS: [(&str, &str); 5] = [
 /// waiting so, and then the work of the others counts.
 const BUILDERS: [&str; 2] = ["mitts", "cargo"];
 
+/// Only one byte in so many counts of what a process reads from the disk.
+const READ_SHARE: u64 = 8;
+
 /// CPU time and I/O.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Work {
     pub cpu_ms: u64,
-    /// Read from the disk, written to it, and written anywhere by a system call. Bytes that come
-    /// from the cache are left out: they are all the I/O of a loop that starts a small program
-    /// every second.
+    /// Written to the disk, written anywhere by a system call, and an eighth of what was read
+    /// from the disk. ZFS counts what comes from its cache as read too, and a loop that starts a
+    /// small program every second reads 50 KiB a second so. Other reads are left out.
     pub io_bytes: u64,
 }
 
@@ -265,13 +268,16 @@ fn work_of(process: &Process) -> Work {
 /// The text of `/proc/PID/io`.
 #[cfg(any(not(target_os = "macos"), test))]
 fn from_io(io: &str, cpu_ms: u64) -> Work {
-    let io_bytes = io
-        .lines()
-        .filter_map(|line| line.split_once(": "))
-        .filter(|(name, _)| matches!(*name, "read_bytes" | "write_bytes" | "wchar"))
-        .filter_map(|(_, count)| count.trim().parse::<u64>().ok())
-        .sum();
-    Work { cpu_ms, io_bytes }
+    let count = |name: &str| {
+        let line = io.lines().find_map(|line| line.strip_prefix(name));
+        line.and_then(|count| count.trim().parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    let written = count("wchar:") + count("write_bytes:");
+    Work {
+        cpu_ms,
+        io_bytes: written + count("read_bytes:") / READ_SHARE,
+    }
 }
 
 /// What the process has done so far, and the CPU time of children it has waited for. macOS does
@@ -293,7 +299,7 @@ fn work_of(process: &Process) -> Work {
     let children_ms = ticks * u128::from(clock.numer) / u128::from(clock.denom.max(1)) / 1_000_000;
     Work {
         cpu_ms: process.cpu_ms + children_ms as u64,
-        io_bytes: usage.ri_diskio_bytesread + usage.ri_logical_writes,
+        io_bytes: usage.ri_diskio_bytesread / READ_SHARE + usage.ri_logical_writes,
     }
 }
 
