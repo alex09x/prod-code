@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:898e6a9b468a48ddd3cc593404016a638241e2c225b986de4d4c4408c98279a9 -->
-[English @ 898e6a9b](../README.md)
+<!-- translation-source: sha256:0f05ac189e555b38c2eb34e125d64a57ac08ada769806f477c3a761b55fead4a -->
+[English @ 0f05ac18](../README.md)
 
 <p align="center">
   <picture>
@@ -133,18 +133,18 @@ Pour MCP, lancez `prod-code mcp` via stdio dans le dossier du projet après avoi
 
 ## Citation
 
-Pour citer toutes les versions archivées, utilisez le [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284). Pour la version v0.8.0, consultez [CITATION.cff](../CITATION.cff) ou copiez l’entrée BibTeX ci-dessous.
+Pour citer toutes les versions archivées, utilisez le [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284). Pour la version v0.9.0, consultez [CITATION.cff](../CITATION.cff) ou copiez l’entrée BibTeX ci-dessous.
 
 ```bibtex
-@software{panasenko_2026_25647292,
+@software{panasenko_2026_25665037,
   author       = {Panasenko, Alexander},
   title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
   month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {0.8.0},
-  doi          = {10.5281/zenodo.25647292},
-  url          = {https://doi.org/10.5281/zenodo.25647292},
+  version      = {0.9.0},
+  doi          = {10.5281/zenodo.25665037},
+  url          = {https://doi.org/10.5281/zenodo.25665037},
 }
 ```
 
