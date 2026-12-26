@@ -21,6 +21,7 @@
 - A lookup that a busy node sends to another one goes on there, and the next one starts there. In a linked worktree it asked the first node again and failed with "session rebalanced to". After a change of a file every lookup failed when the node had sent the session away since the last question. The remembered node of a checkout is no longer lost either when two prod-code processes write theirs at the same time.
 - `prod-code metrics` takes the median and the 95th percentile of a row from all its requests. It showed the highest value of any node, so one slow request on one node made the median ten seconds. For nodes of older versions the numbers are an estimate.
 - `prod-code metrics` counts the answers given while a server was still indexing (`early/empty`). It counted nearly all of them as final.
+- `prod-code drop` waits up to a minute for a node that deletes a large copy, and then says that the node is still at it. After ten seconds it said that the node "does not support drop (update the gateway)", whatever its version.
 - A code action that the language server refuses fails at once. The node waited 5 s for its edit.
 - `code_workflow` puts the comma behind a string when it adds a value to an enum whose last one is a string. It stood in front of the string (`Sub =, '-'`), and the file did not parse.
 

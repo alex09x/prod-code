@@ -24,9 +24,13 @@ use tokio_util::codec::Framed;
 #[derive(Clone)]
 pub(super) enum Behavior {
     Answer(DropWorkspaceResponse),
+    /// It has [`LARGE`] alone and deletes it for so long.
+    Deletes(Duration),
     /// An old gateway: it reads the frame and never answers.
     Silent,
 }
+
+const LARGE: &str = "app--0123abcd";
 
 pub(super) struct Fake {
     pub addr: SocketAddr,
@@ -100,8 +104,25 @@ pub(super) async fn fake_gateway(behavior: Behavior) -> Fake {
                         WireMessage::DropWorkspaceRequest(request) => request,
                         _ => return,
                     };
+                    let is_large = request.key == LARGE;
                     requests.lock().unwrap().push(request);
                     match &behavior {
+                        Behavior::Deletes(time) => {
+                            if is_large {
+                                tokio::time::sleep(*time).await;
+                            }
+                            let answer = DropWorkspaceResponse {
+                                outcome: match is_large {
+                                    true => DropOutcome::Removed,
+                                    false => DropOutcome::NotFound,
+                                },
+                                bytes_freed: 7,
+                                reason: None,
+                            };
+                            let _ = framed
+                                .send(WireMessage::DropWorkspaceResponse(answer))
+                                .await;
+                        }
                         Behavior::Answer(answer) => {
                             let _ = framed
                                 .send(WireMessage::DropWorkspaceResponse(answer.clone()))
@@ -172,6 +193,32 @@ async fn busy_fails_the_command_and_the_wait_reaches_the_node() {
     assert_eq!(waited.requests.lock().unwrap()[0].wait_secs, 5);
 }
 
+/// Deleting a build of 80 GB took longer than a node has to answer, and a gateway of the newest
+/// version was said not to support the request.
+#[tokio::test]
+async fn a_node_that_deletes_a_large_copy_gets_the_time_for_it() {
+    let limit = Duration::from_millis(400);
+    let done = fake_gateway(Behavior::Deletes(2 * limit)).await;
+    let not_yet = fake_gateway(Behavior::Deletes(100 * limit)).await;
+    let report = drop_everywhere(&[done.addr, not_yet.addr], LARGE, 0, limit).await;
+    let text = report.render();
+    assert_eq!(
+        report.nodes[0].result,
+        NodeDropResult::Removed { bytes_freed: 7 }
+    );
+    assert_eq!(report.nodes[1].result, NodeDropResult::Deleting);
+    assert!(
+        text.contains(&format!("{}: still deleting the copy", not_yet.addr)),
+        "{text}"
+    );
+    assert!(!report.failed(), "{text}");
+    for node in [&done, &not_yet] {
+        let requests = node.requests.lock().unwrap();
+        let large = requests.iter().filter(|request| request.key == LARGE);
+        assert_eq!(large.count(), 1, "{requests:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_node_that_never_answers_does_not_support_drop_and_does_not_hold_up_the_rest() {
     let old = fake_gateway(Behavior::Silent).await;
@@ -184,7 +231,7 @@ async fn a_node_that_never_answers_does_not_support_drop_and_does_not_hold_up_th
         Duration::from_millis(400),
     )
     .await;
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(20));
     assert_eq!(report.nodes[0].result, NodeDropResult::Unsupported);
     assert!(matches!(
         report.nodes[1].result,
