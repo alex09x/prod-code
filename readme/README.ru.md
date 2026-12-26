@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:a6409b1925921d0b086973a479597300f2a05d43ddc41b81ac57986ba4c670ca -->
-[English @ a6409b19](../README.md)
+<!-- translation-source: sha256:898e6a9b468a48ddd3cc593404016a638241e2c225b986de4d4c4408c98279a9 -->
+[English @ 898e6a9b](../README.md)
 
 <p align="center">
   <picture>
@@ -133,18 +133,18 @@ Go 1.27.1 · gopls 0.23.0 · [Повторить](../scripts/ci/native_smoke.py)
 
 ## Цитирование
 
-Для ссылки на все архивные версии используйте [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284). Для v0.7.5 откройте [CITATION.cff](../CITATION.cff) или скопируйте запись BibTeX ниже.
+Для ссылки на все архивные версии используйте [DOI 10.5281/zenodo.23028284](https://doi.org/10.5281/zenodo.23028284). Для v0.8.0 откройте [CITATION.cff](../CITATION.cff) или скопируйте запись BibTeX ниже.
 
 ```bibtex
-@software{panasenko_2026_25557462,
+@software{panasenko_2026_25647292,
   author       = {Panasenko, Alexander},
   title        = {prod-code — Remote Code Intelligence for Fleets of Coding Agents},
   month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {0.7.5},
-  doi          = {10.5281/zenodo.25557462},
-  url          = {https://doi.org/10.5281/zenodo.25557462},
+  version      = {0.8.0},
+  doi          = {10.5281/zenodo.25647292},
+  url          = {https://doi.org/10.5281/zenodo.25647292},
 }
 ```
 
