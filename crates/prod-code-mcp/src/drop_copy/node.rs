@@ -22,9 +22,12 @@ use tokio_util::codec::Framed;
 
 use crate::cluster::PROBE_TIMEOUT;
 
-/// How long a node has to answer, on top of the wait asked for. A gateway older than the message
-/// answers nothing; one removing a very large copy may need longer, which the line says.
+/// How long a node has to answer, on top of the wait asked for.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How many times as long again a node gets that knows the request and has not answered it: it
+/// deletes a large copy. A build of 80 GB took more than ten seconds.
+const WHILE_DELETING: u32 = 5;
 
 /// What one node answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +39,8 @@ pub enum NodeDropResult {
     Busy,
     Refused(String),
     Failed(String),
+    /// The node had taken the copy out of use and was not done with its files.
+    Deleting,
     /// No decodable answer: a gateway older than the message.
     Unsupported,
     Unreachable(String),
@@ -79,11 +84,35 @@ pub async fn ask_drop(
         return NodeDropResult::Unreachable(format!("{error:#}"));
     }
     let wait = Duration::from_secs(wait_secs) + reply_timeout;
-    match tokio::time::timeout(wait, framed.next()).await {
+    let mut answer = tokio::time::timeout(wait, framed.next()).await;
+    if answer.is_err() && knows_drops(node).await {
+        answer = tokio::time::timeout(WHILE_DELETING * reply_timeout, framed.next()).await;
+        if answer.is_err() {
+            return NodeDropResult::Deleting;
+        }
+    }
+    match answer {
         Ok(Some(Ok(WireMessage::DropWorkspaceResponse(answer)))) => from_response(answer),
         // A gateway that cannot decode the message closes the connection or answers nothing.
         Ok(Some(Ok(_))) | Ok(Some(Err(_))) | Ok(None) | Err(_) => NodeDropResult::Unsupported,
     }
+}
+
+/// Whether `node` answers a drop at all, asked with the name of a copy that nobody has.
+async fn knows_drops(node: SocketAddr) -> bool {
+    let answer = async {
+        let stream = prod_code_protocol::transport::connect(node).await.ok()?;
+        let mut framed = Framed::new(stream, ProdCodeCodec::new());
+        let nothing = DropWorkspaceRequest {
+            key: "no-such-copy--00000000".to_string(),
+            wait_secs: 0,
+        };
+        let request = WireMessage::DropWorkspaceRequest(nothing);
+        framed.send(request).await.ok()?;
+        framed.next().await?.ok()
+    };
+    let answer = tokio::time::timeout(2 * PROBE_TIMEOUT, answer).await;
+    matches!(answer, Ok(Some(WireMessage::DropWorkspaceResponse(_))))
 }
 
 fn from_response(answer: DropWorkspaceResponse) -> NodeDropResult {
@@ -178,9 +207,10 @@ impl NodeDropResult {
                 .into(),
             Self::Refused(reason) => format!("refused: {reason}"),
             Self::Failed(reason) => format!("failed: {reason}"),
-            Self::Unsupported => "does not support drop (update the gateway); a very large copy \
-                                  may still be being removed"
+            Self::Deleting => "still deleting the copy: a large one takes longer, and the node \
+                               finishes it by itself"
                 .into(),
+            Self::Unsupported => "does not support drop (update the gateway)".into(),
             Self::Unreachable(error) => format!("unreachable: {error}"),
         }
     }

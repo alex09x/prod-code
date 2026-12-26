@@ -159,13 +159,11 @@ fn read_bound_address(stdout: std::process::ChildStdout) -> SocketAddr {
         .expect("the gateway says where it is listening within a minute")
 }
 
-/// A port nothing is listening on, for the tests that have to name one in advance (the two
-/// gateways that must know each other's address before either starts).
-fn free_port() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    drop(listener);
-    addr
+/// Two ports nothing is listening on, for the gateways that must know each other's address before
+/// either starts. Both are taken before one is given back, or they can be the same.
+fn free_ports() -> [SocketAddr; 2] {
+    let listeners = [(); 2].map(|()| TcpListener::bind("127.0.0.1:0").expect("bind"));
+    listeners.map(|listener| listener.local_addr().expect("addr"))
 }
 
 /// A checkout to analyse: one small crate, committed, because the client syncs a delta
@@ -1839,8 +1837,7 @@ async fn an_idle_workspace_is_evicted_and_comes_back() {
 async fn two_gateways_stay_private_and_the_client_places_work() {
     use prod_code_mcp::cluster::{cluster_view, pick_node_with};
 
-    let rust_port = free_port();
-    let go_port = free_port();
+    let [rust_port, go_port] = free_ports();
     let rust_node = Gateway::start_with(&[
         ("PROD_CODE_BIND", &rust_port.to_string()),
         ("PROD_CODE_ENGINES", "rust"),
