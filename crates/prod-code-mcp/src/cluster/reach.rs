@@ -59,9 +59,9 @@ impl Reach {
         from: Option<PathBuf>,
     ) -> Self {
         let pin = (policy.mode == PinMode::Strict).then(|| policy.describe());
-        let allowed = |node: &SocketAddr| pin.is_none() && policy.allows(*node);
+        let allowed = nodes.iter().copied().filter(|node| policy.allows(*node));
         Self {
-            nodes: nodes.iter().copied().filter(allowed).collect(),
+            nodes: allowed.collect(),
             workspace,
             policy,
             pin,

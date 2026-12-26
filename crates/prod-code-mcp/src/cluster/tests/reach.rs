@@ -41,10 +41,13 @@ async fn work_goes_to_a_fit_node_with_room_and_to_a_mac_after_the_others() {
     let gone = SocketAddr::from(([127, 0, 0, 1], 1));
     let nodes = [full, own, mac, other_language, gone, good];
 
-    let reach = Reach::under(NodePolicy::default(), &nodes, "app".into(), None);
-    assert_eq!(reach.others(own, "python", None).await, [good, mac, full]);
-    assert_eq!(reach.others(own, "python", Some("macos")).await, [mac]);
-    assert_eq!(reach.pin, None);
+    // Every name has an order of its own among equal nodes.
+    for name in ["app", "shop", "zoo", "notes", "maps", "mail"] {
+        let reach = Reach::under(NodePolicy::default(), &nodes, name.into(), None);
+        assert_eq!(reach.others(own, "python", None).await, [good, mac, full]);
+        assert_eq!(reach.others(own, "python", Some("macos")).await, [mac]);
+        assert_eq!(reach.pin, None);
+    }
 
     // Only the listed nodes, although the cluster has more.
     let listed = policy(PinMode::Listed, &[own, mac]);

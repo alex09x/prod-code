@@ -118,12 +118,18 @@ fn a_name_that_is_not_a_tests_alone_limits_nothing() {
             "app",
             "the package's directory, which its documentation tests are named after",
         ),
-        ("line", "what every documentation test has in its name"),
         ("", "no name"),
         ("issue-7", "no name"),
     ] {
         assert_eq!(arguments(&checkout, filter), None, "{filter}: {why}");
     }
+    // Every documentation test has `line` in its name.
+    let lines = "#[test]\nfn line() {}\n#[test]\nfn all_lines() {}\n";
+    let checkout = self::checkout();
+    checkout.write("crates/app/tests/smoke.rs", lines);
+    let of = |filter| arguments(&checkout, filter);
+    assert_eq!(of("all_lines").as_deref(), Some("--test smoke"));
+    assert_eq!(of("line"), None);
     // A name that only a module has, and one that only a file has.
     let test = "mod common;\n#[test]\nfn retry() {}\n";
     for (path, text) in [
@@ -165,30 +171,35 @@ fn a_macro_or_an_attribute_that_may_make_the_test_limits_nothing() {
 
 #[test]
 fn a_package_with_targets_of_its_own_kind_is_run_whole() {
-    let name = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n";
-    let usual = "edition = \"2024\"\n[lib]\npath = \"src/lib.rs\"\n[[test]]\nname = \"deep\"\npath = \"tests/walk.rs\"\n";
+    let old = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n";
+    let name = &format!("{old}edition = \"2024\"\n");
+    let usual =
+        "[lib]\npath = \"src/lib.rs\"\n[[test]]\nname = \"deep\"\npath = \"tests/walk.rs\"\n";
     let written_down = checkout();
     written_down.write("crates/app/Cargo.toml", &format!("{name}{usual}"));
     assert_eq!(
         arguments(&written_down, "goes_down").as_deref(),
         Some("--test deep")
     );
-    for more in [
-        "[lib]\npath = \"src/scan.rs\"\n",
-        "[lib]\ntest = false\n",
-        "[[test]]\nname = \"walk\"\nharness = false\n",
-        "[[test]]\nname = \"walk\"\nrequired-features = [\"net\"]\n",
+    let same = "[[test]]\nname = \"walk\"\n";
+    for (package, more, target) in [
+        (name, same, Some("--lib")),
         // Without an edition it is that of 2015.
-        "[[test]]\nname = \"walk\"\n",
-        "autotests = false\n",
+        (&old.to_string(), same, None),
+        (name, "[lib]\npath = \"src/scan.rs\"\n", None),
+        (name, "[lib]\ntest = false\n", None),
+        (name, "[[test]]\nname = \"walk\"\nharness = false\n", None),
+        (
+            name,
+            "[[test]]\nname = \"walk\"\nrequired-features = [\"net\"]\n",
+            None,
+        ),
+        (name, "autotests = false\n", None),
     ] {
         let checkout = checkout();
-        checkout.write("crates/app/Cargo.toml", &format!("{name}{more}"));
-        assert_eq!(
-            arguments(&checkout, "issue_7_names_hidden_files"),
-            None,
-            "{more}"
-        );
+        checkout.write("crates/app/Cargo.toml", &format!("{package}{more}"));
+        let found = arguments(&checkout, "issue_7_names_hidden_files");
+        assert_eq!(found.as_deref(), target, "{package}{more}");
     }
     // Tests may start an example or a program of the package. Only the test programs have the
     // programs built with them.
@@ -225,4 +236,10 @@ fn the_plan_names_the_target_and_the_reason() {
     let reason = "the filter names a test of these targets only";
     assert!(check.why.ends_with(reason), "{}", check.why);
     assert_eq!(plan.uncertain, [""; 0]);
+
+    // A changed test program is chosen without a filter.
+    let plan = checkout.plan(&["crates/app/tests/smoke.rs"], |_| {});
+    let check = &plan.checks[0];
+    assert_eq!(check.tests, ["smoke"]);
+    assert!(!check.why.contains("filter"), "{}", check.why);
 }
