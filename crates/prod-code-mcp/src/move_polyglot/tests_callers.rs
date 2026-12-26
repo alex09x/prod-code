@@ -54,14 +54,9 @@ fn typescript_caller_table() {
                 "imported `Foo` from `./b`",
             )),
         ),
-        (
-            "Foo",
-            "Foo();\n",
-            Some((
-                "import { Foo } from \"./b\";\nFoo();\n",
-                "added import `Foo` from `./b`",
-            )),
-        ),
+        // It has the word from somewhere else, as `Foo` of an object.
+        ("Foo", "Foo();\n", None),
+        ("Foo", "map.Foo();\n", None),
         ("Foo", "const x = 1;\n", None),
         ("Foo", "import { Foo } from \"./b\";\nFoo();\n", None),
         // identifiers that contain the source module name survive the rewrite

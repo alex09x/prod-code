@@ -45,6 +45,77 @@ fn stable_ids_and_range_defaults_cover_malformed_and_unicode_inputs() {
     }
 }
 
+/// A project that allows no build scripts has no diagnostics. Every assist was refused for that,
+/// although only three quick fixes need them.
+#[cfg(unix)]
+#[tokio::test]
+async fn refactorings_are_offered_where_no_code_of_the_project_may_run() {
+    let refused = |detail: &str| {
+        json!({"error": {"code": -32803, "message": "no diagnostics",
+            "data": {"reason": "diagnosticsUnavailable", "detail": detail}}})
+    };
+    for (detail, is_offered) in [("buildScriptsOff", true), ("notInAnyCrate", false)] {
+        let temp = tempfile::tempdir().unwrap();
+        let edit = json!({"changes": {"file:///sample.rs": []}});
+        let capabilities = json!({"experimental": {"ridx": {
+            "requestOptions": {"minVersion": 1}, "methods": {"textDocument/diagnostic": 1}}}});
+        let answers = json!({
+            "initialize": {"result": {"capabilities": capabilities}},
+            "textDocument/diagnostic": refused(detail),
+            "textDocument/codeAction": {"result": [
+                {"title": "Extract into variable", "kind": "refactor.extract",
+                 "data": {"id": "extract_variable"}, "edit": edit}]},
+        });
+        let engine = crate::lsp::test_support::ridx_server_answering(
+            temp.path(),
+            answers,
+            Default::default(),
+        )
+        .await;
+        engine.initialize().await.unwrap();
+        let uri = "file:///sample.rs";
+        let document = json!({"uri": uri, "languageId": "rust", "version": 1, "text": "fn f() {}"});
+        let opened = json!({"textDocument": document});
+        engine
+            .send_notification("textDocument/didOpen", opened)
+            .await
+            .unwrap();
+        let engine = ManagedLsp::Generic(&engine);
+        let ask = async |method: &str, id: &str| {
+            let params = json!({"textDocument": {"uri": uri}, "id": id});
+            lsp_code_actions(&engine, method, params).await
+        };
+        if !is_offered {
+            assert!(ask("prodCode/assists", "").await.is_err());
+            continue;
+        }
+        let why = "they need the compiler's errors, and this project allows no build scripts";
+        let listed = ask("prodCode/assists", "").await.unwrap();
+        assert_eq!(listed[0]["id"], "extract_variable");
+        assert_eq!(
+            listed[1],
+            json!({"id": "quick_fixes", "kind": "unavailable", "label": why})
+        );
+        assert_eq!(
+            ask("prodCode/applyAssist", "extract_variable")
+                .await
+                .unwrap(),
+            edit
+        );
+        // It read as if there was nothing to import.
+        let refused = ask("prodCode/applyAssist", "auto_import")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refused.ends_with(&format!(
+                "(available: extract_variable). Quick fixes are not among them: {why}"
+            )),
+            "{refused}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn listing_and_application_select_exact_edits_resolve_lazy_edits_and_report_refusals() {
     let temp = tempfile::tempdir().unwrap();

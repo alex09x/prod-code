@@ -68,13 +68,20 @@ pub async fn run_impact(
     let budget = prod_code_mcp::impact::budget_from_secs(Some(budget_secs))?;
     let report =
         prod_code_mcp::impact::analyze_with_budget(remote, &root, base, depth, budget).await?;
+    let notes = prod_code_mcp::session::take_indexing_notes(&root);
     if json {
         println!(
             "{}",
             serde_json::to_string_pretty(&prod_code_mcp::impact::bounded_json_value(&report))?
         );
+        for note in &notes {
+            eprintln!("{}", prod_code_mcp::tools::indexing_note_line(note));
+        }
     } else {
         print!("{}", report.render());
+        for note in &notes {
+            println!("{}", prod_code_mcp::tools::indexing_note_line(note));
+        }
         eprintln!(
             "[prod-code impact] analysed in {:.2}s",
             started.elapsed().as_secs_f64()
@@ -113,6 +120,12 @@ pub async fn run_impact(
             return Ok(());
         };
         println!("$ {}", command.join(" "));
+        // A whole suite can have no test in Rust, and the count knows no other ones.
+        let is_of_rust_tests = matches!(
+            report.ci_decision().run,
+            prod_code_mcp::impact::CiRun::Selected(_)
+        ) && report.tests.iter().all(|test| test.file.ends_with(".rs"));
+        let mut tests = prod_code_mcp::impact::RustTestCount::default();
         let outcome = prod_code_mcp::exec::run_remote(
             remote,
             &root,
@@ -125,12 +138,21 @@ pub async fn run_impact(
                 if is_stderr {
                     let _ = std::io::stderr().write_all(data);
                 } else {
+                    tests.take(data);
                     let _ = std::io::stdout().write_all(data);
                 }
             },
         )
         .await?;
-        std::process::exit(outcome.exit.exit_code.unwrap_or(1));
+        let status = outcome.exit.exit_code.unwrap_or(1);
+        if status == 0 && is_of_rust_tests && tests.ran_nothing() {
+            eprintln!(
+                "[prod-code impact] nothing was tested: no test program on this node has one of \
+                 the selected tests"
+            );
+            std::process::exit(1);
+        }
+        std::process::exit(status);
     }
     Ok(())
 }
@@ -195,13 +217,16 @@ pub async fn run_dead_code(
             started.elapsed().as_secs_f64()
         );
     }
-    // A use in a target without an index is none the scan could see (#2411).
+    // A use in a target without an index is none the scan could see (#2411), nor is one that hangs
+    // on a type in a file whose text of now is not in the index.
     for note in prod_code_mcp::session::take_indexing_notes(&root) {
         if let Some(lacking) = note.not_indexed {
             eprintln!(
                 "warning: {}",
                 lacking.advice("`prod-code grep`", "`prod-code check`")
             );
+        } else if note.early {
+            eprintln!("warning: {}", note.text);
         }
     }
     Ok(())

@@ -29,6 +29,7 @@ use super::target::{
     check_target_collision, cpp_move_target_is_implementation, format_item_for_target,
     initial_file_header,
 };
+use super::uses::{MAX_CHECKED, files_using, goes_by_file, imports_from};
 
 #[allow(clippy::too_many_arguments)]
 pub async fn move_item(
@@ -180,6 +181,13 @@ pub async fn move_item(
     } else {
         crate::signature_polyglot::collect_workspace_sources(root, lang)
     };
+    let is_followed = member_of.is_none() && goes_by_file(lang, file, target);
+    let listed = match is_followed {
+        true => files_using(remote, root, file, (&source_text, decl_start, &name)).await,
+        false => Default::default(),
+    };
+    // They use the item, and their imports stay as they are.
+    let mut untouched = Vec::new();
     for src in workspace_sources {
         if src == file || src == target {
             continue;
@@ -192,14 +200,25 @@ pub async fn move_item(
         {
             import_notes.push(format!("{}: {note}", display(root, &src)));
             rewritten.insert(src, rewritten_caller);
+        } else if is_followed
+            && (listed.contains(&src) || imports_from(&caller_text, &name, file, lang))
+        {
+            untouched.push(src);
         }
+    }
+    if untouched.len() > MAX_CHECKED {
+        import_notes.push(format!(
+            "{} files use `{name}` and were not changed; the first {MAX_CHECKED} of them were checked",
+            untouched.len()
+        ));
+        untouched.truncate(MAX_CHECKED);
     }
 
     let edits: Vec<(PathBuf, String)> = rewritten
         .iter()
         .map(|(p, t)| (p.clone(), t.clone()))
         .collect();
-    let reports = crate::diagnostics::validate_texts(remote, root, &edits, &[]).await?;
+    let reports = crate::diagnostics::validate_texts(remote, root, &edits, &untouched).await?;
     let diagnostics: Vec<String> = reports
         .iter()
         .flat_map(|r| r.items.iter().map(move |d| (r.file.clone(), d)))
@@ -222,7 +241,8 @@ pub async fn move_item(
     if apply {
         anyhow::ensure!(
             diagnostics.is_empty() || force,
-            "the move does not compile ({} error(s)); nothing was written. Fix the request, or              pass `force: true` to write it anyway:\n  {}",
+            "the move does not compile ({} error(s)); nothing was written. Fix the request, or \
+             pass `force: true` to write it anyway:\n  {}",
             diagnostics.len(),
             diagnostics.join("\n  ")
         );

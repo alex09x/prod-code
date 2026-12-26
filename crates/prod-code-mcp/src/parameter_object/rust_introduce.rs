@@ -255,10 +255,8 @@ pub(crate) async fn introduce_rust(
         // changed since it was analysed, the position points at something else, and appending
         // an argument to whatever call follows it is the one mistake this must never make (#75).
         if !body[at..].starts_with(callee.as_str()) {
-            unmatched.push(format!(
-                "{}:{rl}:{rc} (the analyzer places `{callee}` here, but the file says otherwise)",
-                display(root, &path)
-            ));
+            let why = crate::signature::not_the_name(&body, at, &callee);
+            unmatched.push(format!("{}:{rl}:{rc} ({why})", display(root, &path)));
             continue;
         }
         // An import or a comment names the function after the change as it did before.

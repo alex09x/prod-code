@@ -164,9 +164,8 @@ pub async fn move_associated_function(
             continue;
         };
         if !body[at..].starts_with(name.as_str()) || body[at + name.len()..].starts_with(is_ident) {
-            unmatched.push(format!(
-                "{site}:{c}: the analyzer places `{name}` here, but the file says otherwise"
-            ));
+            let why = crate::signature::not_the_name(&body, at, &name);
+            unmatched.push(format!("{site}:{c}: {why}"));
             continue;
         }
         let before = body[..at].trim_end();

@@ -62,6 +62,9 @@ pub fn set_aside_preexisting(
     before: &DiagnosticsReport,
     before_text: &str,
 ) {
+    if super::broken_rust::set_aside(report, text, before, before_text) {
+        return;
+    }
     // Rust has structural evidence below. Other languages require retained code context;
     // even insertion-only alignments can transfer a line into a newly introduced scope.
     let lines = if report.file.ends_with(".rs")

@@ -156,16 +156,6 @@ pub(crate) fn rewrite_caller_imports_checked(
                 return Ok(Some((out, notes.join("; "))));
             }
 
-            if is_symbol_used(caller_text, decl_name) && !caller_text.contains(&rel_to_target) {
-                let import_line = format!("import {{ {decl_name} }} from \"{rel_to_target}\";\n");
-                let mut out = import_line;
-                out.push_str(caller_text);
-                return Ok(Some((
-                    out,
-                    format!("added import `{decl_name}` from `{rel_to_target}`"),
-                )));
-            }
-
             Ok(None)
         }
         Language::Python => {

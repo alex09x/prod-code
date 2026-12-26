@@ -186,9 +186,8 @@ pub async fn remove_parameter(
         if !text[at..].starts_with(method.as_str())
             || text[at + method.len()..].starts_with(is_ident)
         {
-            unmatched.push(format!(
-                "{shown}:{col}: the analyzer places `{method}` here, but the file says otherwise"
-            ));
+            let why = crate::signature::not_the_name(text, at, &method);
+            unmatched.push(format!("{shown}:{col}: {why}"));
             continue;
         }
         let name_end = at + method.len();

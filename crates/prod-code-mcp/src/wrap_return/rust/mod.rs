@@ -239,9 +239,8 @@ pub async fn wrap_rust_ext(
             continue;
         };
         if !body[at..].starts_with(name.as_str()) {
-            unmatched.push(format!(
-                "{site} (the analyzer places `{name}` here, but the file says otherwise)"
-            ));
+            let why = crate::signature::not_the_name(&body, at, &name);
+            unmatched.push(format!("{site} ({why})"));
             continue;
         }
         if crate::inline_parameter::is_in_comment(&body, at, Language::Rust) {

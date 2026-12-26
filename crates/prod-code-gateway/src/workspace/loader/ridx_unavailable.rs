@@ -21,9 +21,6 @@ pub(crate) fn ridx_unavailable_error() -> anyhow::Error {
 }
 
 /// Fails with [`ridx_unavailable_error`] when `ridx` resolved nowhere (`None`).
-pub(crate) fn require_ridx(ridx: Option<&Path>) -> anyhow::Result<()> {
-    match ridx {
-        Some(_) => Ok(()),
-        None => Err(ridx_unavailable_error()),
-    }
+pub(crate) fn require_ridx(ridx: Option<&Path>) -> anyhow::Result<&Path> {
+    ridx.ok_or_else(ridx_unavailable_error)
 }

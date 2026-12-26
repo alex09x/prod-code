@@ -101,9 +101,8 @@ pub async fn make_static(
             continue;
         };
         if !body[at..].starts_with(name.as_str()) {
-            unmatched.push(format!(
-                "{site} (the analyzer places `{name}` here, but the file says otherwise)"
-            ));
+            let why = crate::signature::not_the_name(&body, at, &name);
+            unmatched.push(format!("{site} ({why})"));
             continue;
         }
         let Some((args_start, args_end)) =

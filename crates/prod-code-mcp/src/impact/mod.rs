@@ -21,6 +21,7 @@ pub mod analyze;
 mod budget;
 pub mod call_sites;
 mod changed;
+mod compiled;
 pub mod diff;
 pub mod incoming;
 mod index;
@@ -32,6 +33,7 @@ mod signature_norm;
 pub mod signatures;
 pub mod symbols;
 pub mod test_cmd;
+mod test_count;
 mod test_plan;
 pub mod types;
 
@@ -47,4 +49,5 @@ pub use symbols::{is_scratch_path, one_based};
 pub use test_cmd::{
     file_language, looks_like_test, registration, test_command, test_command_for_tests, test_marker,
 };
+pub use test_count::RustTestCount;
 pub use types::*;

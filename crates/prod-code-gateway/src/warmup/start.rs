@@ -14,11 +14,52 @@ use crate::metrics::Metrics;
 use crate::workspace::WorkspaceManager;
 use prod_code_protocol::OperationMetric;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// How long after the start the first load waits: the clients that were connected come back
 /// first, and what they ask for is not made to queue behind what nobody has asked for.
 const START_DELAY: Duration = Duration::from_secs(5);
+
+/// How long the next load waits for the index of the one before.
+const INDEXED_WITHIN: Duration = Duration::from_secs(900);
+
+/// How long it waits after that for the build to go out of the average load of a minute.
+const CALM_WITHIN: Duration = Duration::from_secs(60);
+
+/// Waits until the server of the workspace at `root` has built its index, and says whether it was
+/// building one. After an update of Rust Intelligence every index is built anew. The loads were
+/// over once the servers had started, so four builds of everything ran at once.
+async fn indexed(manager: &WorkspaceManager, root: &std::path::Path) -> bool {
+    let started = tokio::time::Instant::now();
+    let mut has_built = false;
+    while started.elapsed() < INDEXED_WITHIN {
+        // Asked for anew, so that the wait keeps no engine that was unloaded meanwhile.
+        let is_at_it = match manager.get_loaded(root).await {
+            Some(workspace) => workspace.is_indexing(),
+            // A client loads it.
+            None => manager.is_loaded(root).await,
+        };
+        if !is_at_it {
+            break;
+        }
+        has_built = true;
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    has_built
+}
+
+/// Whether the node is still busy after `within`. It is asked until it is not.
+async fn stays_busy(is_busy: impl Fn() -> bool, within: Duration) -> bool {
+    let started = tokio::time::Instant::now();
+    while is_busy() {
+        if started.elapsed() >= within {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(500).min(within / 10)).await;
+    }
+    false
+}
 
 /// The load, as a share of the cores, above which the node counts as busy.
 fn busy_threshold(config: &WarmupConfig, cores: usize) -> f64 {
@@ -84,7 +125,13 @@ pub(crate) async fn run(
     tokio::time::sleep(START_DELAY).await;
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let threshold = busy_threshold(&config, cores);
-    let busy = move || crate::memory::load_average_1m().is_some_and(|load| load > threshold);
+    let is_busy = move || crate::memory::load_average_1m().is_some_and(|load| load > threshold);
+    // A build of an index takes every core. The workspaces behind it were left out for its load.
+    let has_built = Arc::new(AtomicBool::new(false));
+    let busy = || {
+        let built = has_built.swap(false, Ordering::Relaxed);
+        stays_busy(is_busy, if built { CALM_WITHIN } else { Duration::ZERO })
+    };
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);
@@ -95,6 +142,7 @@ pub(crate) async fn run(
         busy,
         |entry| {
             let manager = Arc::clone(&manager);
+            let has_built = Arc::clone(&has_built);
             let metrics = Arc::clone(&metrics);
             let node = node.clone();
             // The language's prebuild command, if it has one: the build that writes the index
@@ -104,6 +152,10 @@ pub(crate) async fn run(
                 .map(|(command, budget)| (command.to_vec(), budget));
             async move {
                 let ahead = manager.load_ahead(&entry.root, &entry.engine).await?;
+                // A client can have loaded it meanwhile, or its worktree.
+                if indexed(&manager, &entry.root).await {
+                    has_built.store(true, Ordering::Relaxed);
+                }
                 if ahead == Ahead::Loaded
                     && let Some((command, budget)) = prebuild
                 {
@@ -148,6 +200,23 @@ pub(crate) async fn run(
 mod tests {
     use super::*;
     use crate::warmup::{Recent, Skip};
+
+    /// The build of an index keeps the average load up for half a minute after it.
+    #[tokio::test]
+    async fn a_node_that_calms_down_in_time_is_not_busy() {
+        fn calms_after(questions: usize) -> impl Fn() -> bool {
+            let asked = std::sync::atomic::AtomicUsize::new(0);
+            move || asked.fetch_add(1, Ordering::Relaxed) < questions
+        }
+        let moment = Duration::from_millis(1);
+        assert!(!stays_busy(calms_after(3), moment * 1000).await);
+        assert!(stays_busy(calms_after(usize::MAX), moment).await);
+        assert!(
+            stays_busy(calms_after(1), Duration::ZERO).await,
+            "nothing is waited for"
+        );
+        assert!(!stays_busy(calms_after(0), Duration::ZERO).await);
+    }
 
     #[test]
     fn the_busy_threshold_is_a_share_of_the_cores() {

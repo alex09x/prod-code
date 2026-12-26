@@ -58,6 +58,17 @@ impl Condition {
         }
     }
 
+    /// Whether code under it can be left out of a test build, for another platform or feature say.
+    pub fn can_leave_a_test_out(&self) -> bool {
+        match self {
+            Self::True => false,
+            Self::Atom(atom) => atom != "test",
+            Self::All(parts) => parts.iter().any(Self::can_leave_a_test_out),
+            Self::Any(parts) => parts.iter().all(Self::can_leave_a_test_out),
+            Self::False | Self::Not(_) => true,
+        }
+    }
+
     pub fn and(&self, other: &Self) -> Self {
         Self::all(vec![self.clone(), other.clone()])
     }
@@ -222,6 +233,19 @@ pub(super) fn module(module: &ast::Module) -> Metadata {
                     .flat_map(|list| list.syntax().children().filter_map(ast::Attr::cast)),
             ),
     )
+}
+
+/// What the code at `at` in `text` is compiled under: the `cfg`s of its item and of all around it.
+pub(crate) fn condition_at(text: &str, at: usize, edition: ra_ap_syntax::Edition) -> Condition {
+    let tree = super::parse(text, edition);
+    let token = tree
+        .syntax()
+        .token_at_offset((at as u32).into())
+        .right_biased();
+    let around = token.into_iter().flat_map(|token| token.parent_ancestors());
+    around.fold(Condition::default(), |condition, node| {
+        condition.and(&metadata(node.children().filter_map(ast::Attr::cast)).condition)
+    })
 }
 
 pub(crate) fn active_path_literals(attr: ast::Attr) -> Vec<std::ops::Range<usize>> {

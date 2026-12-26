@@ -19,6 +19,7 @@ pub mod history;
 pub mod journal;
 pub mod locations;
 pub mod ops;
+mod planned;
 #[cfg(test)]
 mod tests;
 pub mod uri;
@@ -34,4 +35,5 @@ pub use history::{
 };
 pub use locations::{lsp_locations, referenced_text};
 pub use ops::{MultiOp, check_multi_ops, multi_operations};
+pub(crate) use planned::planned;
 pub use uri::{contained, resolve, uri_to_relative, uri_to_root_and_relative};

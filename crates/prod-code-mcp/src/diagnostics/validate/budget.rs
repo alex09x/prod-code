@@ -162,9 +162,12 @@ fn is_cancelled(err: &anyhow::Error) -> bool {
     message.contains("cancelled") || message.contains("canceled")
 }
 
+/// The code of the item in a report of a file that was not checked.
+pub(super) const INCOMPLETE: &str = "prod-code-validation-incomplete";
+
 pub(super) fn incomplete_report(file: &str, reason: &str) -> DiagnosticsReport {
     let mut report = invalid_report(file, reason);
-    report.items[0].code = Some("prod-code-validation-incomplete".into());
+    report.items[0].code = Some(INCOMPLETE.into());
     report.items[0].message = format!(
         "{file} was not validated: {reason}. Other files retain their results; retry this file or request an explicit compiler check"
     );

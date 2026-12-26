@@ -204,27 +204,30 @@ fn a_failed_or_missing_index_is_not_final() {
     assert!(index_failure(&json!({})).is_some());
 }
 
-/// ridx keeps the last finished run's `error` while a new run builds, and after a change it
-/// has not started on: that error belongs to a run already being replaced, and is waited
-/// for. Refusing on it at once answered "is not asked" right after an edit fixed the build.
+/// ridx keeps the last finished run's `error` while a new run builds: that error belongs to a run
+/// already being replaced, and is waited for. Refusing on it at once answered "is not asked" right
+/// after an edit fixed the build.
+///
+/// The changes stay pending after a run that failed. The next one starts with the next change, so
+/// waiting for it held every question up for as long as it could last.
 #[test]
 fn an_error_of_a_run_being_replaced_is_waited_for() {
-    for flag in ["building", "pendingChanges"] {
-        let status = json!({"roots": [{
-            "root": "/w", "indexed": true, "error": "mismatched types", flag: true
-        }]});
-        assert_eq!(index_failure(&status), None, "{flag}");
+    let status = |building: bool, pending: bool| {
+        json!({"roots": [{ "root": "/w", "indexed": true, "building": building,
+            "pendingChanges": pending,
+            "error": "ridx index failed: error: mismatched types (output in /w/target/log)" }]})
+    };
+    let error = "error: mismatched types (output in target/log)";
+    for pending in [false, true] {
+        assert_eq!(index_failure(&status(true, pending)), None);
         // The caller still reads why the run before failed (#2092: a build script that
         // cannot start on the node fails every run the same way).
-        let text = index_building(&status).unwrap();
+        let text = index_building(&status(true, pending)).unwrap();
         assert!(
-            text.ends_with("; its last build failed: mismatched types"),
-            "{flag}: {text}"
+            text.ends_with(&format!("; its last build failed: {error}")),
+            "{text}"
         );
+        let text = index_failure(&status(false, pending)).unwrap();
+        assert_eq!(text, format!("the ridx index of w failed: {error}"));
     }
-    let settled = json!({"roots": [{
-        "root": "/w", "indexed": true, "error": "mismatched types",
-        "building": false, "pendingChanges": false
-    }]});
-    assert!(index_failure(&settled).is_some());
 }

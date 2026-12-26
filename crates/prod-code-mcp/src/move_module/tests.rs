@@ -98,6 +98,7 @@ mod report {
 
     fn moved(root: &std::path::Path) -> ModuleMove {
         ModuleMove {
+            carried: Vec::new(),
             module: "util".into(),
             root: root.to_path_buf(),
             from_module: "demo::a".into(),
@@ -118,7 +119,7 @@ mod report {
         let mut m = moved(dir.path());
         assert_eq!(
             m.render(100),
-            "module `util` moved: demo::a -> demo::b\n\n- a/util.rs -> b/util.rs\n\n\nthe analyzer accepts the result: 0 errors\n\nnothing was written (call `write` to apply)\n"
+            "module `util` moved: demo::a -> demo::b\n\n- a/util.rs -> b/util.rs\n\n\nthe analyzer accepts the result: 0 errors\nCode that finds an old place in another way than by `mod`, `#[path]` or a path in an `include` macro was not looked for\n\nnothing was written (call `write` to apply)\n"
         );
         let kept = dir.path().join("lib.rs");
         std::fs::write(&kept, "mod a;\nmod b;\n").unwrap();

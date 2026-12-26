@@ -351,5 +351,6 @@ pub async fn call_tree_with_budget(
         nodes,
         truncated: walk.truncated,
         timed_out_at_depth,
+        declared_in: item["uri"].as_str().unwrap_or_default().to_string(),
     }))
 }

@@ -33,6 +33,9 @@ pub struct LspSession {
     /// Whether the gateway holds this engine's index questions until its server is ready, so
     /// that an empty answer is final (#391).
     pub(crate) index_gated: bool,
+    /// Whether the server goes by the text that files have on disk until its index has it, and
+    /// knows the uses in code that is not compiled: Rust Intelligence since 0.6.0.
+    pub(crate) goes_by_text: bool,
     /// Whether whoever holds this session goes on by itself where the gateway sends it.
     pub(crate) follows_moves: bool,
 }

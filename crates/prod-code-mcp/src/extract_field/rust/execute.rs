@@ -193,9 +193,8 @@ pub async fn extract(
             body[at..].starts_with(spelling) && !body[at + spelling.len()..].starts_with(is_ident)
         });
         let Some(spelled) = spelled else {
-            unmatched.push(format!(
-                "{at_site} (the analyzer places `{owner}` here, but the file says otherwise)"
-            ));
+            let why = crate::signature::not_the_name(body, at, &owner);
+            unmatched.push(format!("{at_site} ({why})"));
             continue;
         };
         if !impl_files.contains(&path) {

@@ -157,6 +157,15 @@ pub(crate) async fn rename_within(
         Ok(Err(err)) => return (Err(err.context("rename refused at the index wait")), 0),
         Ok(Ok(())) => {}
     }
+    let step = "the server's rename request";
+    // Nothing has to be open for a server that reads the files itself. One that is open and in no
+    // crate is judged like an edited one, and a name in it that nothing tells refuses the rename.
+    if engine.reads_closed_files().await {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let request = engine.send_request_with_timeout("textDocument/rename", params, left);
+        let answer = tokio::time::timeout_at(deadline, request).await;
+        return (answer.unwrap_or_else(|_| Err(refused(step))), 0);
+    }
     let own_uri = params
         .get("textDocument")
         .and_then(|t| t.get("uri"))
@@ -230,11 +239,9 @@ pub(crate) async fn rename_within(
         )
         .await
         {
-            Ok(Err(_)) if tokio::time::Instant::now() >= deadline => {
-                Err(refused("the server's rename request"))
-            }
+            Ok(Err(_)) if tokio::time::Instant::now() >= deadline => Err(refused(step)),
             Ok(resp) => resp,
-            Err(_) => Err(refused("the server's rename request")),
+            Err(_) => Err(refused(step)),
         }
     };
     for uri in &opened {

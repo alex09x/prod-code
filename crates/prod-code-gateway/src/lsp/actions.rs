@@ -57,6 +57,14 @@ fn title_slug(action: &serde_json::Value, words: usize) -> String {
         .join("_")
 }
 
+/// How long the diagnostics may take, which for Rust means a compile. The client waits a minute for
+/// the whole answer.
+const DIAGNOSTICS_WAIT: std::time::Duration = std::time::Duration::from_secs(50);
+
+/// Why a project that lets no code of its own run has no quick fixes.
+const NO_QUICK_FIXES: &str =
+    "they need the compiler's errors, and this project allows no build scripts";
+
 /// Lists (`prodCode/assists`) or applies (`prodCode/applyAssist`) LSP code actions on a
 /// managed language server. The listing is `[{id, kind, label}]` like the Rust engine's; the
 /// apply step re-queries the actions, picks the one with the requested id, resolves it when
@@ -78,10 +86,19 @@ pub(crate) async fn lsp_code_actions(
     let (from, to) = (range_line(&range, false), range_line(&range, true));
     // Quick fixes are offered for the diagnostics in the requested range; without them the
     // listing would lack its quick fixes and say nothing of it.
-    let diagnostics: Vec<serde_json::Value> = engine
-        .diagnostics_for(&uri)
+    let (known, has_no_quick_fixes) = match engine
+        .diagnostics_within(&uri, Some(DIAGNOSTICS_WAIT))
         .await
-        .map_err(|e| anyhow::anyhow!("code actions need the document's diagnostics: {e}"))?
+    {
+        Ok(known) => (known, false),
+        // The project allows no code of its own to run, so nothing it compiles to has diagnostics.
+        // The refactorings go by the text and the index, which is current once this is said.
+        Err(error) if format!("{error:#}").contains("buildScriptsOff") => (Vec::new(), true),
+        Err(error) => {
+            anyhow::bail!("code actions need the document's diagnostics: {error}")
+        }
+    };
+    let diagnostics: Vec<serde_json::Value> = known
         .into_iter()
         .filter(|d| {
             d.get("range")
@@ -133,6 +150,13 @@ pub(crate) async fn lsp_code_actions(
                         "label": a.get("title").and_then(|t| t.as_str()).unwrap_or(""),
                     })
                 })
+                .chain(has_no_quick_fixes.then(|| {
+                    serde_json::json!({
+                        "id": "quick_fixes",
+                        "kind": "unavailable",
+                        "label": NO_QUICK_FIXES,
+                    })
+                }))
                 .collect(),
         )),
         _ => {
@@ -182,8 +206,12 @@ pub(crate) async fn lsp_code_actions(
                     .map(|(_, a)| a)
             });
             let Some(action) = found else {
+                let missing = match has_no_quick_fixes {
+                    true => format!(". Quick fixes are not among them: {NO_QUICK_FIXES}"),
+                    false => String::new(),
+                };
                 anyhow::bail!(
-                    "no code action `{wanted}` at this position (available: {})",
+                    "no code action `{wanted}` at this position (available: {}){missing}",
                     ids.join(", ")
                 );
             };

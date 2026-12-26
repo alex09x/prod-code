@@ -36,15 +36,16 @@ pub fn classify(name: &str, status: &Value) -> WorkspaceIndex {
     let flag = |root: &Value, key: &str| root.get(key).and_then(Value::as_bool) == Some(true);
     let mut phase = IndexPhase::Built;
     for root in roots {
-        let working = flag(root, "building") || flag(root, "pendingChanges");
+        // Changes stay pending after a run that failed, and nothing is going until the next one.
+        let building = flag(root, "building");
         let error = root
             .get("error")
             .and_then(Value::as_str)
             .filter(|e| !e.is_empty());
-        if let (false, Some(error)) = (working, error) {
+        if let (false, Some(error)) = (building, error) {
             return WorkspaceIndex::failed(name, error);
         }
-        let this = if working {
+        let this = if building || flag(root, "pendingChanges") {
             IndexPhase::Building
         } else if !flag(root, "indexed") {
             IndexPhase::Idle
@@ -99,6 +100,10 @@ mod tests {
         let state = classify("wt", &failed);
         assert_eq!(state.phase, IndexPhase::Failed);
         assert_eq!(state.error.as_deref(), Some("cannot read Cargo.toml"));
+        // A run failed, and the changes that it did not bring in are still there.
+        let stuck = json!({"roots": [{"root": "/w/wt", "indexed": true, "building": false,
+            "pendingChanges": true, "error": "no matching package"}]});
+        assert_eq!(phase(stuck), IndexPhase::Failed);
     }
 
     #[test]

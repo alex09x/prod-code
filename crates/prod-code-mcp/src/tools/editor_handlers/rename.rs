@@ -105,7 +105,8 @@ pub(crate) async fn handle_rename(
     // that is already declared in the same scope is renamed into a second definition (#98), so
     // the result is checked in the overlay like every other write, and refused if it breaks.
     let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
-    let (mut planned, moves_files) = crate::refactor::planned_texts(workspace_root, &edit)?;
+    let plan = crate::refactor::planned(workspace_root, &edit)?;
+    let (mut planned, moves_files, moved) = (plan.texts, plan.moves_files, plan.moved);
     // The old name in comments and test names, in every file the rename touches.
     let mut mentioned = crate::rename_mentions::Mentions::default();
     if comments {
@@ -142,11 +143,12 @@ pub(crate) async fn handle_rename(
             *t = rewritten;
         }
     }
-    let (errors, validation_incomplete) = match crate::diagnostics::validate_texts(
+    let (errors, validation_incomplete) = match crate::diagnostics::validate_moved_texts(
         remote,
         workspace_root,
         &planned,
         &[],
+        &moved,
     )
     .await
     {
@@ -175,13 +177,19 @@ pub(crate) async fn handle_rename(
             (errs, None)
         }
         Err(e) => {
+            // This takes no server, so it is known all the same.
+            let left = crate::diagnostics::places_left_behind(workspace_root, &planned, &moved);
+            let left = match left.await.join("\n  ") {
+                left if left.is_empty() => left,
+                left => format!("\nThese places lead to files that move:\n  {left}"),
+            };
             if !force {
                 return Ok(McpToolCallResult::error(format!(
                     "rename to `{new_name}` refused: post-rename validation could not complete ({e:#}); \
-                     nothing was written. Pass `force: true` (`--force`) to apply the rename without validation."
+                     nothing was written. Pass `force: true` (`--force`) to apply the rename without validation.{left}"
                 )));
             }
-            (Vec::new(), Some(format!("{e:#}")))
+            (Vec::new(), Some(format!("{e:#}{left}")))
         }
     };
     if !errors.is_empty() && !force {
@@ -238,13 +246,18 @@ pub(crate) async fn handle_rename(
             errors.join("\n  ")
         ));
     }
+    let is_checked = validation_incomplete.is_none();
     if let Some(reason) = validation_incomplete {
         text.push_str(&format!(
             "\n\nwritten with `force`, although post-rename validation could not complete: {reason}"
         ));
     }
     if moves_files {
-        text.push_str("\n\nthe rename also moved files; that part was not checked before writing");
+        text.push_str("\n\nthe rename also moved files. ");
+        if is_checked {
+            text.push_str("The check read the sources at their new places. ");
+        }
+        text.push_str(crate::diagnostics::NOT_LOOKED_FOR);
     }
     // A Swift rename covers what sourcekit-lsp's index knows; say where the old name remains (#1953).
     if let Some(old) = swift_old_name {

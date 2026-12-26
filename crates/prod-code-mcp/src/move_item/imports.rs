@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::item::offset_of;
+use super::import_bound::imports_name;
 
 /// A `use` statement's full text, from `use` to the `;`, and where it ends.
 pub(crate) fn use_statements(text: &str) -> Vec<(usize, usize)> {
@@ -42,6 +42,17 @@ pub(crate) fn use_statements(text: &str) -> Vec<(usize, usize)> {
 /// Returns the new text and what it did, so the report can say it. A grouped import keeps its
 /// other names; a statement that imported nothing else goes away with its line.
 pub fn drop_import(text: &str, name: &str) -> (String, Vec<String>) {
+    drop_imports(text, name, |_| true)
+}
+
+/// [`drop_import`] that leaves a `pub use` where it is. Whoever takes the name from this file would
+/// not find it any more.
+pub(super) fn drop_private_import(text: &str, name: &str) -> (String, Vec<String>) {
+    drop_imports(text, name, |stmt| !stmt.starts_with("pub"))
+}
+
+fn drop_imports(text: &str, name: &str, may_go: fn(&str) -> bool) -> (String, Vec<String>) {
+    let brings_in = |stmt: &str| may_go(stmt) && leaf_names(stmt).iter().any(|leaf| leaf == name);
     let mut out = text.to_string();
     let mut notes = Vec::new();
     for _ in 0..64 {
@@ -49,7 +60,7 @@ pub fn drop_import(text: &str, name: &str) -> (String, Vec<String>) {
         // miss (`sub:: *`, one behind a block comment) went with the statement.
         let Some((start, end)) = use_statements(&out).into_iter().find(|(s, e)| {
             let stmt = &out[*s..*e];
-            leaf_names(stmt).iter().any(|leaf| leaf == name) && every_leaf_accounted(stmt)
+            brings_in(stmt) && every_leaf_accounted(stmt)
         }) else {
             break;
         };
@@ -78,7 +89,7 @@ pub fn drop_import(text: &str, name: &str) -> (String, Vec<String>) {
     }
     for (start, end) in use_statements(&out) {
         let stmt = &out[start..end];
-        if leaf_names(stmt).iter().any(|leaf| leaf == name) && !every_leaf_accounted(stmt) {
+        if brings_in(stmt) && !every_leaf_accounted(stmt) {
             notes.push(format!(
                 "left `{}` as it is: not every entry in it could be read; take `{name}` out by \
                  hand",
@@ -222,6 +233,20 @@ pub(crate) fn use_tree_entries(stmt: &str) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// The path and the name that the `self` in `use a::Kind::{self, One};` brings in: `a::Kind` and
+/// `Kind`. The entries have it only of braces within others.
+pub(super) fn named_by_self(stmt: &str) -> Option<(String, String)> {
+    let clean = without_line_comments(stmt);
+    let (head, rest) = clean.split_once('{')?;
+    let (group, _) = rest.rsplit_once('}')?;
+    let mut entries = split_top_level_commas(group).into_iter();
+    entries.find(|entry| entry.trim() == "self")?;
+    let (_, path) = head.split_once("use ")?;
+    let path = compact_path(path).strip_suffix("::")?.to_string();
+    let name = path.rsplit("::").next()?.to_string();
+    Some((path, name))
 }
 
 fn without_line_comments(text: &str) -> String {
@@ -422,60 +447,21 @@ pub fn carry_imports(source_text: &str, item: &str, target_text: &str) -> (Strin
     let mut notes = Vec::new();
     for (start, end) in use_statements(source_text) {
         let stmt = &source_text[start..end];
-        let held: Vec<String> = use_statements(&out)
-            .into_iter()
-            .flat_map(|(s, e)| leaf_names(&out[s..e]))
-            .collect();
-        let needed: Vec<String> = leaf_names(stmt)
-            .into_iter()
-            .filter(|leaf| {
-                mentions(item, leaf) && !held.contains(leaf) && !defines(target_text, leaf)
-            })
-            .collect();
-        if needed.is_empty() {
-            continue;
+        let is_needed = |leaf: &str| {
+            mentions(item, leaf) && !imports_name(&out, leaf) && !defines(target_text, leaf)
+        };
+        let mut needed = leaf_names(stmt);
+        needed.retain(|leaf| is_needed(leaf));
+        let mut lines = Vec::new();
+        if !needed.is_empty() {
+            lines.push(narrowed(stmt, &needed));
         }
-        let line = narrowed(stmt, &needed);
-        out = add_import(&out, &line);
-        notes.push(format!("carried `{line}`"));
+        let by_self = named_by_self(stmt).filter(|(_, leaf)| is_needed(leaf));
+        lines.extend(by_self.map(|(path, _)| format!("use {path};")));
+        for line in lines {
+            out = add_import(&out, &line);
+            notes.push(format!("carried `{line}`"));
+        }
     }
     (out, notes)
-}
-
-/// Rewrites `old::path::Name` into `new::path::Name` at the positions the analyzer reported.
-///
-/// A reference that is spelled bare (`Name`, brought in by a `use`) has nothing to requalify
-/// and is left for [`drop_import`] and [`add_import`]; one that is qualified is rewritten in
-/// place, from the last position backwards so the earlier offsets stay true.
-pub fn requalify(
-    text: &str,
-    positions: &[(u32, u32)],
-    name: &str,
-    new_prefix: &str,
-) -> (String, usize) {
-    let mut out = text.to_string();
-    let mut bare = 0;
-    let mut sorted: Vec<(u32, u32)> = positions.to_vec();
-    sorted.sort_unstable();
-    for (line, col) in sorted.into_iter().rev() {
-        let Some(offset) = offset_of(&out, line, col) else {
-            continue;
-        };
-        if !out[offset..].starts_with(name) {
-            continue;
-        }
-        let path_start = out[..offset]
-            .char_indices()
-            .rev()
-            .take_while(|(_, c)| c.is_alphanumeric() || *c == '_' || *c == ':')
-            .last()
-            .map(|(i, _)| i)
-            .unwrap_or(offset);
-        if path_start == offset {
-            bare += 1; // a bare `Name`; it is the import that has to carry it
-            continue;
-        }
-        out.replace_range(path_start..offset, &format!("{new_prefix}::"));
-    }
-    (out, bare)
 }

@@ -120,6 +120,8 @@ pub enum Gap {
     },
     /// The impact analysis traversal reached the global time budget.
     Timeout { elapsed_ms: u64, budget_ms: u64 },
+    /// Every test that reaches the change is in code that is not compiled on this node.
+    NotCompiled { tests: Vec<Symbol> },
 }
 
 impl Gap {
@@ -154,6 +156,19 @@ impl Gap {
                 "{} ({}:{}) has {callers} callers, exceeding the fan-in limit of {limit}; stopped to avoid dispatcher explosion",
                 symbol.name, symbol.file, symbol.line
             ),
+            Gap::NotCompiled { tests } => {
+                let first = tests.iter().take(3);
+                let first =
+                    first.map(|test| format!("{} ({}:{})", test.name, test.file, test.line));
+                let first = first.collect::<Vec<_>>().join(", ");
+                let more = match tests.len().saturating_sub(3) {
+                    0 => String::new(),
+                    more => format!(" and {more} more"),
+                };
+                format!(
+                    "a `#[cfg]` leaves every test that reaches the change out on this node: {first}{more}"
+                )
+            }
             Gap::Timeout {
                 elapsed_ms,
                 budget_ms,

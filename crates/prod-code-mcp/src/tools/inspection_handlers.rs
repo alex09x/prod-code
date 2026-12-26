@@ -331,6 +331,7 @@ pub(crate) async fn handle_hover(
         "textDocument": { "uri": file_uri },
         "position": { "line": line.saturating_sub(1), "character": character.saturating_sub(1) }
     });
+    let params = crate::tools::compile_gate::for_reading_any(&file_path, params);
     let res = execute_lsp_query(
         remote,
         workspace_root,

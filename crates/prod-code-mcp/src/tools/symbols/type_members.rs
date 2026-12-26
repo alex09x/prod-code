@@ -13,7 +13,7 @@ use super::matching::{
     bare_symbol_name, decorated_owner, is_test_source_path, names_type, owner_path_matches,
     owner_segments,
 };
-use super::nested_projects::source_files;
+use super::nested_projects::{leave_documents_out, source_files};
 use super::sources::{RemoteSources, is_use_declaration};
 use super::types::{MalformedLspCoordinate, SymbolHit, lsp_position, symbol_kind_name};
 use super::unindexed::declared_at;
@@ -29,6 +29,28 @@ mod tests;
 pub(crate) const TYPE_MEMBERS_BUDGET: std::time::Duration = std::time::Duration::from_secs(12);
 
 pub(crate) use super::source_members::find_source_members;
+
+/// Whether the file of `hit`, which is called like the type that `owner` ends with, can hold the
+/// members that are asked for. In Rust a function has none. The fields of a variant are
+/// `Command::Exec::cancel`: `Exec::cancel` is a member of the type `Exec` when there is one.
+fn can_own_members(hit: &SymbolHit, owner: &[&str], has_type: bool) -> bool {
+    if hit.path.extension().is_none_or(|ext| ext != "rs") {
+        return true;
+    }
+    let is_of = |of: &str| {
+        let around = hit.container.as_deref().unwrap_or_default();
+        around.rsplit("::").next() == Some(of)
+    };
+    match hit.kind {
+        // Rust Intelligence calls a union a variable.
+        "Function" | "Method" | "Constant" => false,
+        "EnumMember" => match owner {
+            [.., of, _] => is_of(of) || !has_type,
+            _ => !has_type,
+        },
+        _ => true,
+    }
+}
 
 /// The members called `member` of the type called `type_name`, read from the outline of each
 /// file that declares the type. The type is resolved the way a symbol is, by its exact name;
@@ -72,10 +94,16 @@ pub(crate) async fn type_members(
                     files.push(entry);
                 }
             }
+            leave_documents_out(root, &mut files, None);
         }
     }
+    let has_type = types.iter().any(|hit| {
+        bare_symbol_name(&hit.name).eq_ignore_ascii_case(type_name)
+            && matches!(hit.kind, "Struct" | "Class" | "Enum" | "Interface")
+    });
     for hit in &types {
         if bare_symbol_name(&hit.name).eq_ignore_ascii_case(type_name)
+            && can_own_members(hit, owner, has_type)
             && !is_use_declaration(&hit.path, &RemoteSources::new(), hit.line)
             && !files.contains(&hit.path)
         {
@@ -166,7 +194,9 @@ pub(crate) async fn type_members(
             }
         }
         if candidates.len() < 4 {
-            for path in source_files(root).take(1000) {
+            let mut sources: Vec<std::path::PathBuf> = source_files(root).take(1000).collect();
+            leave_documents_out(root, &mut sources, None);
+            for path in sources {
                 if tokio::time::Instant::now() >= deadline {
                     break;
                 }

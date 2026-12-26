@@ -38,6 +38,13 @@ pub struct CallTree {
     pub truncated: bool,
     /// If the server-side time budget expired before reaching `depth`, `(completed_depth, elapsed_secs)`.
     pub timed_out_at_depth: Option<(usize, f64)>,
+    /// Where the function is declared.
+    pub declared_in: String,
+}
+
+/// Whether `uri` is of the sources of the Rust standard library.
+fn is_in_rust_library(uri: &str) -> bool {
+    uri.contains("/lib/rustlib/src/rust/library/")
 }
 
 impl CallTree {
@@ -61,6 +68,7 @@ impl CallTree {
                 return out;
             }
             out.push_str(&format!(" — no {kind}s found."));
+            out.push_str(&self.missing());
             return out;
         }
         if self.depth > 1 {
@@ -98,7 +106,19 @@ impl CallTree {
                 "… truncated at depth {completed_depth} after {elapsed_secs:.1} s; rerun with depth={next_depth} or a narrower symbol\n"
             ));
         }
+        out.push_str(&self.missing());
         out.trim_end().to_string()
+    }
+
+    /// What to do about callers that Rust Intelligence leaves out: it looks for the uses of a
+    /// function of the standard library at its place there, and the checkout has them elsewhere.
+    fn missing(&self) -> String {
+        if !self.incoming || !is_in_rust_library(&self.declared_in) {
+            return String::new();
+        }
+        " Callers of a function in the standard library can be missing here: `code_references` \
+         (`prod-code refs`) at a call of it has all of its uses."
+            .to_string()
     }
 }
 

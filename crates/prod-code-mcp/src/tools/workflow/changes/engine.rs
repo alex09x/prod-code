@@ -18,7 +18,7 @@ use crate::refactor::MultiOp;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// `{"op":"refactor","tool":"code_rename","args":{...}}`, with the arguments of the tool.
@@ -62,7 +62,8 @@ impl RefactorTool {
 
 pub(super) struct Outcome {
     pub placed: Vec<Placed>,
-    /// What the engine said against its own edit, which `force` let through.
+    /// What the engine said against its own edit, which `force` let through, and the notes under
+    /// its answer: places that a rename left, say.
     pub warning: Option<String>,
 }
 
@@ -84,58 +85,65 @@ pub(super) async fn run(servers: &Servers<'_>, root: &Path, edit: &Refactoring) 
     let call = super::super::tool_call(servers.placement, servers.remote, root, tool, args);
     let (outcome, edits) = super::super::on_own_stack(crate::refactor::capturing(call)).await?;
     let outcome = outcome.with_context(|| tool.to_string())?;
+    let notes = notes_under(&outcome.structured_content);
     let text = super::super::result_text(outcome.content);
     let [edit] = &edits[..] else {
         bail!("{tool} proposed no edit: {text}");
     };
+    let said = if outcome.is_error { text } else { notes };
     Ok(Outcome {
         placed: placed(root, edit).with_context(|| tool.to_string())?,
-        warning: outcome
-            .is_error
-            .then(|| format!("{tool}: {}", text.chars().take(2000).collect::<String>())),
+        warning: (!said.is_empty())
+            .then(|| format!("{tool}: {}", said.chars().take(2000).collect::<String>())),
     })
+}
+
+/// The notes that a tool wrote under its answer. An answer that is an error has them in its text.
+fn notes_under(structured: &Option<Value>) -> String {
+    let notes = structured.as_ref().map(|data| &data["indexing_notes"]);
+    let notes = notes.and_then(Value::as_array).into_iter().flatten();
+    let notes: Vec<&str> = notes.filter_map(Value::as_str).collect();
+    notes.join(". ")
 }
 
 /// A `WorkspaceEdit` as changes of files.
 pub(super) fn placed(root: &Path, edit: &Value) -> Result<Vec<Placed>> {
     let roots = [root.to_path_buf()];
-    let mut came_from: BTreeMap<String, String> = BTreeMap::new();
     let mut gone = BTreeSet::new();
     for op in crate::refactor::multi_operations(&roots, edit)? {
-        match op {
-            MultiOp::Rename {
-                from_rel, to_rel, ..
-            } => {
-                ensure!(
-                    !root.join(&from_rel).is_dir(),
-                    "the refactoring moves the directory {from_rel}, which a preview cannot show"
-                );
-                let first = came_from
-                    .remove(&from_rel)
-                    .unwrap_or_else(|| from_rel.clone());
-                came_from.insert(to_rel, first);
-            }
-            MultiOp::Delete { rel, .. } => {
-                ensure!(
-                    !root.join(&rel).is_dir(),
-                    "the refactoring deletes the directory {rel}, which a preview cannot show"
-                );
-                gone.insert(rel);
-            }
-            MultiOp::Text { .. } | MultiOp::Create { .. } => {}
+        if let MultiOp::Delete { rel, .. } = op {
+            ensure!(
+                !root.join(&rel).is_dir(),
+                "the refactoring deletes the directory {rel}, which a preview cannot show"
+            );
+            gone.insert(rel);
         }
     }
-    let (texts, _) = crate::refactor::planned_texts(root, edit)?;
+    let planned = crate::refactor::planned(root, edit)?;
+    let below = |file: &Path| {
+        let below = file.strip_prefix(root).ok().and_then(Path::to_str);
+        let below = below.context("the refactoring edits a file outside the checkout")?;
+        anyhow::Ok(below.to_string())
+    };
     let mut out = Vec::new();
-    for (absolute, text) in texts {
-        let rel = absolute
-            .strip_prefix(root)
-            .ok()
-            .and_then(Path::to_str)
-            .context("the refactoring edits a file outside the checkout")?
-            .to_string();
+    // Files that go along with their folder, whatever is in them.
+    for (to, from) in &planned.moved {
+        if planned.texts.iter().any(|(file, _)| file == to) {
+            continue;
+        }
+        let file = Change::existing(root, &below(from)?)?;
+        out.push(Placed::Move {
+            base_sha256: file.base_sha256().unwrap_or_default(),
+            path: file.path,
+            to: below(to)?,
+            spans: Vec::new(),
+        });
+    }
+    for (absolute, text) in planned.texts {
+        let rel = below(&absolute)?;
         gone.remove(&rel);
-        let from = came_from.get(&rel).cloned();
+        let from = planned.moved.iter().find(|(to, _)| *to == absolute);
+        let from = from.map(|(_, from)| below(from)).transpose()?;
         if from.is_none() && !root.join(&rel).exists() {
             out.push(Placed::Create { path: rel, text });
             continue;

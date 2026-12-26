@@ -29,6 +29,12 @@ impl LspSession {
         self.index_gated
     }
 
+    /// Whether the server's answers take saved changes and code that is not compiled into account
+    /// from the start: Rust Intelligence since 0.6.0.
+    pub(crate) fn goes_by_text(&self) -> bool {
+        self.goes_by_text
+    }
+
     /// How long ago the gateway loaded this session's engine; `None` when it does not say
     /// (#381).
     pub fn engine_age(&self) -> Option<std::time::Duration> {

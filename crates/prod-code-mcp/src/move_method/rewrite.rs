@@ -42,9 +42,8 @@ pub(crate) fn rewrite_call_site(
     force: bool,
 ) -> Result<CallRewriteOutcome> {
     if !body[at..].starts_with(name) || body[at + name.len()..].starts_with(is_ident) {
-        return Ok(CallRewriteOutcome::Unmatched(format!(
-            "{site}:{c}: the analyzer places `{name}` here, but the file says otherwise"
-        )));
+        let why = crate::signature::not_the_name(body, at, name);
+        return Ok(CallRewriteOutcome::Unmatched(format!("{site}:{c}: {why}")));
     }
     if path == file && span_start <= at && at < span_end {
         return Ok(CallRewriteOutcome::Unmatched(format!(

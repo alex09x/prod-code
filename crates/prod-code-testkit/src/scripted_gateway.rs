@@ -213,7 +213,13 @@ async fn serve(socket: TcpStream, answer: Answer, calls: Arc<AtomicUsize>) -> an
                     .cloned()
                     .unwrap_or(serde_json::Value::Null);
                 let mut result = if method == "initialize" {
-                    serde_json::json!({ "capabilities": { "hoverProvider": true } })
+                    // What the server declares is shown to the script as `prod-code/capabilities`:
+                    // an answer with `experimental` takes the place of the plain one.
+                    let said = answer("prod-code/capabilities", &params);
+                    let own = said.get("experimental").is_some().then_some(said);
+                    let capabilities =
+                        own.unwrap_or_else(|| serde_json::json!({ "hoverProvider": true }));
+                    serde_json::json!({ "capabilities": capabilities })
                 } else {
                     calls.fetch_add(1, Ordering::Relaxed);
                     answer(method, &params)

@@ -46,6 +46,40 @@ fn rendering_ranks_names_filters_fuzzy_matches_and_honors_zero_limit() {
     }
 }
 
+/// ridx lists the `pub use` of an item as one more item: in `{use#2}` when it stands in braces, and
+/// in its module when it is alone.
+#[test]
+fn a_reexport_goes_when_the_item_itself_is_listed() {
+    let ws = prod_code_testkit::Workspace::new(&[
+        ("src/shop.rs", "pub struct Shop;\npub struct Only;\n"),
+        (
+            "src/lib.rs",
+            "pub mod shop;\npub use shop::Shop;\npub use shop::{Shop as Store,\n    Shop};\npub use dep::Lone;\n",
+        ),
+    ]);
+    let hit = |name: &str, file: &str, line: u32, container: &str| SymbolHit {
+        path: ws.path(file),
+        name: name.into(),
+        kind: "Struct",
+        container: Some(container.into()),
+        line,
+        col: 12,
+    };
+    let mut hits = vec![
+        hit("Shop", "src/lib.rs", 2, "app"),
+        hit("Shop", "src/lib.rs", 4, "app::{use#1}"),
+        hit("Shop", "src/shop.rs", 1, "app::shop"),
+        hit("Lone", "src/lib.rs", 5, "app"),
+        hit("Only", "src/shop.rs", 2, "app::shop"),
+    ];
+    drop_reexports(&mut hits);
+    let left: Vec<_> = hits
+        .iter()
+        .map(|hit| (hit.name.as_str(), hit.line))
+        .collect();
+    assert_eq!(left, [("Shop", 1), ("Lone", 5), ("Only", 2)]);
+}
+
 #[tokio::test]
 async fn migrate_type_requires_target_and_a_resolvable_declaration() {
     let ws = prod_code_testkit::Workspace::new(&[("empty.txt", "no declarations here")]);

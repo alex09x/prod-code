@@ -10,6 +10,7 @@
 
 use super::*;
 use prod_code_testkit::{ScriptedGateway, Workspace, answers};
+use serde_json::json;
 use std::path::PathBuf;
 
 #[tokio::test]
@@ -61,6 +62,44 @@ async fn runtime_paths_2_batch_mixed_engines_preserve_edit_and_caller_order() {
     for (path, original) in files {
         assert_eq!(std::fs::read_to_string(ws.path(path)).unwrap(), original);
     }
+}
+
+/// A second import of a name ends the compile, and a refactoring told of a file that was not
+/// checked. The error was in another one.
+#[tokio::test]
+async fn an_error_is_told_when_the_compiler_stops_at_it() {
+    let files = ["src/a.rs", "src/b.rs", "src/c.rs"];
+    let ws = Workspace::new(&files.map(|file| (file, "")));
+    let edits = files.map(|file| (PathBuf::from(file), "use a::b;\n".to_string()));
+    let check = async |bad: &'static str| {
+        let gateway = ScriptedGateway::start(move |method, params| {
+            let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
+            match method {
+                "textDocument/diagnostic" if uri.ends_with(bad) => {
+                    answers::error_at(1, 5, "E0252", "the name `b` is defined multiple times")
+                }
+                "textDocument/diagnostic" => {
+                    answers::failure(r#"no diagnostics (notChecked) {"detail":"notChecked"}"#)
+                }
+                _ => json!([]),
+            }
+        })
+        .await;
+        validate_texts(gateway.addr(), &ws.root(), &edits, &[]).await
+    };
+    let reports = check("src/b.rs").await.unwrap();
+    let told = reports.iter().flat_map(|report| &report.items);
+    assert_eq!(
+        told.map(|item| item.message.as_str()).collect::<Vec<_>>(),
+        [
+            "not checked, for the compiler stops at the other errors: src/a.rs, src/c.rs",
+            "the name `b` is defined multiple times",
+        ]
+    );
+    let errors: Vec<usize> = reports.iter().map(|report| report.errors).collect();
+    assert_eq!(errors, [1, 1, 0]);
+    let nothing = check("none.rs").await.unwrap_err().to_string();
+    assert!(nothing.contains("src/a.rs was not validated"), "{nothing}");
 }
 
 #[tokio::test]

@@ -45,7 +45,7 @@ pub(in super::super) async fn read(
     let (file, range) = match (&args.symbol, &args.path) {
         (Some(symbol), path) => {
             ensure!(args.range.is_none(), "read takes a symbol or a range");
-            let found = locate(servers, &root, symbol, path.as_deref()).await?;
+            let found = locate(servers, &root, symbol, path.as_deref(), false).await?;
             let range = declaration(&found.file, &found.outline)?;
             (found.file, range)
         }

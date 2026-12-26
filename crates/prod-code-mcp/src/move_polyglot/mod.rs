@@ -28,6 +28,7 @@ pub mod specifiers;
 mod swift_extension;
 mod swift_member;
 pub mod target;
+mod uses;
 
 #[cfg(test)]
 mod tests;

@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 use tokio::sync::{Mutex, broadcast};
 
+use super::ServerFiles;
 use super::types::{WatchedChange, WorkspaceKey, default_max_concurrent_engine_loads, unix_now};
 
 /// A loaded base workspace shared across multiple sessions/worktrees.
@@ -56,6 +57,8 @@ pub struct SharedWorkspace {
     pub rebalance_tx: broadcast::Sender<(String, Option<String>)>,
     /// Recorded modification timestamps for project manifests when loaded.
     pub manifest_mtimes: HashMap<PathBuf, Option<std::time::SystemTime>>,
+    /// The files of the Rust server when it was started.
+    pub(crate) server_files: ServerFiles,
     /// Whether the root's prod-code.toml chain allowed build scripts when it was loaded; a
     /// change makes it unreusable.
     pub(crate) build_scripts_allowed: bool,
@@ -142,6 +145,10 @@ impl SharedWorkspace {
             || prod_code_engine_rust::ProdCodeConfig::load(&root)
                 .rust
                 .build_scripts;
+        let server = generic_engine
+            .as_deref()
+            .map(|engine| Path::new(&engine.config.command));
+        let server_files = server.map(ServerFiles::of).unwrap_or_default();
         Self {
             key: WorkspaceKey(root.clone()),
             root,
@@ -163,6 +170,7 @@ impl SharedWorkspace {
             unloaded: AtomicBool::new(false),
             rebalance_tx,
             manifest_mtimes,
+            server_files,
             build_scripts_allowed,
         }
     }
@@ -230,7 +238,19 @@ impl SharedWorkspace {
         true
     }
 
-    /// Whether this workspace's dependency manifests or lockfiles have changed on disk.
+    /// Whether Rust Intelligence builds this workspace's index. It ends the build when it is
+    /// stopped, and the next one starts at what was compiled by then.
+    pub(crate) fn is_indexing(&self) -> bool {
+        let engine = self
+            .generic_engine
+            .as_ref()
+            .filter(|engine| engine.config.is_ridx());
+        // One that has exited never says that its work has ended.
+        engine.is_some_and(|engine| engine.is_alive() && engine.busy().is_some())
+    }
+
+    /// Whether this workspace's dependency manifests or lockfiles have changed on disk, or the
+    /// Rust server that it runs.
     pub fn has_stale_manifests(&self) -> bool {
         if self.unloaded.load(Ordering::SeqCst) {
             return true;
@@ -238,6 +258,9 @@ impl SharedWorkspace {
         if let Some(ref base) = self.base_workspace
             && base.has_stale_manifests()
         {
+            return true;
+        }
+        if self.server_files.are_replaced() {
             return true;
         }
         // Rust Intelligence follows manifest changes itself: it is told of them as of any synced

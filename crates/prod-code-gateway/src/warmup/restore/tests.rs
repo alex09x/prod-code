@@ -62,7 +62,7 @@ async fn run(
         config,
         &fixture.recent,
         NOW,
-        busy,
+        || std::future::ready(busy()),
         |entry| {
             let name = entry
                 .root

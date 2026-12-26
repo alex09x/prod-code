@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
@@ -63,7 +63,11 @@ pub async fn move_module(
     }
     refs.sort();
     refs.dedup();
+    // A path through another name for the module goes by the line that gives it. The file is
+    // checked: what the module shows to its parent alone is no longer for it.
+    let (refs, by_other_name) = crate::signature::split_other_names(refs, &name)?;
     let moves = &plan.moves;
+    let is_source = |path: &Path| path.extension().is_some_and(|ext| ext == "rs");
     let moved_to = |path: &Path| {
         moves
             .iter()
@@ -129,9 +133,8 @@ pub async fn move_module(
             if !out[offset..].starts_with(name.as_str())
                 || out[offset + name.len()..].starts_with(is_ident)
             {
-                unmatched.push(format!(
-                    "{site} (the analyzer places `{name}` here, but the file says otherwise)"
-                ));
+                let why = crate::signature::not_the_name(&out, offset, &name);
+                unmatched.push(format!("{site} ({why})"));
                 continue;
             }
             if let Some(rewritten) = super::imports::rewrite_reference(
@@ -186,11 +189,21 @@ pub async fn move_module(
     // parent.
     let mut rewritten: BTreeMap<PathBuf, String> = BTreeMap::new();
     let mut removed = Vec::new();
+    let mut carried = Vec::new();
     for (old, new) in moves {
-        let text = match texts.remove(old) {
-            Some(t) => t,
-            None => std::fs::read_to_string(old)
-                .with_context(|| format!("cannot read {}", old.display()))?,
+        let text = match texts
+            .remove(old)
+            .map_or_else(|| std::fs::read_to_string(old), Ok)
+        {
+            Ok(text) => text,
+            // An image, say.
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData && !is_source(old) => {
+                carried.push((old.clone(), new.clone()));
+                continue;
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("cannot read {}", old.display()));
+            }
         };
         let text = if old.extension().is_some_and(|ext| ext == "rs") {
             // Undeclared .rs resources are copied byte-for-byte; only known module scopes
@@ -228,11 +241,7 @@ pub async fn move_module(
         rewritten.entry(path).or_insert(text);
     }
 
-    let edits: Vec<(PathBuf, String)> = rewritten
-        .iter()
-        .map(|(p, t)| (p.clone(), t.clone()))
-        .collect();
-    let roots: Vec<_> = plan
+    let mut checked: BTreeSet<PathBuf> = plan
         .graph
         .nodes
         .iter()
@@ -244,13 +253,35 @@ pub async fn move_module(
         })
         .map(|owner| owner.root.clone())
         .collect();
-    for (path, _) in &edits {
+    checked.extend(by_other_name.into_iter().filter(|path| {
+        is_source(path)
+            && !rewritten.contains_key(path)
+            && !moves.iter().any(|(old, _)| old == path)
+    }));
+    for path in rewritten.keys() {
         crate::move_item::ownership::filesystem::no_links(root, path)?;
     }
     plan.graph
-        .ensure_unaliased(root, edits.iter().map(|(p, _)| p.as_path()))?;
-    let reports = crate::diagnostics::validate_texts(remote, root, &edits, &roots).await?;
-    let diagnostics: Vec<String> = reports
+        .ensure_unaliased(root, rewritten.keys().map(PathBuf::as_path))?;
+    // Nothing but the sources is compiled. The others only move along.
+    let edits = rewritten.iter().filter(|(path, _)| is_source(path));
+    let edits: Vec<(PathBuf, String)> = edits.map(|(p, t)| (p.clone(), t.clone())).collect();
+    let checked: Vec<PathBuf> = checked.into_iter().collect();
+    let moved = moves.iter().map(|(old, new)| (new.clone(), old.clone()));
+    let moved: Vec<(PathBuf, PathBuf)> = moved.collect();
+    let reports =
+        crate::diagnostics::validate_moved_texts(remote, root, &edits, &checked, &moved).await;
+    // `force` writes what could not be checked. What leads to the old places is known all the same.
+    let mut unchecked = Vec::new();
+    let reports = match reports {
+        Ok(reports) => reports,
+        Err(error) => {
+            unchecked.push(format!("the result was not checked: {error:#}"));
+            unchecked.extend(crate::diagnostics::places_left_behind(root, &edits, &moved).await);
+            Vec::new()
+        }
+    };
+    let diagnostics = reports
         .iter()
         .flat_map(|r| r.items.iter().map(move |d| (r.file.clone(), d)))
         .filter(|(_, d)| d.severity == "error")
@@ -265,8 +296,8 @@ pub async fn move_module(
                 d.line,
                 d.col
             )
-        })
-        .collect();
+        });
+    let diagnostics: Vec<String> = unchecked.into_iter().chain(diagnostics).collect();
 
     Ok(ModuleMove {
         module: name,
@@ -282,6 +313,7 @@ pub async fn move_module(
             .map(|(p, t)| (p.to_string_lossy().into_owned(), t))
             .collect(),
         removed,
+        carried,
         notes,
         unmatched,
         diagnostics,

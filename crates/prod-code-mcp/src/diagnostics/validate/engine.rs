@@ -38,6 +38,7 @@ pub(super) async fn validate_texts_single_engine(
     edits: &[(PathBuf, String)],
     also_check: &[PathBuf],
     also_texts: &[String],
+    moved: &[(PathBuf, PathBuf)],
     budget: &ValidationBudget,
 ) -> Result<Vec<DiagnosticsReport>> {
     let hint = edits
@@ -83,7 +84,7 @@ pub(super) async fn validate_texts_single_engine(
     }
 
     let mut before_symbols = Vec::with_capacity(order.len());
-    let before = Before::new(root, edits, also_check);
+    let before = Before::new(root, edits, also_check, moved);
     // Rust Intelligence compiles the package for the diagnostics of a text, which can take a
     // minute in a large one. The proposal goes first, and the text before it is compiled only
     // when there is something to compare with it (#2373).
@@ -108,7 +109,7 @@ pub(super) async fn validate_texts_single_engine(
         for &i in &order {
             let file = &edits[i].0;
             let symbols = if before.texts[i].is_some() {
-                let uri = checkout.uri_for(file)?;
+                let uri = checkout.uri_for(before.files[i])?;
                 baseline_budget
                     .query(
                         &mut checkout,

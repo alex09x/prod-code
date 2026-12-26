@@ -17,7 +17,8 @@ use std::time::Duration;
 
 use crate::engine::GenericLspEngine;
 
-use super::early::goes_by_text;
+use super::lacking::{goes_by_text, note_of_failure, note_without_index};
+use super::unwaited::is_unwaited;
 use super::{
     coverage, declares_pending_changes, declares_status, index_behind, index_failure,
     loaded_index_busy, may_answer_from_loaded_index, start, status,
@@ -36,7 +37,11 @@ impl GenericLspEngine {
     /// here, which marks the answer not final; a rebuild that outlasts every wait no longer
     /// refuses navigation for as long as edits keep coming (#2101).
     ///
-    /// A current index that lacks targets gives a note for a question about uses (#2411).
+    /// A current index that lacks targets gives a note for a question about uses (#2411), and one
+    /// that has an older text of some files for each that goes by types.
+    ///
+    /// After a run that failed there is nothing to wait for. Who may be answered from the loaded
+    /// index is answered at once, and the note says why it failed.
     ///
     /// The answer to a question that `only_reads` can come from the loaded index too, if ridx goes
     /// by the text of the changed files. `seen` is a `ridx/status` read just now, if the caller
@@ -81,14 +86,16 @@ impl GenericLspEngine {
         let mut attempted = false;
         let mut started: Vec<String> = Vec::new();
         let mut started_at = tokio::time::Instant::now();
+        let may_answer = |status: &Value| {
+            may_answer_from_loaded_index(method) || (only_reads && goes_by_text(status))
+        };
         // The wait is over: a read-only question is answered from the loaded index, marked not
         // final, when there is one; anything else is refused with how far the index got.
         let at_deadline = |last: String, last_status: Option<Value>| {
-            let may_answer = may_answer_from_loaded_index(method)
-                || (only_reads && last_status.as_ref().is_some_and(goes_by_text));
-            match last_status.and_then(|status| loaded_index_busy(&status, wait)) {
-                Some(busy) if may_answer => Ok(Some(busy)),
-                _ => Err(behind_after(last)),
+            let status = last_status.filter(may_answer);
+            match status.and_then(|status| loaded_index_busy(&status, wait)) {
+                Some(busy) => Ok(Some(busy)),
+                None => Err(behind_after(last)),
             }
         };
         loop {
@@ -110,7 +117,15 @@ impl GenericLspEngine {
                 }
             };
             if let Some(reason) = index_failure(&status) {
-                return Err(anyhow!("{reason}; its index answers are not final"));
+                if status::is_loaded(&status) && may_answer(&status) {
+                    let note = note_of_failure(&reason);
+                    return Ok(coverage::note_for(method, &status, Some(note)));
+                }
+                if is_unwaited(method) {
+                    // Without an index ridx goes by the text.
+                    return Ok(Some(Busy::early(note_without_index(&reason))));
+                }
+                anyhow::bail!("{reason}. Fix that first: an answer would not be final");
             }
             // A root no build is running for never becomes indexed by waiting: the first
             // question for it starts the build, once per question.
@@ -130,7 +145,7 @@ impl GenericLspEngine {
                 started.clear();
             }
             let Some(behind) = index_behind(&status, &started) else {
-                return Ok(coverage::uses_left_out(method, &status));
+                return Ok(coverage::note_for(method, &status, None));
             };
             last = behind;
             last_status = Some(status);

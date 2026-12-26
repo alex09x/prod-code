@@ -22,7 +22,10 @@ use crate::session::LspSession;
 
 /// The files of a proposal and of `also_check` as they were before it, in that order.
 pub(super) struct Before<'a> {
-    files: Vec<&'a PathBuf>,
+    /// What the proposal calls them.
+    names: Vec<&'a PathBuf>,
+    /// The paths that they have in the checkout. Those of files that move are other ones.
+    pub(super) files: Vec<&'a PathBuf>,
     pub(super) texts: Vec<Option<String>>,
 }
 
@@ -31,14 +34,32 @@ impl<'a> Before<'a> {
         root: &Path,
         edits: &'a [(PathBuf, String)],
         also_check: &'a [PathBuf],
+        moved: &'a [(PathBuf, PathBuf)],
     ) -> Self {
-        let (files, texts) = edits
-            .iter()
-            .map(|(file, new)| (file, Some(new.as_str())))
-            .chain(also_check.iter().map(|file| (file, None)))
-            .map(|(file, new)| (file, text(root, file, new)))
-            .unzip();
-        Self { files, texts }
+        let mut before = Self {
+            names: edits
+                .iter()
+                .map(|(file, _)| file)
+                .chain(also_check)
+                .collect(),
+            files: Vec::new(),
+            texts: Vec::new(),
+        };
+        let news = edits.iter().map(|(_, new)| Some(new.as_str()));
+        let news = news.chain(also_check.iter().map(|_| None));
+        for (name, new) in before.names.iter().copied().zip(news) {
+            let from = moved
+                .iter()
+                .find(|(to, _)| to == name)
+                .map(|(_, from)| from);
+            let file = from.unwrap_or(name);
+            before.files.push(file);
+            // A file that moves is still there as it was, also when its text stays the same.
+            before
+                .texts
+                .push(text(root, file, new.filter(|_| from.is_none())));
+        }
+        before
     }
 
     /// A session with all of the texts open.
@@ -63,7 +84,8 @@ impl<'a> Before<'a> {
         budget: &ValidationBudget,
     ) -> Result<HashMap<String, (DiagnosticsReport, String)>> {
         let mut found = HashMap::new();
-        for (file, text) in self.files.iter().zip(&self.texts) {
+        let files = self.names.iter().zip(&self.files).zip(&self.texts);
+        for ((name, file), text) in files {
             let Some(text) = text else {
                 continue;
             };
@@ -78,7 +100,7 @@ impl<'a> Before<'a> {
                 )
                 .await
             {
-                let shown = display(root, file);
+                let shown = display(root, name);
                 let report = parse_items(&shown, &result);
                 found.insert(shown, (report, text.clone()));
             }

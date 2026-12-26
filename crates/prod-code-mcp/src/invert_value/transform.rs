@@ -110,9 +110,8 @@ pub async fn invert_value(
             continue;
         };
         if !body[at..].starts_with(name.as_str()) || body[at + name.len()..].starts_with(is_ident) {
-            unmatched.push(format!(
-                "{site} (the analyzer places `{name}` here, but the file says otherwise)"
-            ));
+            let why = crate::signature::not_the_name(&body, at, &name);
+            unmatched.push(format!("{site} ({why})"));
             continue;
         }
         if inside_string(&body, at) {

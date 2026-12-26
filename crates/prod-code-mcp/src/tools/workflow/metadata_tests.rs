@@ -148,7 +148,7 @@ fn an_index_without_some_targets_is_named_under_the_answer() {
     );
     let McpContentItem::Text { text } = &result.content[1];
     assert!(text.contains("no data for `b` of b"), "{text}");
-    assert!(text.contains("uses there are missing"), "{text}");
+    assert!(text.contains("uses there can be missing"), "{text}");
     assert!(!text.contains("Ask again"), "{text}");
     let structured = result.structured_content.unwrap();
     assert_eq!(structured["answer_final"], false);

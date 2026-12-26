@@ -10,10 +10,11 @@
 
 #[cfg(test)]
 mod tests {
-    use super::super::imports::{add_import, carry_imports, drop_import, mentions, requalify};
+    use super::super::imports::{add_import, carry_imports, drop_import, mentions};
     use super::super::item::{cut, span_at, with_doc_comment};
     use super::super::module::{crate_name, declare_module, parent_module_file};
     use super::super::types::ModulePath;
+    use super::super::uses::{requalify, uses_of_its_own};
 
     #[test]
     fn a_new_module_is_declared_after_the_last_mod_or_at_the_top() {
@@ -187,14 +188,82 @@ mod tests {
     #[test]
     fn a_qualified_reference_is_requalified_and_a_bare_one_is_left_to_its_import() {
         let text = "fn g() {\n    crate::old::Name::new();\n    Name::new();\n}\n";
-        let (out, bare) = requalify(text, &[(2, 17), (3, 5)], "Name", "crate::new_home");
+        let changed = requalify(text, &[(2, 17), (3, 5)], "Name", "crate::new_home");
         assert_eq!(
-            out,
+            changed.text,
             "fn g() {\n    crate::new_home::Name::new();\n    Name::new();\n}\n"
         );
         assert_eq!(
-            bare, 1,
+            changed.bare, 1,
             "the bare `Name` is the import's job, not this one's"
+        );
+    }
+
+    /// The import kept its old path in the braces, beside a new one that nobody asked for.
+    #[test]
+    fn an_import_that_gives_another_name_goes_on_from_the_new_module() {
+        let moved = |text: &str, at: (u32, u32)| requalify(text, &[at], "take", "crate::new").text;
+        assert_eq!(
+            moved(
+                "use super::a::{b, take as pull, c};\nfn f() { pull() }\n",
+                (1, 19)
+            ),
+            "use super::a::{b, c};\nuse crate::new::take as pull;\nfn f() { pull() }\n"
+        );
+        assert_eq!(
+            moved("use a::take as pull;\n", (1, 8)),
+            "use crate::new::take as pull;\n"
+        );
+        // Not an import.
+        assert_eq!(
+            moved("fn f() { a::take as fn() }\n", (1, 13)),
+            "fn f() { crate::new::take as fn() }\n"
+        );
+
+        let own = |text: &str, at: (u32, u32)| uses_of_its_own(text, &[at], "take", "crate::new");
+        assert_eq!(
+            own("use a::{b, take as pull};\nfn f() { pull() }\n", (1, 12)),
+            "use a::{b};\nuse crate::new::take as pull;\nfn f() { pull() }\n"
+        );
+        let lines = "use a::{\n    b,\n    take as pull,\n};\n";
+        assert_eq!(
+            moved(lines, (3, 5)),
+            "use a::{\n    b,\n};\nuse crate::new::take as pull;\n"
+        );
+        let lines = "use a::{\n    take as pull,\n    b,\n};\n";
+        assert_eq!(
+            moved(lines, (2, 5)),
+            "use a::{\n    b,\n};\nuse crate::new::take as pull;\n"
+        );
+        assert_eq!(
+            own("mod t {\n    use crate::a::take as pull;\n}\n", (2, 19)),
+            "mod t {\n    use crate::new::take as pull;\n}\n"
+        );
+        let plain = "use a::take;\n";
+        assert_eq!(own(plain, (1, 8)), plain, "that one is dropped");
+        // A caller that had it by its path kept that, and the item is no more there.
+        let caller = "fn f() { crate::a::take(1) }\nmacro_rules! t {\n    () => { $crate::a::take(take) }\n}\n";
+        let its_own = "fn f() { crate::new::take(1) }\nmacro_rules! t {\n    () => { $crate::new::take(take) }\n}\n";
+        let places = [(1, 20), (3, 24), (3, 29)];
+        assert_eq!(
+            uses_of_its_own(caller, &places, "take", "crate::new"),
+            its_own
+        );
+    }
+
+    #[test]
+    fn an_import_by_the_self_of_its_braces_is_carried_and_counts_as_one() {
+        let source = "use crate::k::Kind::{self, One};\nuse crate::m::Shape;\n";
+        let item = "pub fn f(_: Kind, _: Shape) {}";
+        let (text, notes) = carry_imports(source, item, "");
+        assert_eq!(text, "use crate::k::Kind;\nuse crate::m::Shape;\n");
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        let (text, _) = carry_imports(source, "pub fn f() { Kind::from(One) }", "");
+        assert_eq!(text, "use crate::k::Kind::One;\nuse crate::k::Kind;\n");
+        let target = "use super::k::Kind::{self, *};\nuse super::m::Shape::{self};\n";
+        assert_eq!(
+            carry_imports(source, item, target),
+            (target.to_string(), vec![])
         );
     }
 

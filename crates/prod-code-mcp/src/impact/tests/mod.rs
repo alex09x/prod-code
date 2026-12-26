@@ -12,6 +12,7 @@ mod callable_classification;
 #[cfg(unix)]
 mod ctest_filter;
 mod hunks_and_symbols;
+mod left_out;
 mod mixed_projects;
 mod nested_projects;
 mod rust_unavailable;

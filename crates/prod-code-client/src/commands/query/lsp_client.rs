@@ -404,7 +404,7 @@ mod tests {
         .to_string();
         let warning = super::busy_note(&lacking).expect("a note");
         assert!(warning.contains("no data for `b` of b"), "{warning}");
-        assert!(warning.contains("uses there are missing"), "{warning}");
+        assert!(warning.contains("uses there can be missing"), "{warning}");
         // That an answer did not have to wait is no warning.
         let early = serde_json::json!({
             "jsonrpc": "2.0",

@@ -86,7 +86,8 @@ fn calls_left_as_they_were_stale_positions_imports_and_comments_are_told_apart()
     assert_eq!(
         unmatched,
         [
-            "m.rs:5:9 (the analyzer places `join` here, but the file says otherwise)",
+            "m.rs:5:9 (the analyzer places `join` here, and the file has `x`: another name for it, \
+             or the file has changed)",
             "m.rs:9:1 (no such position in the file)",
             "m.rs:3:9 (a call the rewrite left as it was)",
         ]

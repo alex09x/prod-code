@@ -18,11 +18,13 @@ use super::budget::{MoveBudget, document_symbols};
 use super::child::{move_to_child, requires_parent_scope};
 use super::import_bound::{imports_name, super_import_reaches};
 use super::imports::{
-    add_import, carry_imports, defines, drop_import, has_use_super_glob, requalify, use_statements,
+    add_import, carry_imports, defines, drop_import, drop_private_import, has_use_super_glob,
+    use_statements,
 };
 use super::item::{append_item, cut, display, move_inherent_method, offset_of, span_at};
 use super::module::extract_inline_module;
 use super::types::Move;
+use super::uses::{requalify, uses_of_its_own};
 use super::{plan::ItemPlan, rust_syntax};
 
 /// Moves the declaration at `file:line:col` into `target`, rewriting the imports of every file
@@ -164,6 +166,14 @@ pub async fn move_item(
             .await
             .with_context(|| format!("cannot find the uses of `{name}`; nothing was planned"))?
     };
+    if enclosing_impl.is_none() {
+        let there = refs.iter().filter(|(path, ..)| path == target);
+        let there: Vec<(u32, u32)> = there.map(|(_, line, col)| (*line, *col)).collect();
+        if !there.is_empty() {
+            let module = graph.caller_spelling(to_owners, to_owners)?;
+            target_text = uses_of_its_own(&target_text, &there, &name, &module);
+        }
+    }
     let (source_new, mut target_new, item, mut carried) =
         if let Some((_, impl_at, impl_open, impl_close)) = enclosing_impl {
             move_inherent_method(
@@ -258,6 +268,10 @@ pub async fn move_item(
             carried.push(note);
         }
     }
+
+    // What a file calls by another name goes by the line that gives it, and that one is among the
+    // rest. The file is checked with the others.
+    let (refs, by_other_name) = crate::signature::split_other_names(refs, &name)?;
 
     let mut rewritten: BTreeMap<PathBuf, String> = BTreeMap::new();
     rewritten.insert(file.to_path_buf(), source_new);
@@ -354,9 +368,8 @@ pub async fn move_item(
                             || current[at + name.len()..]
                                 .starts_with(|c: char| c.is_alphanumeric() || c == '_') =>
                     {
-                        unmatched.push(format!(
-                            "{site} (the analyzer places `{name}` here, but the file says otherwise)"
-                        ))
+                        let why = crate::signature::not_the_name(&current, at, &name);
+                        unmatched.push(format!("{site} ({why})"))
                     }
                     Some(_) => {}
                 }
@@ -376,23 +389,29 @@ pub async fn move_item(
             } else {
                 positions.clone()
             };
-            let (requalified, bare) = requalify(&current, &kept, &name, &prefix);
-            let (mut text, dropped) = if reaches {
-                (requalified, Vec::new())
-            } else {
-                drop_import(&requalified, &name)
-            };
-            for note in dropped {
-                imports.push(format!("{}: {note}", display(root, path)));
+            let changed = requalify(&current, &kept, &name, &prefix);
+            let mut text = changed.text;
+            if !reaches && !changed.is_imported {
+                let (left, dropped) = drop_private_import(&text, &name);
+                text = left;
+                for note in dropped {
+                    imports.push(format!("{}: {note}", display(root, path)));
+                }
             }
             // Only a file that still spells the name on its own needs to import it; one where
             // every use was path-qualified now names the new module inline and needs nothing.
-            if bare > 0 && !imports_name(&text, &name) && !defines(&text, &name) {
+            if changed.bare > 0 && !imports_name(&text, &name) && !defines(&text, &name) {
                 let use_line = format!("use {prefix}::{name};");
                 text = add_import(&text, &use_line);
                 imports.push(format!("{}: added `{use_line}`", display(root, path)));
             }
             rewritten.insert(path.clone(), text);
+        }
+    }
+
+    for path in by_other_name {
+        if !rewritten.contains_key(&path) && !callers.contains(&path) {
+            callers.push(path);
         }
     }
 

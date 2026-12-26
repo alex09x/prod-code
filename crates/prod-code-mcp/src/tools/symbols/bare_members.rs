@@ -13,7 +13,7 @@
 use super::across_projects::names_word;
 use super::declared_at::declared_at;
 use super::matching::{bare_symbol_name, owner_segments};
-use super::nested_projects::{MAX_SCANNED_FILES, source_files};
+use super::nested_projects::{MAX_SCANNED_FILES, leave_documents_out, source_files};
 use super::type_members::member_at;
 use super::types::{SymbolHit, symbol_kind_name};
 use crate::tools::execute_lsp_query;
@@ -60,16 +60,19 @@ pub(crate) async fn unindexed_members(
                     files.push(entry);
                 }
             }
+            leave_documents_out(root, &mut files, None);
         }
     }
     // A file that declares the name is outlined before one that only uses it: the first files
     // to mention a field used all over a checkout are its users, not its struct (#2023).
     let scan_deadline = deadline.min(tokio::time::Instant::now() + FILE_SCAN_BUDGET);
     let mut users: Vec<std::path::PathBuf> = Vec::new();
-    for path in source_files(root)
+    let mut sources: Vec<std::path::PathBuf> = source_files(root)
         .filter(|p| crate::sync::engine_for_file(p).is_some())
         .take(MAX_SCANNED_FILES)
-    {
+        .collect();
+    leave_documents_out(root, &mut sources, None);
+    for path in sources {
         if tokio::time::Instant::now() >= scan_deadline || files.len() >= MAX_OUTLINED_FILES {
             break;
         }

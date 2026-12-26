@@ -43,6 +43,48 @@ pub(super) fn refusal(root: &Path, args: Value) -> String {
     format!("{:#}", plan(root, args).unwrap_err())
 }
 
+/// `fn platform` beside `mod platform`: what a module can take as well names both of them. It was
+/// written into the body of the function.
+#[tokio::test]
+async fn an_edit_that_can_be_for_a_module_does_not_take_the_function_of_its_name() {
+    use prod_code_testkit::{ScriptedGateway, answers};
+    let dir = tree(&[("src/lib.rs", "mod platform {\n}\npub fn platform() {\n}\n")]);
+    let root = dir.path().canonicalize().unwrap();
+    let file = root.join("src/lib.rs");
+    let gateway = ScriptedGateway::start(move |method, _| match method {
+        "workspace/symbol" => json!([
+            answers::symbol("platform", 2, &file, 1, 5),
+            answers::symbol("platform", 12, &file, 3, 8),
+        ]),
+        "textDocument/documentSymbol" => json!([
+            answers::document_symbol("platform", 2, 1, 2, 5),
+            answers::document_symbol("platform", 12, 3, 4, 8),
+        ]),
+        _ => Value::Null,
+    })
+    .await;
+    let placement = crate::cluster::PlacementStore::at(root.join("placement.json"));
+    let servers = Servers {
+        placement: &placement,
+        remote: gateway.addr(),
+    };
+    let request = |op: &str| {
+        let edit = json!({ "op": op, "symbol": "platform", "text": "{\n    x()\n}" });
+        serde_json::from_value::<Request>(json!({ "edits": [edit] })).unwrap()
+    };
+    for op in ["add_member", "delete", "replace", "insert_after"] {
+        let refused = place(&servers, &root, &request(op)).await.unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("ambiguous (2 candidates)"),
+            "{op}: {refused:#}"
+        );
+    }
+    let (placed, _) = place(&servers, &root, &request("replace_body"))
+        .await
+        .unwrap();
+    assert_eq!(placed.len(), 1);
+}
+
 #[test]
 fn several_edits_of_one_file_are_placed_in_the_text_the_preview_read() {
     let dir = tree(&[(

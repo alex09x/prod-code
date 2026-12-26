@@ -27,5 +27,6 @@ pub use types::{
     INDEXING_GRACE, IndexingNote, LspSession, retain_busy_indexing_notes, take_indexing_notes,
 };
 pub(crate) use types::{
-    Moved, OPENED_VERSION, has_indexing_notes, take_notes_of_call, with_own_notes,
+    Moved, OPENED_VERSION, has_indexing_notes, record_indexing_note, take_notes_of_call,
+    with_own_notes,
 };

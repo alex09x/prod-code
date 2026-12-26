@@ -23,7 +23,7 @@ fn entry(
 }
 
 fn text(roots: Value) -> Option<(String, bool)> {
-    let busy = uses_left_out("textDocument/references", &json!({ "roots": roots }))?;
+    let busy = note_for("textDocument/references", &json!({ "roots": roots }), None)?;
     busy.not_indexed
         .map(|lacking| (lacking.targets, lacking.mendable))
 }
@@ -119,6 +119,48 @@ fn a_whole_index_and_one_that_does_not_say_get_no_note() {
     assert_eq!(text(json!([])), None);
 
     let status = json!({ "roots": root(&[entry("b", "b", "lib", false, "dependency", &["a"])]) });
-    assert!(uses_left_out("callHierarchy/incomingCalls", &status).is_some());
-    assert!(uses_left_out("textDocument/definition", &status).is_none());
+    assert!(note_for("callHierarchy/incomingCalls", &status, None).is_some());
+    assert!(note_for("textDocument/definition", &status, None).is_none());
+}
+
+/// The index of a crate that does not compile is the one of its last text that did.
+#[test]
+fn files_with_an_older_text_in_the_index_are_named_until_they_change_again() {
+    let mut of = json!({ "root": "/ws", "indexed": true, "changedFiles": [],
+        "outdatedFiles": ["/ws/src/a.rs", "/ws/src/b.rs"], "outdatedFileCount": 2 });
+    let said = |of: &Value, method: &str, early: Option<&str>| {
+        let status = json!({ "roots": [of] });
+        note_for(method, &status, early.map(str::to_string)).map(|busy| busy.describe())
+    };
+    let note = said(&of, "textDocument/definition", None).unwrap();
+    assert_eq!(
+        note,
+        "The index still has an older text of src/a.rs and src/b.rs, since the crate or one that \
+         it needs does not compile. What hangs on a type that changed there can be wrong or \
+         missing until the errors are fixed"
+    );
+    // Items are found by the text of now.
+    assert_eq!(said(&of, "workspace/symbol", None), None);
+    let both = said(&of, "textDocument/references", Some("c.rs changed")).unwrap();
+    assert!(
+        both.starts_with("c.rs changed. The index still has"),
+        "{both}"
+    );
+
+    of["changedFiles"] = json!(["/ws/src/a.rs"]);
+    let note = said(&of, "textDocument/hover", None).unwrap();
+    assert!(note.contains("an older text of src/b.rs, since"), "{note}");
+    of["changedFiles"] = of["outdatedFiles"].clone();
+    assert_eq!(said(&of, "textDocument/hover", None), None);
+    // ridx names a hundred files and counts all.
+    of["changedFiles"] = json!([]);
+    of["outdatedFileCount"] = 120.into();
+    let note = said(&of, "textDocument/hover", None).unwrap();
+    assert!(note.contains("src/a.rs, src/b.rs and 118 more"), "{note}");
+
+    // Uses in targets without an index are missing besides.
+    of["notIndexed"] = json!([entry("b", "b", "lib", false, "dependency", &["a"])]);
+    let status = json!({ "roots": [of] });
+    let busy = note_for("textDocument/references", &status, None).unwrap();
+    assert!(busy.early.is_some() && busy.not_indexed.is_some() && busy.unreported);
 }

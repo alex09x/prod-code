@@ -21,6 +21,7 @@ pub(crate) mod probes;
 pub(crate) mod prune;
 pub(crate) mod prune_report;
 mod ridx_session;
+mod server_files;
 pub(crate) mod session;
 pub(crate) mod shared;
 pub(crate) mod space;
@@ -47,6 +48,7 @@ pub use prune::{
     prune_stale_worktree_dirs, touch_last_used, touch_last_used_at,
 };
 pub use prune_report::PrunedCopy;
+pub(crate) use server_files::ServerFiles;
 pub use session::{
     DirectEditLeaseHandle, SessionView, WorkspaceLease, WorktreeEntry, WorktreeOwner,
 };

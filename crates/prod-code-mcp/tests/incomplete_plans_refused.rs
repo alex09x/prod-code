@@ -351,7 +351,8 @@ fn main() {
                 spot(TWO, "direct", 0, 0),
                 spot(TWO, "scale(5, 6)", 0, 0),
             ],
-            "src/main.rs:6:9 (the analyzer places `scale` here, but the file says otherwise)",
+            "src/main.rs:6:9 (the analyzer places `scale` here, and the file has `direct`: another \
+             name for it, or the file has changed)",
         ),
     ];
     for (what, refs, why) in cases {

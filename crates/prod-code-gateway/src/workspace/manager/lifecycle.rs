@@ -19,9 +19,13 @@ use super::super::shared::SharedWorkspace;
 use super::super::types::{WorkspaceKey, unix_now};
 use super::types::{RECLAIM_MIN_IDLE, WorkspaceManager};
 
+/// How much longer than others an idle engine is kept while it builds an index.
+const INDEXING_GRACE: Duration = Duration::from_secs(900);
+
 impl WorkspaceManager {
     /// Drops every loaded workspace that has had no session for `idle` (engines and their
-    /// databases are freed once the last reference goes). Returns the evicted roots.
+    /// databases are freed once the last reference goes). One whose index is being built stays for
+    /// [`INDEXING_GRACE`] more: the build ends with its server. Returns the evicted roots.
     pub async fn evict_idle(&self, idle: Duration) -> Vec<PathBuf> {
         let now = unix_now();
         let evicted = self
@@ -29,7 +33,15 @@ impl WorkspaceManager {
                 candidates
                     .into_iter()
                     .filter(|ws| {
-                        now.saturating_sub(ws.last_used.load(Ordering::Relaxed)) >= idle.as_secs()
+                        let unused = now.saturating_sub(ws.last_used.load(Ordering::Relaxed));
+                        // Without a limit every engine that is idle goes.
+                        let builds = !idle.is_zero() && ws.is_indexing();
+                        let grace = if builds {
+                            INDEXING_GRACE
+                        } else {
+                            Duration::ZERO
+                        };
+                        unused >= (idle + grace).as_secs()
                     })
                     .collect()
             })
@@ -72,8 +84,8 @@ impl WorkspaceManager {
         picked
     }
 
-    /// Unloads idle engines, least recently used first, until what they are counted to free
-    /// covers `excess` bytes. Only engines without a session for [`RECLAIM_MIN_IDLE`] are
+    /// Unloads idle engines, least recently used first and those that build an index last, until
+    /// what they are counted to free covers `excess` bytes. Only engines without a session for [`RECLAIM_MIN_IDLE`] are
     /// taken, never `loading`. Returns how many were unloaded.
     async fn reclaim_idle(&self, excess: u64, loading: &WorkspaceKey) -> usize {
         let now = unix_now();
@@ -88,7 +100,9 @@ impl WorkspaceManager {
                                 >= RECLAIM_MIN_IDLE.as_secs()
                     })
                     .collect();
-                candidates.sort_by_cached_key(|ws| ws.last_used.load(Ordering::Relaxed));
+                candidates.sort_by_cached_key(|ws| {
+                    (ws.is_indexing(), ws.last_used.load(Ordering::Relaxed))
+                });
                 let mut freed = 0;
                 candidates
                     .into_iter()

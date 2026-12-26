@@ -228,6 +228,8 @@ async fn review_grouped_destination_imports_keep_other_bindings_and_aliases() {
         ("src/c.rs", 1, 13),
         ("src/c.rs", 1, 16),
         ("src/c.rs", 2, 25),
+        // `alias::VALUE`, as Rust Intelligence lists it since 0.6.0.
+        ("src/c.rs", 3, 47),
     ];
     let result = module_refs(&ws, "src/a.rs", "src/c/a.rs", refs).await;
     let record = finish("review-grouped-destination-import", &ws, before, result);

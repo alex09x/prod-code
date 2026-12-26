@@ -175,6 +175,43 @@ async fn rename_opens_unique_readable_references_and_closes_them_even_on_refusal
     );
 }
 
+/// ridx reads closed files itself since 0.6.0. An older one has to have a changed file open.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_server_that_reads_the_files_has_none_opened_for_it() {
+    for (outdated, opened) in [(json!({"outdatedFiles": []}), 0), (json!({}), 1)] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("used.rs");
+        fs::write(&path, "crate::old();\n").unwrap();
+        let mut root = json!({"root": temp.path(), "indexed": true, "building": false,
+            "pendingChanges": false, "changedFiles": [], "changedFileCount": 0});
+        root.as_object_mut()
+            .unwrap()
+            .extend(outdated.as_object().unwrap().clone());
+        let capabilities = json!({"experimental": {"ridx": {
+            "requestOptions": {"minVersion": 1}, "methods": {"ridx/status": 2}}}});
+        let answers = json!({
+            "initialize": {"result": {"capabilities": capabilities}},
+            "ridx/status": {"result": {"roots": [root]}},
+            "textDocument/references": {"result": [{"uri": file_uri(&path)}]},
+            "textDocument/rename": {"result": {"changes": {}}},
+        });
+        let engine = crate::lsp::test_support::ridx_server_answering(
+            temp.path(),
+            answers,
+            Default::default(),
+        )
+        .await;
+        engine.initialize().await.unwrap();
+        let own = file_uri(&temp.path().join("own.rs"));
+        let params =
+            json!({"textDocument":{"uri":own},"position":{"line":0,"character":0},"newName":"new"});
+        let (response, count) = rename_with_references_open(&engine, params).await;
+        assert_eq!(response.unwrap()["result"], json!({"changes": {}}));
+        assert_eq!(count, opened, "{outdated}");
+    }
+}
+
 #[tokio::test]
 async fn malformed_reference_results_still_forward_rename() {
     for refs in [
