@@ -41,6 +41,11 @@ async fn python_test_on(nodes: &[&Node], policy: crate::cluster::NodePolicy) -> 
         deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(20),
     };
     let outcomes = run(own, &root, &plan, &limits).await;
+    // Neither a question about tools nor a check on another node takes the project there.
+    let checkout = crate::cluster::routing::placement_workspace(&root);
+    for project in [format!("{checkout}#python"), checkout] {
+        assert_eq!(crate::cluster::remembered_node(&project), None, "{project}");
+    }
     // Only the node of the checkout and the one that ran the check have a copy.
     for node in &nodes[1..] {
         assert_eq!(node.has_copy_of(&root), !node.ran().is_empty());

@@ -8,28 +8,28 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! Remember the last successful sync identity. A removed worktree no longer has
-//! the .git file that tells us the name of its origin checkout.
+//! Remember the last successful sync identity of each checkout. A removed worktree no longer has
+//! the .git file that tells us the name of its origin checkout, and the other records of a sync do
+//! not say where their checkout is.
 
 use super::cache::{path_hash, worktree_cache_id};
 use super::types::WorkspaceIdentity;
 use std::path::{Path, PathBuf};
 
+/// Follows the id of the checkout. Only worktrees had a receipt at first.
+pub(crate) const ENDING: &str = ".worktree";
+
 fn receipt(root: &Path) -> Option<PathBuf> {
     // A shared temporary cache is not authoritative for deletion.
     let home = PathBuf::from(std::env::var_os("HOME")?);
     let dir = home.join(".local/share/prod_code/sync");
-    Some(dir.join(format!("{}.worktree", worktree_cache_id(root))))
+    Some(dir.join(format!("{}{ENDING}", worktree_cache_id(root))))
 }
 
 pub(super) fn remember(root: &Path, identity: &WorkspaceIdentity) {
     let Some(path) = receipt(root) else {
         return;
     };
-    if identity.base.is_none() {
-        let _ = std::fs::remove_file(path);
-        return;
-    }
     let Ok(canonical) = root.canonicalize() else {
         return;
     };
@@ -37,6 +37,11 @@ pub(super) fn remember(root: &Path, identity: &WorkspaceIdentity) {
         return;
     };
     if std::fs::read(&path).is_ok_and(|old| old == data) {
+        // Its time says when the checkout was last used.
+        let _ = std::fs::File::options()
+            .append(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(std::time::SystemTime::now()));
         return;
     }
     let tmp = path.with_extension(format!("{}.pending", std::process::id()));
@@ -49,9 +54,14 @@ pub(super) fn remember(root: &Path, identity: &WorkspaceIdentity) {
     }
 }
 
+/// The checkout a receipt is of, and the name of its copy.
+pub(crate) fn read(receipt: &Path) -> Option<(PathBuf, String)> {
+    serde_json::from_slice(&std::fs::read(receipt).ok()?).ok()
+}
+
+/// The name of the copy of the worktree that was at `canonical`.
 pub(crate) fn remembered(canonical: &Path) -> Option<String> {
-    let data = std::fs::read(receipt(canonical)?).ok()?;
-    let (path, key): (PathBuf, String) = serde_json::from_slice(&data).ok()?;
+    let (path, key) = read(&receipt(canonical)?)?;
     let suffix = format!("--wt-{:08x}", path_hash(canonical));
     (path == canonical && key.ends_with(&suffix) && crate::drop_copy::is_copy_key(&key))
         .then_some(key)
@@ -77,7 +87,32 @@ fn deleted_worktree_keeps_the_synced_origin_name_until_path_reuse() {
     std::fs::create_dir(&root).unwrap();
     let plain = workspace_identity(&root);
     remember(&root, &plain);
+    let file = receipt(&root).unwrap();
+    let canonical = root.canonicalize().unwrap();
     std::fs::remove_dir(&root).unwrap();
     assert_eq!(resolve_key(&target, temp.path()).unwrap(), plain.name);
+    assert_eq!(read(&file), Some((canonical, plain.name)));
     super::cache::clear_sync_cache(&root);
+    std::fs::remove_file(file).unwrap();
+}
+
+/// The records go before the receipt does. After that only its time tells the last use.
+#[test]
+fn every_sync_renews_the_time_of_the_receipt() {
+    use std::time::{Duration, SystemTime};
+    let temp = tempfile::tempdir().unwrap();
+    let identity = crate::sync::workspace_identity(temp.path());
+    super::cache::save_sync_cache(temp.path(), &Default::default());
+    remember(temp.path(), &identity);
+    let file = receipt(temp.path()).unwrap();
+    let old = SystemTime::now() - Duration::from_secs(1_000_000);
+    std::fs::File::open(&file)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    remember(temp.path(), &identity);
+    let renewed = file.metadata().unwrap().modified().unwrap();
+    assert!(renewed.elapsed().unwrap_or_default() < Duration::from_secs(600));
+    super::cache::clear_sync_cache(temp.path());
+    std::fs::remove_file(file).unwrap();
 }

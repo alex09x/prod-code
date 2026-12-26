@@ -115,6 +115,16 @@ pub(crate) fn placement_workspace(root: &Path) -> String {
     identity.base.unwrap_or(identity.name)
 }
 
+/// The name under which the node of `path` in the checkout at `root` is remembered: a project
+/// of another language inside the checkout has a node of its own (#125).
+pub(crate) fn placement_key(root: &Path, path: &str) -> String {
+    let workspace = placement_workspace(root);
+    match nested_engine(root, path) {
+        Some(engine) => format!("{workspace}#{engine}"),
+        None => workspace,
+    }
+}
+
 /// The node for a query about another whole checkout at `root`: the one its own workspace is
 /// placed on, picked as the CLI picks it when started there, so that checkout's warm analyzer
 /// answers instead of a cold copy on this checkout's node (#375). Without routing set, or for

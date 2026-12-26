@@ -36,6 +36,7 @@ pub mod extract_trait;
 pub mod fixit;
 pub mod fixture;
 pub mod generify;
+mod gone_checkouts;
 pub mod grep;
 pub mod hot_reload;
 pub mod impact;

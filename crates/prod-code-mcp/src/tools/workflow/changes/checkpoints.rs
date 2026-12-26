@@ -8,9 +8,9 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! Checkpoints: what an applied change set replaced, kept on this machine until it is rolled
-//! back or [`KEPT`] newer ones exist. One is saved before the first byte is written, so a write
-//! that was cut short can be taken back too.
+//! Checkpoints: what an applied change set replaced, kept on this machine until [`KEPT`] newer
+//! ones exist, or until the checkout is gone and its newest one is a month old. One is saved
+//! before the first byte is written, so a write that was cut short can be taken back too.
 
 use super::{Change, Effect, paths};
 use crate::cluster::PlacementStore;
@@ -26,6 +26,7 @@ const KEPT: usize = 50;
 /// The checkpoints of one checkout. Another checkout's are not found here.
 pub(in super::super) struct Checkpoints {
     dir: Option<PathBuf>,
+    root: PathBuf,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -58,6 +59,7 @@ impl Checkpoints {
             dir: placement
                 .directory()
                 .map(|dir| dir.join("checkpoints").join(checkout)),
+            root,
         })
     }
 
@@ -81,6 +83,10 @@ impl Checkpoints {
             files,
         };
         private_dir(dir)?;
+        let of = dir.join(crate::gone_checkouts::CHECKPOINTS_OF);
+        if !of.exists() {
+            let _ = write_private(&of, &serde_json::to_vec(&self.root)?);
+        }
         let temporary = dir.join(format!(".{}.tmp", checkpoint.id));
         write_private(&temporary, &serde_json::to_vec(&checkpoint)?)?;
         std::fs::rename(&temporary, dir.join(format!("{}.json", checkpoint.id)))

@@ -142,7 +142,7 @@ pub(crate) async fn probe_within(reach: &Reach, remote: SocketAddr, root: &Path,
     let mut by_node: BTreeMap<SocketAddr, Vec<usize>> = BTreeMap::new();
     for (index, check) in plan.checks.iter().enumerate() {
         if let Ok(node) = super::run::node_for(remote, root, check).await {
-            by_node.entry(node).or_default().push(index);
+            by_node.entry(node.node()).or_default().push(index);
         }
     }
     let mut lacking: BTreeMap<(SocketAddr, &str), Vec<usize>> = BTreeMap::new();
@@ -285,7 +285,7 @@ async fn ask(node: SocketAddr, root: &Path, specs: &[String]) -> Option<(Vec<Str
     command.extend(specs.iter().cloned());
     let mut output = Vec::new();
     let outcome = crate::exec::run_remote_rooted(
-        node,
+        crate::exec::Destination::visit(node),
         root,
         None,
         command,
