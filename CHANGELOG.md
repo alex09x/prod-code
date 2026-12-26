@@ -22,6 +22,7 @@
 - `prod-code metrics` takes the median and the 95th percentile of a row from all its requests. It showed the highest value of any node, so one slow request on one node made the median ten seconds. For nodes of older versions the numbers are an estimate.
 - `prod-code metrics` counts the answers given while a server was still indexing (`early/empty`). It counted nearly all of them as final.
 - A code action that the language server refuses fails at once. The node waited 5 s for its edit.
+- `code_workflow` puts the comma behind a string when it adds a value to an enum whose last one is a string. It stood in front of the string (`Sub =, '-'`), and the file did not parse.
 
 ## v0.8.0
 

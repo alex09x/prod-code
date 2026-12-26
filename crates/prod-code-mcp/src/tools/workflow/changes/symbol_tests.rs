@@ -310,6 +310,41 @@ enum E { A, B }
     }
 }
 
+/// The comma stood in front of the last value when that was a string, and the file did not parse.
+#[test]
+fn a_field_goes_behind_one_that_ends_with_a_string() {
+    let new = |text: &str| json!({"op":"add_field","symbol":"Op","text":text});
+    for (file, source, added, expected) in [
+        (
+            "a.ts",
+            "enum Op { Add = '+', Sub = '-' }",
+            "Mul = '*'",
+            "enum Op { Add = '+', Sub = '-',\n  Mul = '*',\n}",
+        ),
+        (
+            "a.ts",
+            "enum Op {\n  Add = \"a // b\" // the first\n}",
+            "Mul = '*'",
+            "enum Op {\n  Add = \"a // b\", // the first\n  Mul = '*',\n}",
+        ),
+        (
+            "a.ts",
+            "enum Op { Add = '+', /* no more */ }",
+            "Mul = '*'",
+            "enum Op { Add = '+', /* no more */\n  Mul = '*',\n}",
+        ),
+        (
+            "a.rs",
+            "enum Op { Add = b'+', Sub = b'-' }",
+            "Mul = b'*'",
+            "enum Op { Add = b'+', Sub = b'-',\n    Mul = b'*',\n}",
+        ),
+    ] {
+        let entries = [Entry("Op", 10, source, vec![])];
+        assert_eq!(edited(file, source, &entries, new(added)), expected);
+    }
+}
+
 #[test]
 fn swift_java_and_cpp_members_and_docs() {
     let swift = "@objc(X)\nfinal class V {\n    var a = 1\n    func f() { }\n}\n";

@@ -49,6 +49,22 @@ impl<'a> Code<'a> {
             .find(|at| self.code(*at).is_some())
     }
 
+    /// The end of what is written last between `from` and `to`, comments aside. A string is no
+    /// code, and a field can end with one.
+    pub fn last_end(&self, from: usize, to: usize) -> Option<usize> {
+        let last = self.last_code(from, to).map(|last| last + 1);
+        let mut end = last;
+        let mut at = last.unwrap_or(from);
+        while let Some(start) = (at..to).find(|at| !self.mask[*at]) {
+            at = (start..to).find(|at| self.mask[*at]).unwrap_or(to);
+            let written = &self.text[start..at];
+            if !written.starts_with("//") && !written.starts_with("/*") {
+                end = Some(at);
+            }
+        }
+        end
+    }
+
     pub fn line_start(&self, at: usize) -> usize {
         self.text[..at].rfind('\n').map_or(0, |i| i + 1)
     }
