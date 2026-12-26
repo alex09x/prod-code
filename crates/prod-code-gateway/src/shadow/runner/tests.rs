@@ -137,6 +137,42 @@ async fn a_shadow_run_is_listed_and_holds_its_copy_while_it_runs() {
     assert!(!listed() && !held(), "it goes on after its end");
 }
 
+/// A process that left the group of its command, such as a test server in a session of its own,
+/// ends with a run that is stopped. It held the output open, so the run did not even answer.
+#[tokio::test]
+async fn a_stopped_shadow_run_leaves_nothing_outside_of_its_group() {
+    let (temp, state, _) = storage();
+    let pid_file = temp.path().join("pid");
+    let command = format!(
+        "perl -e 'setpgrp; exec @ARGV' sleep 300 & echo $! > {}; wait",
+        pid_file.display()
+    );
+    let mut req = request();
+    req.command = ["sh", "-c", &command].map(String::from).to_vec();
+    req.timeout_secs = 1;
+    let (mut client, mut server) = connection();
+    let run = run_shadow(&state, &mut server, req);
+    let answer = async { client.next().await.unwrap().unwrap() };
+    let both = async { tokio::join!(run, answer) };
+    let (result, answer) = tokio::time::timeout(Duration::from_secs(20), both)
+        .await
+        .expect("the run goes on after its limit");
+    result.unwrap();
+    let WireMessage::ShadowRunResponse(answer) = answer else {
+        panic!("expected a shadow response, got {answer:?}");
+    };
+    assert!(answer.results[0].timed_out, "{answer:?}");
+    let pid = std::fs::read_to_string(&pid_file).unwrap();
+    let pid = pid.trim().parse::<i32>().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    // SAFETY: signal 0 only asks whether the process is there.
+    while unsafe { libc::kill(pid, 0) } == 0 {
+        let late = std::time::Instant::now() >= deadline;
+        assert!(!late, "process {pid} outlived its run");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test]
 async fn transport_security_production_wiring_scrubs_shadow_children() {
     crate::test_cache_support::isolated!();

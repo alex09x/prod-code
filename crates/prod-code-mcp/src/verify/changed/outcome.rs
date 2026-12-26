@@ -76,6 +76,10 @@ impl Outcome {
         if let Some(missing) = missing {
             value["reason"] = json!(missing);
         }
+        // On the node of the checkout it is no news.
+        if let Some(executor) = report.executor.as_ref().filter(|_| check.node.is_some()) {
+            value["node"] = json!(executor.node);
+        }
         if let Some(limit) = report.stopped_by() {
             value["stopped_by"] = json!(limit);
         }

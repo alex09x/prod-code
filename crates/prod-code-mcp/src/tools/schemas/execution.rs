@@ -34,7 +34,7 @@ pub fn execution_tools() -> Vec<McpTool> {
                     },
                     "idle_timeout_secs": {
                         "type": "integer",
-                        "description": "Also kill it when it makes no progress for this many seconds: no output, and no CPU time or I/O of its processes. A quiet compiler counts as progress"
+                        "description": "Also kill it when it makes no progress for this many seconds: no output, and next to no CPU time or I/O of its processes. A quiet compiler counts as progress"
                     },
                     "cwd": {
                         "type": "string",

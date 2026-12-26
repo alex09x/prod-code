@@ -74,17 +74,14 @@ pub(crate) async fn run_child_in(
     };
     let (status, timed_out, error) = match ending {
         Ending::Exited(status) => (status, false, None),
-        Ending::TimedOut => {
-            crate::kill_exec_tree(&mut child);
-            (child.wait().await.ok(), true, None)
-        }
-        Ending::Cancelled => {
-            crate::kill_exec_tree(&mut child);
-            (
-                child.wait().await.ok(),
-                false,
-                Some("cancelled: the client left".to_string()),
-            )
+        Ending::TimedOut | Ending::Cancelled => {
+            // tokio has not reaped it, so the PID is still that of the command.
+            if let Some(pid) = child.id() {
+                crate::runner::process_group::kill_command(pid).await;
+            }
+            let cancelled = matches!(ending, Ending::Cancelled);
+            let error = cancelled.then(|| "cancelled: the client left".to_string());
+            (child.wait().await.ok(), !cancelled, error)
         }
     };
     for reader in readers {

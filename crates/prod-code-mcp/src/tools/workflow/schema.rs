@@ -18,7 +18,7 @@ apply:{files:{\"$ref\":\"preview_step#/files\"}}, which returns a checkpoint; ch
 rollback:{checkpoint,files?}; verify:{kind:check|lint|test,path,filter for tests,timeout_secs?}; \
 plan_checks|verify_changed:{files,checks,scope?:affected|project,dependents?,filter?,timeout_secs?,idle_timeout_secs?}, for changed files of any \
 number of projects: files is a list of paths or a $ref to apply#/touched, checks is a list out of format, check, lint, test. \
-idle_timeout_secs stops a command that shows no output, CPU time or I/O for so long, within timeout_secs. Each file goes to its own project, prod-code chooses the commands, and plan_checks shows them without running any. \
+idle_timeout_secs stops a command with no output and next to no CPU time or I/O for so long, within timeout_secs. Each file goes to its own project, prod-code chooses the commands, and plan_checks shows them without running any. \
 Existing code_* tools retain their arguments. Exact $ref objects can supply values from prior steps.\n\
 edits is a list, and every place is of the file as it is on disk. \
 Text: {path,old,new} or {op,path,...}: replace{old,new}, delete{old}, insert_before|insert_after{anchor,text}, \

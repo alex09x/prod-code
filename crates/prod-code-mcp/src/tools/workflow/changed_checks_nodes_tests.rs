@@ -62,6 +62,7 @@ async fn a_check_goes_to_a_node_that_has_its_tool() {
     let other = Node::start(|_| (0, "1 passed in 0.01s\n".into())).await;
     let (available, result) = python_test_on(&[&own, &bare, &other], Default::default()).await;
     assert_eq!(result["status"], "passed", "{result}");
+    assert_eq!(result["node"], other.remote.to_string());
     assert_eq!(other.ran().len(), 1, "{:?}", other.ran());
     assert!(own.ran().is_empty() && bare.ran().is_empty());
     let lacks = format!("the Python module pytest is missing on {}", own.remote);

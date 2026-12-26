@@ -81,18 +81,6 @@ pub(crate) async fn refresh_engines(
     }
 }
 
-/// Kills a tokio child and everything it spawned (its process group), then the child itself:
-/// shadow runs, which let tokio reap their children.
-pub fn kill_exec_tree(child: &mut tokio::process::Child) {
-    #[cfg(unix)]
-    if let Some(pid) = child.id() {
-        let _ = std::process::Command::new("kill")
-            .args(["-9", "--", &format!("-{pid}")])
-            .status();
-    }
-    let _ = child.start_kill();
-}
-
 /// Runs `req.command` inside the client's server workspace, streaming stdout/stderr chunks to
 /// the client and finishing with an `ExecExit`. The child is killed if the client goes away
 /// or the timeout elapses.
