@@ -24,6 +24,9 @@ pub struct Move {
     pub to_module: String,
     /// The path a file outside the target module imports now, e.g. `prod_code_mcp::fixture::Shape`.
     pub new_path: String,
+    /// How others have it, when that is not by a path.
+    #[serde(skip)]
+    pub had_by: Option<String>,
     pub moved_lines: usize,
     /// Every file this touched, whole, ready to be written.
     pub rewritten: Vec<(String, String)>,
@@ -41,13 +44,19 @@ pub struct Move {
     pub applied: bool,
     /// The target module did not exist: the file created, and the parent that declares it now.
     pub created: Option<(String, String)>,
+    /// The path that other crates go on having, when the target module is closed to them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub others: Option<String>,
 }
 
 impl Move {
     pub(super) fn write(&mut self, force: bool) -> anyhow::Result<()> {
+        let unchecked = self.unchecked.as_deref().filter(|_| !force);
         anyhow::ensure!(
-            self.unchecked.is_none(),
-            "unchecked move: nothing was written"
+            unchecked.is_none(),
+            "the move is not checked: {}. Nothing was written; pass `force: true` to write it all \
+             the same",
+            unchecked.unwrap_or_default()
         );
         anyhow::ensure!(
             self.unmatched.is_empty(),
@@ -82,16 +91,20 @@ impl Move {
     /// The report: what moved, what it costs the files that used it, and whether it compiles.
     pub fn render(&self, diff_budget: usize) -> String {
         let mut out = format!(
-            "`{}` moved\n\n- from: {} ({})\n- to:   {} ({})\n- callers now import: `{}`\n- {} \
-             line(s) moved\n\n",
-            self.symbol,
-            self.from,
-            self.from_module,
-            self.to,
-            self.to_module,
-            self.new_path,
-            self.moved_lines
+            "`{}` moved\n\n- from: {} ({})\n- to:   {} ({})\n",
+            self.symbol, self.from, self.from_module, self.to, self.to_module,
         );
+        out.push_str(&match &self.had_by {
+            Some(way) => format!("- callers have it by {way}\n"),
+            None => format!("- callers now import: `{}`\n", self.new_path),
+        });
+        out.push_str(&format!("- {} line(s) moved\n\n", self.moved_lines));
+        if let Some(path) = &self.others {
+            out.insert_str(
+                out.len() - 1,
+                &format!("- other crates go on importing: `{path}`\n"),
+            );
+        }
         if let Some((file, parent)) = &self.created {
             // Only Rust has a place where a file is declared.
             let place = match parent.as_str() {
@@ -176,7 +189,8 @@ impl Move {
             ));
         } else if self.unchecked.is_some() {
             out.push_str(
-                "\nnothing was written. Check `prod-code status` and retry the preview.\n",
+                "\nnothing was written. When the node is busy (`prod-code status`), ask again; \
+                 `force: true` with `apply: true` writes it without the check\n",
             );
         } else {
             out.push_str("\nnothing was written; pass `apply: true` to make these edits\n");

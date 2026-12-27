@@ -1,0 +1,1139 @@
+##### an import of the module in a function
+take: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+pub fn stay() -> u8 {
+    2
+}
+=== src/b.rs
+pub fn one() -> u8 {
+    use crate::a;
+    a::take() + a::stay()
+}
+
+pub fn two() -> u8 {
+    use crate::{a as nums, c};
+    nums::take() + c::other()
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+=== tests/t.rs
+#[test]
+fn it_takes() {
+    use shop::a;
+    assert_eq!(a::take(), 1);
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+pub fn one() -> u8 {
+    use crate::a;
+    crate::c::take() + a::stay()
+}
+
+pub fn two() -> u8 {
+    use crate::{a as nums, c};
+    crate::c::take() + c::other()
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    1
+}
+>>> tests/t.rs
+#[test]
+fn it_takes() {
+    use shop::a;
+    assert_eq!(shop::c::take(), 1);
+}
+
+##### a star in a function
+take: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+pub fn stay() -> u8 {
+    2
+}
+=== src/b.rs
+pub fn one() -> u8 {
+    use crate::a::*; // all of it
+    take() + stay()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn it_takes() {
+        use crate::a::*;
+        assert_eq!(take() + stay(), 3);
+    }
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+pub fn one() -> u8 {
+    use crate::a::*; // all of it
+    use crate::c::take;
+    take() + stay()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn it_takes() {
+        use crate::a::*;
+        use crate::c::take;
+        assert_eq!(take() + stay(), 3);
+    }
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    1
+}
+
+##### a star in a function brings a trait for a feature
+Make: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub trait Make {
+    const SIZE: u8;
+    fn make(&self) -> u8;
+}
+
+impl Make for u8 {
+    const SIZE: u8 = 1;
+    fn make(&self) -> u8 {
+        *self
+    }
+}
+
+pub fn stay() -> u8 {
+    2
+}
+=== src/b.rs
+#[cfg(feature = "fast")]
+pub fn one() -> u8 {
+    use crate::a::*;
+    1u8.make() + stay()
+}
+
+#[cfg(feature = "fast")]
+pub mod fast {
+    use crate::a::*;
+
+    pub fn two() -> u8 {
+        u8::SIZE + stay()
+    }
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+use crate::c::Make;
+
+impl Make for u8 {
+    const SIZE: u8 = 1;
+    fn make(&self) -> u8 {
+        *self
+    }
+}
+
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+#[cfg(feature = "fast")]
+pub fn one() -> u8 {
+    use crate::a::*;
+    use crate::c::Make;
+    1u8.make() + stay()
+}
+
+#[cfg(feature = "fast")]
+pub mod fast {
+    use crate::a::*;
+    use crate::c::Make;
+
+    pub fn two() -> u8 {
+        u8::SIZE + stay()
+    }
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub trait Make {
+    const SIZE: u8;
+    fn make(&self) -> u8;
+}
+
+##### two modules of one name for different builds
+take: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+pub fn stay() -> u8 {
+    2
+}
+=== src/b.rs
+#[cfg(windows)]
+mod imp {
+    use crate::a::*;
+
+    pub fn two() -> u8 {
+        take() + stay()
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use crate::a::*;
+
+    pub fn two() -> u8 {
+        take() * stay()
+    }
+}
+
+pub use imp::two;
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+#[cfg(windows)]
+mod imp {
+    use crate::a::*;
+    use crate::c::take;
+
+    pub fn two() -> u8 {
+        take() + stay()
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use crate::a::*;
+    use crate::c::take;
+
+    pub fn two() -> u8 {
+        take() * stay()
+    }
+}
+
+pub use imp::two;
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    1
+}
+
+##### a path in the text of an attribute
+take: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub fn take(size: &u8) -> bool {
+    *size > 1
+}
+=== src/b.rs
+#[derive(Validate)]
+#[validate(custom(function = "crate::a::take"))]
+pub struct Conf;
+
+#[derive(Validate)]
+pub struct Other {
+    #[fill("crate::a::take", message = "take")]
+    pub size: u8,
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+>>> src/b.rs
+#[derive(Validate)]
+#[validate(custom(function = "crate::c::take"))]
+pub struct Conf;
+
+#[derive(Validate)]
+pub struct Other {
+    #[fill("crate::c::take", message = "take")]
+    pub size: u8,
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take(size: &u8) -> bool {
+    *size > 1
+}
+
+##### an import in a macro that other crates have
+take: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod c;
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+pub fn stay() -> u8 {
+    2
+}
+
+#[macro_export]
+macro_rules! both {
+    () => {{
+        use $crate::a::{stay, take};
+        stay() + take()
+    }};
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+pub use crate::c::take;
+
+pub fn stay() -> u8 {
+    2
+}
+
+#[macro_export]
+macro_rules! both {
+    () => {{
+        use $crate::a::{stay, take};
+        stay() + take()
+    }};
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    1
+}
+
+##### a macro of a crate that shows the item under a path of its own
+take: kit/src/a.rs -> kit/src/c.rs
+=== Cargo.toml
+[workspace]
+members = ["kit", "app"]
+=== kit/Cargo.toml
+[package]
+name = "kit"
+version = "0.1.0"
+edition = "2021"
+=== kit/src/lib.rs
+pub mod a;
+pub mod c;
+=== kit/src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+pub fn stay() -> u8 {
+    2
+}
+=== kit/src/c.rs
+pub fn other() -> u8 {
+    3
+}
+=== app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+kit = { path = "../kit" }
+=== app/src/lib.rs
+#[doc(hidden)]
+pub mod __private {
+    pub use kit::a::{stay, take};
+}
+
+#[macro_export]
+macro_rules! both {
+    () => {
+        $crate::__private::take() + $crate::__private::stay()
+    };
+}
+>>> app/src/lib.rs
+#[doc(hidden)]
+pub mod __private {
+    pub use kit::a::stay;
+    pub use kit::c::take;
+}
+
+#[macro_export]
+macro_rules! both {
+    () => {
+        $crate::__private::take() + $crate::__private::stay()
+    };
+}
+>>> kit/src/a.rs
+pub fn stay() -> u8 {
+    2
+}
+>>> kit/src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    1
+}
+
+##### a variable has the name of the function
+port: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub fn listen(port: u16) -> u16 {
+    port + 1
+}
+
+pub fn port() -> u16 {
+    80
+}
+=== src/b.rs
+use crate::a::*;
+
+pub struct Net {
+    pub port: u16,
+}
+
+pub fn all(ports: &[u16]) -> Vec<Net> {
+    let nets = ports.iter().map(|port| Net { port: *port });
+    if let Some(port) = ports.first() {
+        println!("{port} {}", listen(*port));
+        println!("{port}", port = 3);
+    }
+    nets.collect()
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+pub fn listen(port: u16) -> u16 {
+    port + 1
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn port() -> u16 {
+    80
+}
+
+##### a macro that other crates have
+seven: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+#[macro_export]
+macro_rules! seven {
+    () => {
+        7
+    };
+}
+
+pub fn stay() -> u8 {
+    seven!()
+}
+=== src/b.rs
+use crate::seven;
+
+pub fn two() -> u8 {
+    seven!() + crate::seven!()
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+=== tests/t.rs
+#[test]
+fn it_is_seven() {
+    assert_eq!(shop::seven!(), 7);
+}
+>>> src/a.rs
+use crate::seven;
+
+pub fn stay() -> u8 {
+    seven!()
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+#[macro_export]
+macro_rules! seven {
+    () => {
+        7
+    };
+}
+
+##### a macro that is there for all that comes behind it
+seven: src/a.rs -> src/c.rs
+=== src/lib.rs
+#[macro_use]
+mod c;
+#[macro_use]
+mod a;
+pub mod b;
+=== src/a.rs
+macro_rules! seven {
+    () => {
+        7
+    };
+}
+
+pub fn stay() -> u8 {
+    seven!()
+}
+=== src/b.rs
+pub fn two() -> u8 {
+    seven!() + 1
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    seven!()
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+macro_rules! seven {
+    () => {
+        7
+    };
+}
+
+##### a macro behind those who use it gets an import
+seven: src/a.rs -> src/c.rs
+=== src/lib.rs
+#[macro_use]
+mod a;
+pub mod b;
+#[macro_use]
+mod c;
+=== src/a.rs
+macro_rules! seven {
+    () => {
+        7
+    };
+}
+
+pub fn stay() -> u8 {
+    2
+}
+=== src/b.rs
+pub fn two() -> u8 {
+    seven!() + 1
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+use crate::c::seven;
+
+pub fn two() -> u8 {
+    seven!() + 1
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+macro_rules! seven {
+    () => {
+        7
+    };
+}
+pub(crate) use seven;
+
+##### modules and imports in a macro
+take: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod c;
+
+cfg_if::cfg_if! {
+    if #[cfg(feature = "fast")] {
+        mod fast;
+        pub use fast::x;
+    } else {
+        mod slow;
+        pub use self::{a::{stay, take}, slow::x};
+    }
+}
+
+cfg_net! {
+    pub mod net;
+
+    pub fn all() -> u8 {
+        a::take()
+    }
+}
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+pub fn stay() -> u8 {
+    2
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+=== src/fast.rs
+use crate::a::take;
+
+pub fn x() -> u8 {
+    take()
+}
+=== src/slow.rs
+use crate::a::*;
+
+pub fn x() -> u8 {
+    take() + stay()
+}
+=== src/net.rs
+use crate::{take};
+
+pub fn y() -> u8 {
+    crate::a::take() + take()
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    2
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    1
+}
+>>> src/fast.rs
+use crate::c::take;
+
+pub fn x() -> u8 {
+    take()
+}
+>>> src/lib.rs
+pub mod a;
+pub mod c;
+
+cfg_if::cfg_if! {
+    if #[cfg(feature = "fast")] {
+        mod fast;
+        pub use fast::x;
+    } else {
+        mod slow;
+        pub use self::{a::stay, slow::x};
+        pub use crate::c::take;
+    }
+}
+
+cfg_net! {
+    pub mod net;
+
+    pub fn all() -> u8 {
+        c::take()
+    }
+}
+>>> src/net.rs
+use crate::{take};
+
+pub fn y() -> u8 {
+    crate::c::take() + take()
+}
+>>> src/slow.rs
+use crate::a::*;
+use crate::c::take;
+
+pub fn x() -> u8 {
+    take() + stay()
+}
+
+##### a module that is there for some builds cannot have it
+take: src/a.rs -> src/net.rs
+=== src/lib.rs
+pub mod a;
+
+cfg_net! {
+    pub mod net;
+}
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+=== src/net.rs
+pub fn y() -> u8 {
+    2
+}
+!!! src/net.rs is only there with `cfg_net!`, and what moves from src/a.rs is there without that too; nothing was written
+
+##### an item of `cfg_if!` has the condition of its branch
+name: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+cfg_if::cfg_if! {
+    if #[cfg(unix)] {
+        /// Its name.
+        pub fn name() -> u8 {
+            LIMIT
+        }
+
+        pub(crate) const LIMIT: u8 = 1;
+    }
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+#[cfg(unix)]
+use crate::a::name;
+
+#[cfg(unix)]
+pub fn go() -> u8 {
+    name()
+}
+>>> src/a.rs
+cfg_if::cfg_if! {
+    if #[cfg(unix)] {
+        pub(crate) const LIMIT: u8 = 1;
+    }
+}
+>>> src/b.rs
+#[cfg(unix)]
+use crate::a::LIMIT;
+
+pub fn other() -> u8 {
+    2
+}
+
+/// Its name.
+#[cfg(unix)]
+pub fn name() -> u8 {
+    LIMIT
+}
+>>> src/c.rs
+#[cfg(unix)]
+use crate::b::name;
+
+#[cfg(unix)]
+pub fn go() -> u8 {
+    name()
+}
+
+##### one of two functions in `cfg_if!`
+name: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+cfg_if::cfg_if! {
+    if #[cfg(unix)] {
+        /// Its name.
+        pub fn name() -> u8 {
+            1
+        }
+
+        pub fn other() {}
+    } else {
+        pub fn name() -> u8 {
+            2
+        }
+    }
+}
+
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+use crate::a::name;
+
+pub fn go() -> u8 {
+    name()
+}
+>>> src/a.rs
+#[cfg(unix)]
+pub use crate::b::name;
+
+cfg_if::cfg_if! {
+    if #[cfg(unix)] {
+        pub fn other() {}
+    } else {
+        pub fn name() -> u8 {
+            2
+        }
+    }
+}
+
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+/// Its name.
+#[cfg(unix)]
+pub fn name() -> u8 {
+    1
+}
+
+##### a method in `cfg_if!`
+name: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+cfg_if::cfg_if! {
+    if #[cfg(unix)] {
+        impl Shelf {
+            pub fn name(&self) -> usize {
+                self.items.len()
+            }
+
+            pub fn end(&self) {}
+        }
+    }
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+#[cfg(unix)]
+pub fn go(it: &crate::a::Shelf) -> usize {
+    it.name()
+}
+>>> src/a.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+cfg_if::cfg_if! {
+    if #[cfg(unix)] {
+        impl Shelf {
+            pub fn end(&self) {}
+        }
+    }
+}
+>>> src/b.rs
+#[cfg(unix)]
+use crate::a::Shelf;
+
+pub fn other() -> u8 {
+    2
+}
+
+#[cfg(unix)]
+impl Shelf {
+    pub fn name(&self) -> usize {
+        self.items.len()
+    }
+}
+
+##### the item has the star of an enum in its body
+next: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod kind;
+mod limit;
+=== src/kind.rs
+pub enum Kind {
+    One,
+    Two(u8),
+}
+=== src/limit.rs
+pub const LIMIT: u8 = 3;
+=== src/a.rs
+use crate::kind::Kind;
+use crate::limit::LIMIT;
+
+fn least() -> u8 {
+    0
+}
+
+pub fn next(kind: Kind, n: u8) -> u8 {
+    use Kind::*;
+    match (kind, n) {
+        (One, LIMIT) => 1,
+        (Two(it), _) => it + n,
+        _ => least(),
+    }
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use crate::kind::Kind;
+use crate::limit::LIMIT;
+
+pub(crate) fn least() -> u8 {
+    0
+}
+>>> src/b.rs
+use crate::kind::Kind;
+use crate::limit::LIMIT;
+use crate::a::least;
+
+pub fn other() {}
+
+pub fn next(kind: Kind, n: u8) -> u8 {
+    use Kind::*;
+    match (kind, n) {
+        (One, LIMIT) => 1,
+        (Two(it), _) => it + n,
+        _ => least(),
+    }
+}
+
+##### others have the star of an enum in their bodies
+num: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod user;
+=== src/a.rs
+pub enum Sub {
+    One,
+}
+
+pub fn num(_: Sub) -> u8 {
+    1
+}
+=== src/b.rs
+pub fn other() {}
+=== src/user.rs
+use crate::a::*;
+
+pub fn go() -> u8 {
+    use crate::a::Sub::*;
+    num(One)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        use Sub::*;
+        assert_eq!(num(One), 1);
+    }
+}
+>>> src/a.rs
+pub enum Sub {
+    One,
+}
+>>> src/b.rs
+use crate::a::Sub;
+
+pub fn other() {}
+
+pub fn num(_: Sub) -> u8 {
+    1
+}
+>>> src/user.rs
+use crate::a::*;
+use crate::b::num;
+
+pub fn go() -> u8 {
+    use crate::a::Sub::*;
+    num(One)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        use Sub::*;
+        assert_eq!(num(One), 1);
+    }
+}
+
+##### the enum of a star in a body moves
+Fixed: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod user;
+=== src/a.rs
+pub enum Fixed {
+    Inside(Sub),
+}
+
+pub enum Sub {
+    One,
+}
+=== src/b.rs
+pub fn other() {}
+=== src/user.rs
+use crate::a::{Fixed, Sub};
+
+pub fn go(it: Fixed) -> u8 {
+    use Fixed::*;
+    use Sub::*;
+    match it {
+        Inside(One) => 1,
+    }
+}
+>>> src/a.rs
+pub enum Sub {
+    One,
+}
+>>> src/b.rs
+use crate::a::Sub;
+
+pub fn other() {}
+
+pub enum Fixed {
+    Inside(Sub),
+}
+>>> src/user.rs
+use crate::a::Sub;
+use crate::b::Fixed;
+
+pub fn go(it: Fixed) -> u8 {
+    use Fixed::*;
+    use Sub::*;
+    match it {
+        Inside(One) => 1,
+    }
+}
+
+##### two stars for different builds in a body
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod fast;
+mod u;
+=== src/a.rs
+pub fn take(it: u8) -> u8 {
+    it
+}
+
+pub fn more() {}
+=== src/b.rs
+pub fn other() {}
+=== src/fast.rs
+pub fn take(_: u8) -> u8 {
+    0
+}
+=== src/u.rs
+pub fn go() -> u8 {
+    #[cfg(feature = "x")]
+    use crate::fast::*;
+    #[cfg(not(feature = "x"))]
+    use crate::a::*;
+    take(2)
+}
+>>> src/a.rs
+pub fn more() {}
+>>> src/b.rs
+pub fn other() {}
+
+pub fn take(it: u8) -> u8 {
+    it
+}
+>>> src/u.rs
+pub fn go() -> u8 {
+    #[cfg(feature = "x")]
+    use crate::fast::*;
+    #[cfg(not(feature = "x"))]
+    use crate::a::*;
+    #[cfg(not(feature = "x"))]
+    use crate::b::take;
+    take(2)
+}

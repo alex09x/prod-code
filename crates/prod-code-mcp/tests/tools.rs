@@ -7548,15 +7548,16 @@ mod tests {
         remote,
         &ws.root(),
         "code_move",
-        serde_json::json!({ "path": "src/operations.rs", "line": line_of("moved_conflicted"), "character": 12, "to": "src/conflicting_import.rs", "apply": true }),
+        serde_json::json!({ "path": "src/operations.rs", "line": line_of("moved_conflicted"), "character": 12, "to": "src/conflicting_import.rs" }),
     )
     .await;
-    let imported_conflict_error = imported_conflict
-        .map(|result| text_of(&result))
-        .unwrap_or_else(|error| format!("{error:#}"));
+    let imported_conflict =
+        text_of(&imported_conflict.expect("the method has the type by its path"));
     assert!(
-        imported_conflict_error.contains("target already binds `Widget`"),
-        "{imported_conflict_error}"
+        imported_conflict.contains(
+            "pub fn moved_conflicted() -> crate::model::Widget { crate::model::Widget { count: 17 } }"
+        ),
+        "{imported_conflict}"
     );
     assert_eq!(ws.read("src/operations.rs"), source_before_refusals);
     assert_eq!(
@@ -7567,30 +7568,22 @@ mod tests {
         remote,
         &ws.root(),
         "code_move",
-        serde_json::json!({ "path": "src/operations.rs", "line": line_of("moved_existing"), "character": 12, "to": "src/conflict.rs", "apply": true, "force": true }),
+        serde_json::json!({ "path": "src/operations.rs", "line": line_of("moved_existing"), "character": 12, "to": "src/conflict.rs" }),
     )
     .await;
-    let conflict_error = conflict
-        .map(|result| text_of(&result))
-        .unwrap_or_else(|error| format!("{error:#}"));
-    assert!(
-        conflict_error.contains("target declares a type named `Widget`"),
-        "{conflict_error}"
-    );
+    // Another type has the name there, and the `impl` says which one it is for.
+    let conflict = text_of(&conflict.expect("the type has a path"));
+    let block = "+impl crate::model::Widget {\n";
+    assert!(conflict.contains(block), "{conflict}");
     let unverified = execute_tool(
         remote,
         &ws.root(),
         "code_move",
-        serde_json::json!({ "path": "src/operations.rs", "line": line_of("moved_existing"), "character": 12, "to": "src/unverified.rs", "apply": true, "force": true }),
+        serde_json::json!({ "path": "src/operations.rs", "line": line_of("moved_existing"), "character": 12, "to": "src/unverified.rs" }),
     )
     .await;
-    let unverified_error = unverified
-        .map(|result| text_of(&result))
-        .unwrap_or_else(|error| format!("{error:#}"));
-    assert!(
-        unverified_error.contains("target contains an inherent impl for `Widget`"),
-        "{unverified_error}"
-    );
+    let unverified = text_of(&unverified.expect("the type has a path"));
+    assert!(unverified.contains(block), "{unverified}");
     assert_eq!(ws.read("src/operations.rs"), source_before_refusals);
     assert_eq!(ws.read("src/conflict.rs"), conflict_source);
     assert_eq!(ws.read("src/unverified.rs"), unverified_source);
@@ -7608,7 +7601,8 @@ mod tests {
     assert!(!now.contains("fn moved_existing"), "{now}; {text}");
     let now_sibling = ws.read("src/sibling.rs");
     assert!(
-        now_sibling.contains("impl crate::model::Widget"),
+        now_sibling.contains("use crate::model::Widget;")
+            && now_sibling.contains("#[allow(dead_code)]\nimpl Widget {"),
         "{now_sibling}; {text}"
     );
     assert!(
@@ -7661,7 +7655,7 @@ mod tests {
     let relative_import = ws.read("src/relative_import.rs");
     assert!(!ws.read("src/operations.rs").contains("fn moved_relative"));
     assert!(
-        relative_import.contains("impl crate::model::Widget"),
+        relative_import.contains("impl Widget {"),
         "{relative_import}; {text}"
     );
     assert_eq!(
@@ -7683,10 +7677,7 @@ mod tests {
     let now = ws.read("src/operations.rs");
     assert!(!now.contains("fn moved_back"), "{now}; {text}");
     let now_model = ws.read("src/model.rs");
-    assert!(
-        now_model.contains("impl crate::model::LocalWidget"),
-        "{now_model}"
-    );
+    assert!(now_model.contains("impl LocalWidget {"), "{now_model}");
     assert!(
         now_model.contains("pub fn moved_back() -> u32"),
         "{now_model}"
@@ -7710,7 +7701,7 @@ mod tests {
     assert!(!now.contains("fn moved_created"), "{now}; {text}");
     let new_sibling = ws.read("src/new_sibling.rs");
     assert!(
-        new_sibling.contains("impl crate::model::Widget"),
+        new_sibling.contains("impl Widget {"),
         "{new_sibling}; {text}"
     );
     assert!(
@@ -7718,10 +7709,15 @@ mod tests {
         "{new_sibling}"
     );
     assert!(
-        !new_sibling.contains("use crate::model::Widget;"),
+        new_sibling.contains("use crate::model::Widget;"),
         "{new_sibling}"
     );
-    assert!(ws.read("src/lib.rs").contains("pub mod new_sibling;"));
+    // Nobody names the module of a method.
+    let library = ws.read("src/lib.rs");
+    assert!(
+        library.lines().any(|it| it == "mod new_sibling;"),
+        "{library}"
+    );
 
     run_fixture("after-new-target");
 }

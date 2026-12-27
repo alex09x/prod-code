@@ -74,6 +74,9 @@ async fn serve(arena_limit_applied: Option<bool>) -> Result<()> {
         Some(false) => tracing::warn!("failed to set the glibc allocator arena limit"),
         None => {}
     }
+    if let Some(limit) = prod_code_gateway::open_files::raise_limit() {
+        tracing::info!(limit, "raised the limit of open files");
+    }
     let cli = ServerCli::parse_with_config()?;
     tracing::info!(rust_server = ?cli.rust_server, "Rust server");
     prod_code_gateway::run(cli).await

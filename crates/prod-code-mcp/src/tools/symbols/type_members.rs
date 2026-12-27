@@ -69,14 +69,7 @@ pub(crate) async fn type_members(
     let types = symbol_search_across_projects(remote, root, type_name, hint, 50)
         .await
         .unwrap_or_default();
-    if types.iter().any(|hit| {
-        hit.path.extension().is_some_and(|ext| ext == "rs")
-            && bare_symbol_name(&hit.name).eq_ignore_ascii_case(type_name)
-            && matches!(hit.kind, "Module" | "Namespace")
-    }) && !types.iter().any(|hit| {
-        bare_symbol_name(&hit.name).eq_ignore_ascii_case(type_name)
-            && matches!(hit.kind, "Struct" | "Class" | "Enum" | "Interface")
-    }) {
+    if super::exact::names_module(&types, type_name, hint) {
         return Ok(Vec::new());
     }
     let mut files: Vec<std::path::PathBuf> = Vec::new();

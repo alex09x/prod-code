@@ -11,15 +11,23 @@
 //! Syntax and original byte ranges for Rust moves. Syntax never supplies crate identity.
 
 use anyhow::{Context, Result};
-use ra_ap_syntax::ast::{HasName, HasVisibility};
-use ra_ap_syntax::{AstNode, Edition, SourceFile, SyntaxNode, ast};
+use ra_ap_syntax::{AstNode, Edition, SourceFile, SyntaxKind, SyntaxNode, ast};
 use std::{ops::Range, path::Path};
 
+mod conditions;
 mod configuration;
+mod modules;
 mod paths;
-pub(crate) use configuration::{Condition, active_path_literals, condition_at, scope_condition};
+mod truth;
+mod unwrapped;
+pub(crate) use conditions::{
+    are_apart, exclude, is_never, of as condition_of, opposite, without_implied,
+};
+pub(crate) use configuration::{Condition, active_path_literals, condition_at};
+pub(crate) use modules::{Declaration, Part, declaration, declaration_in, declarations, parts};
+pub(super) use paths::in_visibility;
 pub(crate) use paths::rebase_super;
-pub(super) use paths::{grouped_self, in_visibility};
+pub(crate) use unwrapped::{Unwrapped, is_known, macro_of, unwrapped};
 
 pub(crate) fn edition(file: &Path) -> Edition {
     for dir in file.ancestors().skip(1) {
@@ -64,38 +72,9 @@ pub(crate) fn edition(file: &Path) -> Edition {
 }
 
 pub(crate) fn parse(text: &str, edition: Edition) -> SourceFile {
-    SourceFile::parse(text, edition).tree()
-}
-
-pub(crate) fn impl_header_for_owner(
-    text: &str,
-    (impl_start, impl_open): (usize, usize),
-    owner: &str,
-    qualified_owner: &str,
-    edition: Edition,
-) -> Option<String> {
-    let source = parse(text, edition);
-    let implementation = source
-        .syntax()
-        .descendants()
-        .filter_map(ast::Impl::cast)
-        .find(|implementation| {
-            implementation
-                .impl_token()
-                .is_some_and(|token| usize::from(token.text_range().start()) == impl_start)
-        })?;
-    let self_type = implementation.self_ty()?;
-    let path_type = ast::PathType::cast(self_type.syntax().clone())?;
-    let path = path_type.path()?;
-    let owner_name = path.segments().last()?.name_ref()?;
-    if owner_name.text() != owner {
-        return None;
-    }
-    let path_start = range(path.syntax()).start.checked_sub(impl_start)?;
-    let owner_end = range(owner_name.syntax()).end.checked_sub(impl_start)?;
-    let mut header = text.get(impl_start..=impl_open)?.to_string();
-    header.replace_range(path_start..owner_end, qualified_owner);
-    Some(header)
+    // The parser takes the mark for code, and no attribute of the file counts behind that.
+    let plain = text.strip_prefix(BOM).map(|it| format!("   {it}"));
+    SourceFile::parse(plain.as_deref().unwrap_or(text), edition).tree()
 }
 
 pub(crate) fn range(node: &SyntaxNode) -> Range<usize> {
@@ -103,52 +82,128 @@ pub(crate) fn range(node: &SyntaxNode) -> Range<usize> {
     usize::from(r.start())..usize::from(r.end())
 }
 
-pub(crate) fn item_at(text: &str, line: u32, edition: Edition) -> Option<SyntaxNode> {
+/// The item whose name is on this line, and is `name` when somebody knows it: one line can have a trait
+/// and its functions.
+pub(crate) fn item_at(
+    text: &str,
+    line: u32,
+    name: Option<&str>,
+    edition: Edition,
+) -> Option<SyntaxNode> {
     let start = crate::signature::offset_of(text, line, 1)?;
     let end = text[start..].find('\n').map_or(text.len(), |n| start + n);
-    parse(text, edition)
+    unwrapped(text, edition)
+        .tree
         .syntax()
         .descendants()
         .filter(|n| ast::Item::can_cast(n.kind()) && range(n).start <= end && range(n).end > start)
         // Native symbols start at the declaration name, possibly after split visibility.
         .filter(|n| {
-            n.children().find_map(ast::Name::cast).is_some_and(|name| {
-                let r = range(name.syntax());
-                r.start >= start && r.start <= end
+            n.children().find_map(ast::Name::cast).is_some_and(|own| {
+                let r = range(own.syntax());
+                let is_it = name.is_none_or(|name| own.text() == name);
+                is_it && r.start >= start && r.start <= end
             })
         })
         .min_by_key(|n| range(n).len())
 }
 
-/// The name and 1-based line span of the declaration at `line:col` of `text` as it is now, read
-/// from the syntax alone. The analyzer's outline can describe the file as it was before an
-/// earlier move; this is what the planner falls back on when the outline disagrees with the text.
-pub(crate) fn declaration_span_at(
+/// The item at `line:col`: the one with its name there, or else the smallest one around that place.
+fn item_around(
     text: &str,
-    line: u32,
-    col: u32,
+    (line, col): (u32, u32),
     edition: Edition,
-) -> Option<(String, u32, u32)> {
+) -> Option<(SyntaxNode, bool)> {
     let at = crate::signature::offset_of(text, line, col)?;
-    let line_of = |offset: usize| text[..offset].bytes().filter(|b| *b == b'\n').count() as u32 + 1;
-    let node = parse(text, edition)
-        .syntax()
-        .descendants()
-        .filter(|n| ast::Item::can_cast(n.kind()) && range(n).start <= at && at <= range(n).end)
-        .filter(|n| n.children().find_map(ast::Name::cast).is_some())
-        .min_by_key(|n| range(n).len())?;
-    let name = node.children().find_map(ast::Name::cast)?;
-    let end = range(&node).end.saturating_sub(1).max(range(&node).start);
-    Some((
-        name.text().to_string(),
-        line_of(range(name.syntax()).start),
-        line_of(end),
-    ))
+    let name = |node: &SyntaxNode| Some(range(node.children().find_map(ast::Name::cast)?.syntax()));
+    let tree = unwrapped(text, edition).tree;
+    let items = tree.syntax().descendants();
+    let items = items.filter(|it| ast::Item::can_cast(it.kind()) && name(it).is_some());
+    let items: Vec<SyntaxNode> = items.collect();
+    let is_named = |it: &&SyntaxNode| name(it).is_some_and(|it| it.contains(&at));
+    if let Some(node) = items.iter().find(is_named) {
+        return Some((node.clone(), true));
+    }
+    let around = items.into_iter();
+    let around = around.filter(|it| range(it).start <= at && at <= range(it).end);
+    Some((around.min_by_key(|it| range(it).len())?, false))
 }
 
-pub(crate) fn item_start(text: &str, line: u32, edition: Edition) -> u32 {
-    item_at(text, line, edition).map_or(line, |node| {
-        text[..range(&node).start]
+/// The macro whose call has the place, `bitflags` for one in `bitflags! { struct Options { .. } }`.
+pub(super) fn call_at(text: &str, at: usize, edition: Edition) -> Option<String> {
+    let tree = unwrapped(text, edition).tree;
+    let mut calls = tree.syntax().descendants().filter_map(ast::MacroCall::cast);
+    let call = calls.find(|it| {
+        let tokens = it.token_tree();
+        tokens.is_some_and(|it| range(it.syntax()).contains(&at))
+    });
+    Some(call?.path()?.syntax().text().to_string())
+}
+
+/// The name and the first and last line of the declaration at `line:col` of `text` as it is now, by the
+/// syntax alone, and whether its name is there. The outline of the analyzer can describe the file as it
+/// was before an earlier move.
+pub(crate) fn declaration_span_at(
+    text: &str,
+    place: (u32, u32),
+    edition: Edition,
+) -> Option<((String, u32, u32), bool)> {
+    let line_of = |offset: usize| text[..offset].bytes().filter(|b| *b == b'\n').count() as u32 + 1;
+    let (node, is_named) = item_around(text, place, edition)?;
+    let name = node.children().find_map(ast::Name::cast)?;
+    let end = range(&node).end.saturating_sub(1).max(range(&node).start);
+    let lines = (line_of(range(name.syntax()).start), line_of(end));
+    Some(((name.text().to_string(), lines.0, lines.1), is_named))
+}
+
+/// Where the item starts with the comments that are about it. The tree gives it one that stands behind
+/// other code, too, and in a file with CRLF those above a blank line.
+pub(crate) fn start_of(text: &str, item: &SyntaxNode) -> usize {
+    let mut start = range(item).start;
+    let leading = item
+        .children_with_tokens()
+        .map_while(|it| it.into_token())
+        .take_while(|it| it.kind().is_trivia());
+    let mut is_behind_code = false;
+    for token in leading {
+        let span: Range<usize> = token.text_range().into();
+        match token.kind() == SyntaxKind::COMMENT {
+            true => {
+                let above = text[line_start(text, span.start)..span.start].trim();
+                is_behind_code = !above.is_empty();
+                if is_behind_code {
+                    start = span.end;
+                }
+            }
+            false => {
+                let is_blank = token.text().matches('\n').count() > 1;
+                if is_behind_code || is_blank {
+                    start = span.end;
+                }
+                is_behind_code = false;
+            }
+        }
+    }
+    start
+}
+
+/// Where the `impl` whose word is at `at` starts, with its attributes and comments.
+pub(crate) fn start_of_impl(text: &str, at: usize) -> usize {
+    let tree = unwrapped(text, Edition::CURRENT).tree;
+    let mut all = tree.syntax().descendants().filter_map(ast::Impl::cast);
+    let own = all.find(|it| {
+        let word = it.impl_token();
+        word.is_some_and(|it| usize::from(it.text_range().start()) == at)
+    });
+    own.map_or(at, |it| start_of(text, it.syntax()))
+}
+
+const BOM: char = '\u{feff}';
+
+/// The line on which the item starts, with its comments.
+pub(crate) fn item_start(text: &str, line: u32, name: Option<&str>, edition: Edition) -> u32 {
+    item_at(text, line, name, edition).map_or(line, |node| {
+        text[..start_of(text, &node)]
             .bytes()
             .filter(|b| *b == b'\n')
             .count() as u32
@@ -156,23 +211,23 @@ pub(crate) fn item_start(text: &str, line: u32, edition: Edition) -> u32 {
     })
 }
 
-pub(crate) fn public(text: &str, line: u32, edition: Edition) -> bool {
-    visibility(text, line, edition).is_some()
-}
-
-/// `pub`, or `pub(crate)`, of the item on this line.
-pub(crate) fn visibility(text: &str, line: u32, edition: Edition) -> Option<String> {
-    let item = item_at(text, line, edition)?;
+/// `pub`, or `pub(crate)`, of an item.
+pub(crate) fn visibility(item: &SyntaxNode) -> Option<String> {
     let visibility = item.children().find_map(ast::Visibility::cast)?;
     Some(visibility.syntax().text().to_string())
 }
 
-/// The visibility of the module that is declared at `start`.
-pub(crate) fn module_visibility(text: &str, start: usize, edition: Edition) -> Option<String> {
-    let source = parse(text, edition);
-    let mut modules = source.syntax().descendants().filter_map(ast::Module::cast);
-    let module = modules.find(|it| range(it.syntax()).start == start)?;
-    Some(module.visibility()?.syntax().text().to_string())
+/// The same for the one at `line:col`.
+pub(crate) fn visibility_at(text: &str, place: (u32, u32), edition: Edition) -> Option<String> {
+    visibility(&item_around(text, place, edition)?.0)
+}
+
+/// Whether what is declared at `line:col` belongs to an `impl`.
+pub(crate) fn is_in_impl(text: &str, place: (u32, u32), edition: Edition) -> bool {
+    let item = item_around(text, place, edition);
+    let list = item.and_then(|(it, _)| it.parent());
+    let around = list.and_then(|it| it.parent());
+    around.is_some_and(|it| ast::Impl::can_cast(it.kind()))
 }
 
 /// The current planner cuts whole lines so reference coordinates below the cut remain exact.
@@ -183,15 +238,11 @@ pub(crate) fn ensure_whole_lines(
     name: &str,
     edition: Edition,
 ) -> Result<()> {
-    let node =
-        item_at(text, line, edition).context("selected declaration has no Rust syntax node")?;
-    anyhow::ensure!(
-        node.children()
-            .find_map(ast::Name::cast)
-            .is_some_and(|n| n.text() == name),
-        "selected syntax and analyzer declaration differ; nothing was written"
-    );
-    let span = range(&node);
+    let node = item_at(text, line, Some(name), edition);
+    let node = node.with_context(|| {
+        format!("`{name}` is not declared on line {line} of the file; nothing was written")
+    })?;
+    let span = start_of(text, &node)..range(&node).end;
     let prefix = &text[line_start(text, span.start)..span.start];
     let tail = &text[span.end
         ..text[span.end..]
@@ -199,83 +250,21 @@ pub(crate) fn ensure_whole_lines(
             .map_or(text.len(), |n| span.end + n)];
     anyhow::ensure!(
         prefix.trim().is_empty() && (tail.trim().is_empty() || tail.trim_start().starts_with("//")),
-        "whole-line item move would remove neighboring syntax; nothing was written"
+        "`{name}` shares a line with other code, which would go along with it. Give them lines of \
+         their own first (`cargo fmt` does); nothing was written"
     );
     Ok(())
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct Declaration {
-    pub name: String,
-    pub span: Range<usize>,
-    pub name_at: usize,
-    pub path: Option<String>,
-    pub cfg_paths: Vec<String>,
-    pub unresolvable_path: bool,
-    pub condition: Condition,
-    pub inline: Option<Range<usize>>,
-}
-
-/// Only immediate module children of this lexical scope, never a nested same-name match.
-pub(crate) fn declarations(text: &str, scope: Range<usize>, edition: Edition) -> Vec<Declaration> {
-    let tree = parse(text, edition);
-    let container = tree.syntax().descendants().find(|n| {
-        range(n) == scope
-            && (ast::SourceFile::can_cast(n.kind()) || ast::ItemList::can_cast(n.kind()))
-    });
-    let Some(container) = container else {
-        return Vec::new();
-    };
-    container
-        .children()
-        .filter_map(ast::Module::cast)
-        .filter_map(|module| {
-            let name = module.name()?;
-            let metadata = configuration::module(&module);
-            Some(Declaration {
-                name: name.text().to_string(),
-                span: range(module.syntax()),
-                name_at: range(name.syntax()).start,
-                path: metadata.path,
-                cfg_paths: metadata.alternatives,
-                unresolvable_path: metadata.unresolved,
-                condition: metadata.condition,
-                inline: module.item_list().map(|items| range(items.syntax())),
-            })
-        })
-        .collect()
-}
-
-pub(crate) fn declaration(text: &str, name: &str) -> Option<(usize, usize, String)> {
-    declaration_in(text, name, Edition::CURRENT)
-}
-
-pub(crate) fn declaration_in(
-    text: &str,
-    name: &str,
-    edition: Edition,
-) -> Option<(usize, usize, String)> {
-    let decl = declarations(text, 0..text.len(), edition)
-        .into_iter()
-        .find(|d| d.name == name && d.inline.is_none())?;
-    let end = line_end(text, decl.span.end);
-    let start = line_start(text, decl.span.start);
-    let start = if text[start..decl.span.start].trim().is_empty() {
-        start
-    } else {
-        decl.span.start
-    };
-    Some((
-        start,
-        end,
-        text[line_start(text, decl.name_at)..end]
-            .trim_end()
-            .to_string(),
-    ))
-}
-
 pub(crate) fn line_start(text: &str, at: usize) -> usize {
-    text[..at].rfind('\n').map_or(0, |n| n + 1)
+    let first = || text.len() - without_mark(text).len();
+    let at = text.floor_char_boundary(at);
+    text[..at].rfind('\n').map_or_else(first, |n| n + 1).min(at)
+}
+
+/// `text` behind the mark that some editors write at the start of a file.
+pub(crate) fn without_mark(text: &str) -> &str {
+    text.strip_prefix(BOM).unwrap_or(text)
 }
 
 pub(crate) fn line_end(text: &str, at: usize) -> usize {
@@ -287,6 +276,23 @@ pub(crate) fn line_end(text: &str, at: usize) -> usize {
     } else {
         at
     }
+}
+
+/// Where something new goes behind what ends at `at`: a comment on the same line belongs to that.
+pub(crate) fn behind_remark(text: &str, at: usize) -> usize {
+    let rest = text[at..].split(['\r', '\n']).next().unwrap_or_default();
+    let remark = rest.trim();
+    let is_closed = || remark.find("*/").is_some_and(|it| it + 2 == remark.len());
+    let is_one =
+        remark.is_empty() || remark.starts_with("//") || (remark.starts_with("/*") && is_closed());
+    if is_one { at + rest.len() } else { at }
+}
+
+/// Where an item starts, without the comments above it.
+pub(crate) fn behind_comments(item: &SyntaxNode) -> usize {
+    let mut parts = item.children_with_tokens();
+    let first = parts.find(|it| !it.kind().is_trivia());
+    first.map_or(range(item).start, |it| it.text_range().start().into())
 }
 
 pub(crate) fn read(file: &Path) -> Result<String> {

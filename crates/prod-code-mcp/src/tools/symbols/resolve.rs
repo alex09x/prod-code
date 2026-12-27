@@ -24,7 +24,7 @@ use super::unindexed::{
     find_loaded_unindexed_declarations, find_unindexed_declarations, unindexed_declarations,
     unindexed_members,
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::net::SocketAddr;
 use std::path::Path;
 
@@ -87,7 +87,9 @@ pub(crate) async fn resolve_symbol_ties(
             }
             Err(_) => Vec::new(),
         };
-        if !members.is_empty() {
+        // `port::parse` can be a function beside the type `Port`.
+        let is_exact = |hit: &SymbolHit| super::exact::qualifier_is_exact(hit, qualifiers);
+        if members.iter().any(is_exact) {
             members
         } else {
             let mut hits =
@@ -122,6 +124,9 @@ pub(crate) async fn resolve_symbol_ties(
                     .into_iter()
                     .filter(|hit| super::reexport::reexported_as(root, hit, qualifiers, name))
                     .collect();
+            }
+            if eligible.iter().any(is_exact) {
+                eligible.retain(is_exact);
             }
             if !eligible.is_empty() {
                 eligible
@@ -409,22 +414,6 @@ pub(crate) async fn resolve_symbol_or_module(
     hint: Option<&Path>,
 ) -> Result<SymbolHit> {
     one_symbol(remote, root, symbol, hint, Modules::Count).await
-}
-
-/// [`resolve_symbol_or_module`] for a move out of a file. In a script that takes what is at the top:
-/// several declarations of one name there are one item, and a member is none.
-pub(crate) async fn resolve_symbol_to_move(
-    remote: SocketAddr,
-    root: &Path,
-    symbol: &str,
-    hint: Option<&Path>,
-) -> Result<SymbolHit> {
-    let (_, found) = resolve_symbol_ties(remote, root, symbol, hint, Modules::Count).await?;
-    match super::top_of_script::item(&found) {
-        Some(hit) => Ok(hit),
-        None if found.len() > 1 => Err(ambiguous_candidates_error(root, symbol, &found)),
-        None => found.into_iter().next().context("no candidate"),
-    }
 }
 
 async fn one_symbol(

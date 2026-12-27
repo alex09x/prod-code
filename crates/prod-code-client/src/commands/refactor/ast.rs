@@ -188,7 +188,7 @@ pub async fn run_move_cli(
     remote: SocketAddr,
     symbol: String,
     to: String,
-    path: Option<String>,
+    from: Option<(String, Option<u32>)>,
     verify: Option<String>,
     apply: bool,
     force: bool,
@@ -197,7 +197,23 @@ pub async fn run_move_cli(
     let root = find_workspace_root(&cwd).unwrap_or_else(|| cwd.clone());
     let mut args =
         serde_json::json!({ "symbol": symbol, "to": to, "apply": apply, "force": force });
-    if let Some(path) = path {
+    if let Some((path, line)) = from {
+        if let Some(line) = line {
+            let file = crate::workspace::typed_path(std::path::Path::new(&path));
+            let text = std::fs::read_to_string(&file)
+                .with_context(|| format!("cannot read {}", file.display()))?;
+            let name = symbol.rsplit("::").next().unwrap_or(&symbol);
+            let place = text
+                .lines()
+                .nth((line as usize).saturating_sub(1))
+                .and_then(|it| Some(it[..it.find(name)?].encode_utf16().count() + 1));
+            let column =
+                place.with_context(|| format!("line {line} of {path} does not have `{name}`"))?;
+            // The place says which one it is.
+            args = serde_json::json!({
+                "line": line, "character": column, "to": args["to"], "apply": apply, "force": force,
+            });
+        }
         args["path"] = serde_json::Value::String(path);
     }
     if let Some(verify) = verify {

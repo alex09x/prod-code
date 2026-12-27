@@ -16,6 +16,7 @@ use anyhow::{Context, Result};
 
 use crate::move_item::{add_import, drop_import, rust_syntax};
 
+use super::imports::tidied;
 use super::syntax::*;
 use super::types::*;
 
@@ -95,6 +96,7 @@ pub async fn move_module(
         }
         by_file.entry(path).or_default().push((l, c));
     }
+    let mut users = Vec::new();
     for (path, mut positions) in by_file {
         // Skipped, its paths would still name the old module (#446).
         let text = std::fs::read_to_string(&path).with_context(|| {
@@ -105,6 +107,7 @@ pub async fn move_module(
             )
         })?;
         let owners = plan.graph.owners(&path, None)?;
+        users.extend(owners.iter().cloned());
         let caller = &owners[0];
         let destinations: Vec<_> = plan
             .transfers
@@ -137,12 +140,9 @@ pub async fn move_module(
                 unmatched.push(format!("{site} ({why})"));
                 continue;
             }
-            if let Some(rewritten) = super::imports::rewrite_reference(
-                &out,
-                offset,
-                &new_path,
-                rust_syntax::edition(&caller.root),
-            ) {
+            if let Some(rewritten) =
+                super::imports::rewrite_reference(&out, offset, &new_path, caller.edition)
+            {
                 out = rewritten;
                 qualified += 1;
                 continue;
@@ -183,7 +183,7 @@ pub async fn move_module(
     }
 
     // The declaration leaves the old parent and arrives in the new one.
-    super::declarations::transfer(&plan, &mut texts, &name)?;
+    super::declarations::transfer(&plan, &mut texts, &name, &users)?;
 
     // The moved files, at their new paths; `super::` in the module's own file meant the old
     // parent.
@@ -218,7 +218,7 @@ pub async fn move_module(
                     &text,
                     &from.segments,
                     depth,
-                    rust_syntax::edition(&plan.transfers[0].old.root),
+                    plan.transfers[0].old.edition,
                 )?
             } else {
                 (text, 0)
@@ -233,10 +233,11 @@ pub async fn move_module(
         } else {
             text
         };
-        rewritten.insert(new.clone(), text);
+        rewritten.insert(new.clone(), tidied(old, text));
         removed.push(display(root, old));
     }
     for (path, text) in texts {
+        let text = tidied(&path, text);
         let path = moved_to(&path).unwrap_or(path);
         rewritten.entry(path).or_insert(text);
     }

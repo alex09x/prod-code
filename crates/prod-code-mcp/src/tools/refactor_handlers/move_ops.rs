@@ -49,6 +49,12 @@ pub(crate) async fn handle_move(
          check` with `[rust] runner = \"cargo\"`) and is for Rust files; the analyzer's check of \
          the result is reported without it"
     );
+    if let Some(symbol) = args.get("symbol").and_then(|it| it.as_str())
+        && ext == "rs"
+    {
+        let place = (line, character);
+        crate::move_item::ensure_named(workspace_root, &file_path, place, symbol)?;
+    }
     let mut moved = crate::move_item::move_item(
         remote,
         workspace_root,
@@ -61,7 +67,7 @@ pub(crate) async fn handle_move(
     )
     .await?;
     refuse_incomplete(apply, &moved.unmatched)?;
-    if moved.unchecked.is_some() {
+    if moved.unchecked.is_some() && !moved.applied {
         return Ok(McpToolCallResult::error(moved.render(6000)));
     }
     let gate = if verify {

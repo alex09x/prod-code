@@ -18,7 +18,7 @@
 pub mod callers;
 pub mod decl;
 mod edits;
-mod entries;
+pub(crate) mod entries;
 pub mod execute;
 mod finish;
 pub mod go_imports;

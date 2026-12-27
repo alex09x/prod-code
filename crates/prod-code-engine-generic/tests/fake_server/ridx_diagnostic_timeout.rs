@@ -82,3 +82,52 @@ async fn a_pull_ridx_gave_up_on_is_reported_as_out_of_time() {
     assert!(message.contains("ridx had none after 90 s"), "{message}");
     assert!(message.contains("No validation result"), "{message}");
 }
+
+/// The library does not compile, so the compiler never gets to the test. The answer took as long as
+/// the caller had, 110 seconds for a move.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_target_behind_a_broken_crate_is_not_waited_for() {
+    let (dir, script) = workspace();
+    std::fs::create_dir(dir.path().join("tests")).unwrap();
+    let manifest = "[package]\nname = \"shop\"\n";
+    std::fs::write(dir.path().join("Cargo.toml"), manifest).unwrap();
+    let mut config = ridx_config(
+        &script,
+        json!({"ridx/status": 2, "textDocument/diagnostic": 1}),
+    );
+    config.env.insert("FAKE_SILENT_PULL".into(), "1".into());
+    let missing = json!([{ "package": "shop", "target": "t", "kind": "test", "tests": false,
+        "reason": "dependency", "needs": ["shop"] }]);
+    let root = json!({ "root": "/w", "indexed": true, "building": false, "notIndexed": missing });
+    let status = json!({ "roots": [root] });
+    config
+        .env
+        .insert("FAKE_RIDX_STATUS".into(), status.to_string());
+    let engine = GenericLspEngine::spawn(dir.path(), config).await.unwrap();
+    let ask = async |file: &str, wait: u64| {
+        let root = dir.path().canonicalize().unwrap();
+        let uri = format!("file://{}/{file}", root.display());
+        open_late_clean(&engine, &uri).await;
+        let answer = engine.ridx_diagnostics_within(&uri, Duration::from_secs(wait));
+        let error = answer.await.expect("versioned Rust diagnostics");
+        format!("{:#}", error.expect_err("no diagnostics"))
+    };
+    let of_test = tokio::time::timeout(Duration::from_secs(20), ask("tests/t.rs", 90));
+    let of_test = of_test.await.expect("an answer long before that time");
+    let why = "no data for the test `t` of shop (shop does not compile), and the compiler does not";
+    assert!(of_test.contains(why), "{of_test}");
+    // The library itself is compiled, and yet has no answer while the test is open.
+    let of_library = tokio::time::timeout(Duration::from_secs(20), ask("src/a.rs", 90));
+    let of_library = of_library.await.expect("an answer long before that time");
+    let why = "the compiler does not get to tests/t.rs; no text has an answer while that is open";
+    assert!(of_library.contains(why), "{of_library}");
+    let root = dir.path().canonicalize().unwrap();
+    let closed =
+        json!({ "textDocument": { "uri": format!("file://{}/tests/t.rs", root.display()) } });
+    engine
+        .send_notification("textDocument/didClose", closed)
+        .await
+        .unwrap();
+    let of_library = ask("src/a.rs", 4).await;
+    assert!(of_library.contains("Timeout waiting"), "{of_library}");
+}

@@ -20,19 +20,6 @@ pub(crate) fn in_visibility(path: &ast::Path) -> bool {
         .any(|n| ast::Visibility::can_cast(n.kind()))
 }
 
-/// A grouped `self` leaf refers to its use-tree prefix, including `self as alias`.
-/// It is not the current module, unlike the head of `self::item`.
-pub(crate) fn grouped_self(path: &ast::Path) -> bool {
-    path.syntax()
-        .parent()
-        .and_then(ast::UseTree::cast)
-        .is_some_and(|tree| {
-            tree.syntax()
-                .parent()
-                .is_some_and(|n| ast::UseTreeList::can_cast(n.kind()))
-        })
-}
-
 /// Rebase only lexical paths escaping the moved subtree. Token trees, literals, comments
 /// and paths to nodes still inside the subtree retain their original bytes and scope.
 pub(crate) fn rebase_super(

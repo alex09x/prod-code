@@ -29,8 +29,9 @@ use crate::diagnostics::reexport::{
 use crate::diagnostics::types::DiagnosticsReport;
 use crate::session::LspSession;
 
-use super::baseline::{Before, close, open_texts};
+use super::baseline::{Before, as_edited, close, open_texts};
 use super::budget::{ValidationBudget, incomplete_report};
+use super::unreached::Unreached;
 
 pub(super) async fn validate_texts_single_engine(
     remote: SocketAddr,
@@ -103,7 +104,7 @@ pub(super) async fn validate_texts_single_engine(
         let baseline_budget = budget.baseline();
         if !baseline_last {
             baselines = before
-                .diagnostics(&mut checkout, root, &baseline_budget)
+                .diagnostics(&mut checkout, root, &baseline_budget, |_| true)
                 .await?;
         }
         for &i in &order {
@@ -160,9 +161,12 @@ pub(super) async fn validate_texts_single_engine(
         sources.insert(display(root, file), text.clone());
         proposed.push((i, file.clone(), uri));
     }
+    let also_texts = also_check.iter().zip(also_texts);
+    let also_texts = also_texts.map(|(file, text)| as_edited(file, text));
+    let also_texts: Vec<String> = also_texts.collect();
     // Opening also_check later can invalidate a snapshot of an edited file. Apply every
     // document write before starting any proposal query.
-    for (file, text) in also_check.iter().zip(also_texts) {
+    for (file, text) in also_check.iter().zip(&also_texts) {
         if !edits.iter().any(|(edited, _)| edited == file)
             && let Err(err) = budget
                 .run(
@@ -201,19 +205,12 @@ pub(super) async fn validate_texts_single_engine(
     // report. The same deadline covers edited files and unchanged callers.
     let mut reports = Vec::with_capacity(edits.len() + also_check.len());
     let mut checked = Vec::with_capacity(reports.capacity());
+    let mut unreached = Unreached::new(root);
     for file in edits.iter().map(|(f, _)| f).chain(also_check) {
-        let uri = session.uri_for(file)?;
         let shown = display(root, file);
-        let result = budget
-            .query(
-                &mut session,
-                file,
-                "textDocument/diagnostic",
-                serde_json::json!({"textDocument": {"uri": uri}}),
-                budget.diagnostic_for(file),
-            )
-            .await;
-        let result = match result {
+        let cap = budget.diagnostic_for(file);
+        let result = unreached.diagnostics(&mut session, file, (budget, cap));
+        let result = match result.await {
             Ok(result) => result,
             Err(err) => {
                 reports.push(match platform_exclusion_reason(file, &err) {
@@ -229,19 +226,30 @@ pub(super) async fn validate_texts_single_engine(
         budget.completed(1);
     }
     // Without this evidence the errors a file had before are reported with the new ones.
-    if baseline_last && checked.iter().any(|&i| !reports[i].items.is_empty()) {
+    let matters = |i: usize| match budget.with_warnings {
+        true => !reports[i].items.is_empty(),
+        false => reports[i].errors > 0,
+    };
+    if baseline_last && checked.iter().any(|&i| matters(i)) {
         close(session, "proposal", budget).await;
+        let edited = |file: &Path| edits.iter().any(|(edit, _)| edit == file);
+        // The lines of an edited file can stand in another one now, with the errors that they had.
+        let is_wanted = |file: &Path| {
+            let shown = display(root, file);
+            let mut own = checked.iter().filter(|&&i| reports[i].file == shown);
+            edited(file) || own.any(|&i| matters(i))
+        };
         if let Ok(mut checkout) = before.open(remote, root, hint, budget).await {
             baselines = before
-                .diagnostics(&mut checkout, root, &budget.baseline())
+                .diagnostics(&mut checkout, root, &budget.baseline(), is_wanted)
                 .await?;
             close(checkout, "baseline", budget).await;
         }
-        let edited = |file: &PathBuf| edits.iter().any(|(edit, _)| edit == file);
         let proposal = order.iter().map(|&i| (&edits[i].0, &edits[i].1));
-        let callers = also_check.iter().zip(also_texts);
+        let callers = also_check.iter().zip(&also_texts);
         let texts = proposal
             .chain(callers.filter(|(file, _)| !edited(file)))
+            .filter(|(file, _)| !unreached.has(file))
             .map(|(file, text)| (file.as_path(), text.as_str()));
         session = match open_texts(remote, root, hint, budget, "proposal", texts).await {
             Ok(session) => session,

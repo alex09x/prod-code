@@ -11,16 +11,14 @@
 //! `pub use a::*` shows what is in `a`. It is no use of an item there, so nothing tells that the
 //! item is no longer shown when it moves.
 
-mod scopes;
 mod sources;
 
-use super::imports::add_import;
+use super::needs::{Line, negated, with_lines_in};
 use super::ownership::{Graph, Owner};
-use super::rust_syntax::{self, line_start};
+use super::rust_syntax::{self, exclude, line_start, without_implied};
+use super::world::{Added, MACRO, Place, Use, World, attributes, is_condition, kinds};
 use ra_ap_syntax::{AstNode, ast};
-use scopes::{Scope, Use, attributes, is_condition, kinds};
-pub(super) use sources::Kept;
-use sources::{Place, Source, Taken, conditions, is_public};
+use sources::{Source, Taken, conditions};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::PathBuf;
@@ -31,12 +29,15 @@ pub(super) struct Moved<'m> {
     from: &'m [Owner],
     to: &'m [Owner],
     name: &'m str,
-    /// `pub`, or `pub(crate)`.
+    /// `pub`, or `pub(crate)`. Nothing for one that is private to its module and to those below.
     visibility: String,
     /// Those of its names.
     kinds: u8,
+    is_module: bool,
     /// `#[cfg(unix)]` in front of it.
     conditions: Vec<String>,
+    /// The module that it goes to, when that is new.
+    added: &'m [Added],
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -48,19 +49,41 @@ pub(super) struct Followed {
 }
 
 impl<'m> Moved<'m> {
-    /// The item that is declared at `line` of the `text` of its old file. `None` when only that file
-    /// can name it.
+    /// The item that is declared at `line` of the `text` of its old file. `None` for a private one, but
+    /// for that which has another beside it for the other builds: whoever names both goes on doing so.
+    #[cfg(test)]
     pub fn new(
         graph: &'m Graph,
         (from, to): (&'m [Owner], &'m [Owner]),
         name: &'m str,
         (text, line): (&str, u32),
     ) -> Option<Self> {
-        let edition = rust_syntax::edition(&from[0].root);
-        let visibility = rust_syntax::visibility(text, line, edition)?;
-        let item = ast::Item::cast(rust_syntax::item_at(text, line, edition)?)?;
+        Self::with(graph, (from, to), name, (text, line), (&[], &[]))
+    }
+
+    /// The same for an item that gets these conditions from its old module, and goes to a module that
+    /// is `added`.
+    pub fn with(
+        graph: &'m Graph,
+        (from, to): (&'m [Owner], &'m [Owner]),
+        name: &'m str,
+        (text, line): (&str, u32),
+        (more, added): (&[String], &'m [Added]),
+    ) -> Option<Self> {
+        let edition = from[0].edition;
+        let node = rust_syntax::item_at(text, line, Some(name), edition)?;
+        let visibility = rust_syntax::visibility(&node);
+        let item = ast::Item::cast(node)?;
+        let is_split = || {
+            let world = World::new(graph, BTreeMap::new(), &[]);
+            kinds(&item) != MACRO && world.has_other(&from[0], name, kinds(&item))
+        };
+        let visibility = visibility.or_else(|| is_split().then(String::new))?;
         let mut conditions = attributes(&item);
         conditions.retain(|it| is_condition(it));
+        let more = more.iter().filter(|it| !conditions.contains(it)).cloned();
+        let more: Vec<String> = more.collect();
+        conditions.extend(more);
         Some(Self {
             graph,
             from,
@@ -68,8 +91,20 @@ impl<'m> Moved<'m> {
             name,
             visibility,
             kinds: kinds(&item),
+            is_module: matches!(item, ast::Item::Module(_)),
             conditions,
+            added,
         })
+    }
+
+    /// Whether more than the old module and those below can name it.
+    pub fn is_open(&self) -> bool {
+        !self.visibility.is_empty()
+    }
+
+    /// Whether other crates can name it, as far as its own visibility goes.
+    pub fn is_public(&self) -> bool {
+        self.visibility == "pub"
     }
 
     /// Adds a line for the item to the modules that showed it by a star, in `texts`, which has the
@@ -78,65 +113,73 @@ impl<'m> Moved<'m> {
     /// the star would change.
     pub fn follow(&self, texts: &mut BTreeMap<PathBuf, String>, mut by_old: bool) -> Followed {
         let mut done = Followed::default();
-        let sources = self.sources(texts);
-        let mut wanting: Vec<(Place, &Use)> = Vec::new();
-        let has_twin = self.has_twin();
         // No other crate has one that is not `pub`, and in this one all who use it are known.
-        for source in sources.iter().filter(|_| self.visibility == "pub") {
-            for scope in &source.scopes {
-                let place = (source, scope);
-                let stars = scope.uses.iter().filter(|it| it.local.is_none());
-                for star in stars.filter(|it| is_public(it)) {
-                    if !self.leads_to_old(&sources, source, &star.path, 0) {
+        let sources = match self.is_public() {
+            true => self.sources(&World::new(self.graph, texts.clone(), self.added)),
+            false => Vec::new(),
+        };
+        let world = World::new(self.graph, texts.clone(), self.added);
+        let before = World::new(self.graph, BTreeMap::new(), &[]);
+        let mut wanting: Vec<(&Source, &Place, &Use)> = Vec::new();
+        let old = &self.from[0];
+        let has_twin = world.has_twin(old) || before.has_other(old, self.name, self.kinds);
+        for source in &sources {
+            for place in &source.places {
+                let stars = place.scope().uses.iter().filter(|it| it.local.is_none());
+                for star in stars.filter(|it| it.is_public()) {
+                    if !self.leads_to_old(&world, place, star) {
                         continue;
                     }
                     let conditions: Vec<&String> = conditions(&star.attributes).collect();
-                    let taken = self.taken(&sources, place, &conditions);
+                    let taken = self.taken(&world, (source, place), &conditions);
                     if taken == Taken::Surely
-                        || self.was_hidden(place, &conditions)
-                        || self.shows(&sources, place, &conditions, &mut Vec::new())
+                        || self.was_hidden(&before, place, &conditions)
+                        || self.shows(&world, place, &conditions)
                     {
                         continue;
                     }
                     // By another name of the module the star can bring another one in other builds.
                     let is_plain = star.path.is(&source.from) && !has_twin;
                     by_old |= taken == Taken::Perhaps || !is_plain;
-                    wanting.push((place, star));
+                    wanting.push((source, place, star));
                 }
             }
         }
-        let mut hidden = wanting
-            .iter()
-            .filter(|((it, scope), _)| !self.can_name(it, &scope.module));
+        let mut hidden = wanting.iter().filter(|it| !self.can_name(&world, it.1));
         if by_old || hidden.next().is_some() {
-            let old = self.old(&sources);
+            let old = self.old(&world);
             // `pub use child::*;` is there from the last move.
-            let scope = old.and_then(|it| Some((it, it.scopes.first()?)));
-            if scope.is_some_and(|it| self.shows(&sources, it, &[], &mut Vec::new())) {
+            if old
+                .as_ref()
+                .is_some_and(|it| self.shows(&world, &it.1, &[]))
+            {
                 return done;
             }
-            let line = old.and_then(|it| Some((it, self.shown_by_old(it)?)));
+            let line = old.and_then(|(source, place)| {
+                let here = world.conditions_of(&place);
+                let line = self.shown_by_old((&source, &place), &here)?;
+                Some((source.file, line))
+            });
             match line {
-                Some((source, (text, line))) => {
-                    texts.insert(source.file.clone(), text);
-                    done.added.push((source.file.clone(), line));
+                Some((file, (text, line))) => {
+                    texts.insert(file.clone(), text);
+                    done.added.push((file, line));
                 }
                 None => {
-                    let files = wanting.iter().map(|((it, _), _)| it.file.clone());
+                    let files = wanting.iter().map(|it| it.0.file.clone());
                     done.lost = files.collect::<BTreeSet<_>>().into_iter().collect();
                 }
             }
             return done;
         }
         let mut edits: BTreeMap<&PathBuf, Vec<(Range<usize>, String)>> = BTreeMap::new();
-        for ((source, scope), star) in wanting {
-            let (line, changes) = self.line((source, scope), star);
+        for (source, place, star) in wanting {
+            let (line, changes) = self.line((source, place), star);
             edits.entry(&source.file).or_default().extend(changes);
             done.added.push((source.file.clone(), line));
         }
         for (file, mut edits) in edits {
-            let source = sources.iter().find(|it| it.file == *file);
-            let mut text = source.map(|it| it.text.clone()).unwrap_or_default();
+            let mut text = world.text(file).as_deref().unwrap_or_default().to_string();
             edits.sort_by_key(|(range, _)| (range.start, range.end));
             for (range, by) in edits.into_iter().rev() {
                 text.replace_range(range, &by);
@@ -147,51 +190,70 @@ impl<'m> Moved<'m> {
     }
 
     /// The import of the item that the module has for itself.
-    fn own<'s>(&self, source: &Source, scope: &'s Scope) -> Option<&'s Use> {
-        let mut uses = scope.uses.iter();
+    fn own<'p>(&self, source: &Source, place: &'p Place) -> Option<&'p Use> {
+        let mut uses = place.scope().uses.iter();
         uses.find(|it| it.local.as_deref() == Some(self.name) && it.path.is(&self.new_path(source)))
     }
 
-    /// The text of the old file with the item shown to all who show that module.
-    fn shown_by_old(&self, source: &Source) -> Option<(String, String)> {
-        let module = &self.from[0].module.segments;
-        let scope = source.scopes.first().filter(|it| it.module == *module)?;
-        let line = format!("{} use {};", self.visibility, self.new_path(source));
-        let newline = if source.text.contains("\r\n") {
-            "\r\n"
-        } else {
-            "\n"
+    /// The text of the old file with the item shown to all who show that module, which is there under
+    /// the conditions `here`.
+    fn shown_by_old(
+        &self,
+        (source, place): (&Source, &Place),
+        here: &[String],
+    ) -> Option<(String, String)> {
+        let more = without_implied(self.conditions.clone(), here);
+        let text: &str = &place.file.text;
+        let visibility = match self.visibility.as_str() {
+            "" => String::new(),
+            own => format!("{own} "),
         };
+        let line = format!("{visibility}use {};", self.new_path(source));
+        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
         // Without its feature the item is not there.
         let conditions = |there: &[String]| -> String {
-            let new = self.conditions.iter().filter(|it| !there.contains(it));
+            let new = more.iter().filter(|it| !there.contains(it));
             new.map(|it| format!("{it}{newline}")).collect()
         };
-        let Some(own) = self.own(source, scope) else {
-            let whole = format!("{}{line}", conditions(&[]));
-            let text = source.text.trim_start_matches(['\r', '\n']);
-            let mut text = add_import(text, &whole);
-            // A blank line stands between the only import and the first item.
-            let end = text.find(&whole).map_or(0, |it| it + whole.len());
-            let behind = &text[end..];
-            if scope.uses.is_empty()
-                && !behind.trim().is_empty()
-                && !behind.starts_with(&newline.repeat(2))
-            {
-                text.insert_str(end, newline);
-            }
+        let own = self.own(source, place);
+        let known: Vec<String> = own.map_or(Vec::new(), |it| {
+            self::conditions(&it.attributes).cloned().collect()
+        });
+        // `#[cfg(unix)] pub use b::open;` is there from the move of the other one.
+        if let (Some(own), [one], [other]) = (own, known.as_slice(), more.as_slice())
+            && (negated(one).as_ref() == Some(other) || negated(other).as_ref() == Some(one))
+            && own.attributes.len() == 1
+        {
+            let mut text = text.to_string();
+            text.replace_range(own.span.start..own.word, &visibility);
+            return Some((text, line));
+        }
+        let own = own.filter(|_| !exclude(&known, &more));
+        let Some(own) = own else {
+            let (text, body) = match self.from[0].scope.start {
+                0 => (text.trim_start_matches(['\r', '\n']), 0),
+                _ => (text, place.scope().span.start),
+            };
+            let own = Line {
+                conditions: more.clone(),
+                text: line.clone(),
+            };
+            let text = with_lines_in(text, body, &[own], self.from[0].edition);
             return Some((text, line));
         };
-        let mut text = source.text.clone();
-        let visibility = format!("{} ", self.visibility);
+        let mut text = text.to_string();
         text.replace_range(own.visibility_at..own.word, &visibility);
         text.insert_str(own.visibility_at, &conditions(&own.attributes));
         own.is_alone.then_some((text, line))
     }
 
     /// The line for the item beside `star`, and what to write for it.
-    fn line(&self, (source, scope): Place, star: &Use) -> (String, Vec<(Range<usize>, String)>) {
-        let text = &source.text;
+    fn line(
+        &self,
+        (source, place): (&Source, &Place),
+        star: &Use,
+    ) -> (String, Vec<(Range<usize>, String)>) {
+        let text = &place.file.text;
         let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let indent = |at: usize| {
             let indent = &text[line_start(text, at)..at];
@@ -203,7 +265,7 @@ impl<'m> Moved<'m> {
         attributes.extend(own);
         let line = format!("pub use {};", self.new_path(source));
         let mut changes = Vec::new();
-        if let Some(own) = self.own(source, scope).filter(|it| it.is_alone) {
+        if let Some(own) = self.own(source, place).filter(|it| it.is_alone) {
             let inside = |it: &String| {
                 let inside = it.split_once('(')?.1;
                 Some(inside.rsplit_once(')')?.0.trim().to_string())

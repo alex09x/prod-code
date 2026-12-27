@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+use ra_ap_syntax::{AstNode, Edition, ast};
 use std::net::SocketAddr;
 use std::path::Path;
 
@@ -73,7 +74,14 @@ pub fn span_at(symbols: &serde_json::Value, line: u32) -> Option<(String, u32, u
 /// The analyzer's range starts at `fn`/`struct`; a declaration without its `///` and `#[…]`
 /// is a different declaration.
 pub fn with_doc_comment(text: &str, start: u32) -> u32 {
-    super::rust_syntax::item_start(text, start, ra_ap_syntax::Edition::CURRENT)
+    super::rust_syntax::item_start(text, start, None, ra_ap_syntax::Edition::CURRENT)
+}
+
+/// Where the line starts, behind the mark that a file can have in front of all.
+pub(super) fn first_of(text: &str, line: u32) -> usize {
+    let mark = text.len() - super::rust_syntax::without_mark(text).len();
+    let start = crate::signature::offset_of(text, line, 1).unwrap_or(text.len());
+    start.max(mark)
 }
 
 /// `text` without lines `start..=end`, and those lines on their own.
@@ -82,7 +90,7 @@ pub fn with_doc_comment(text: &str, start: u32) -> u32 {
 /// number of lines removed, and a cut that also tidied the blank lines around it would make
 /// that arithmetic a lie. Whatever blank line is left over is the formatter's business.
 pub fn cut(text: &str, start: u32, end: u32) -> (String, String) {
-    let s = crate::signature::offset_of(text, start, 1).unwrap_or(text.len());
+    let s = first_of(text, start);
     let e = crate::signature::offset_of(text, end.saturating_add(1), 1).unwrap_or(text.len());
     let item = text[s..e].strip_suffix('\n').unwrap_or(&text[s..e]);
     let item = item.strip_suffix('\r').unwrap_or(item).to_string();
@@ -107,53 +115,56 @@ pub fn append_item(text: &str, item: &str) -> String {
     out
 }
 
+/// `text` of a module with `item` behind the others, and in front of `mod tests { .. }`. The line ends
+/// are those that the file has, or a new one gets from the file `from`.
+pub(super) fn with_item(text: &str, item: &str, from: &str, edition: Edition) -> String {
+    let like = if text.trim().is_empty() { from } else { text };
+    let ending = if like.contains("\r\n") { "\r\n" } else { "\n" };
+    let item = item.replace("\r\n", "\n").replace('\n', ending);
+    if text.trim().is_empty() {
+        return format!("{item}{ending}");
+    }
+    let tree = super::rust_syntax::parse(text, edition);
+    let items: Vec<ast::Item> = tree
+        .syntax()
+        .children()
+        .filter_map(ast::Item::cast)
+        .collect();
+    let is_tests = |it: &&ast::Item| match it {
+        ast::Item::Module(it) if it.item_list().is_some() => {
+            let mut attributes = it.syntax().children().filter_map(ast::Attr::cast);
+            let is_test = |it: ast::Attr| it.syntax().text().to_string().contains("cfg(test)");
+            attributes.any(is_test)
+        }
+        _ => false,
+    };
+    let tests = items.iter().rev().take_while(is_tests).count();
+    let mut out = text.to_string();
+    if tests > 0 {
+        use super::rust_syntax::{behind_remark, range, start_of};
+        let (others, tests) = items.split_at(items.len() - tests);
+        let Some(last) = others.last() else {
+            let at = start_of(text, tests[0].syntax());
+            out.insert_str(at, &format!("{item}{ending}{ending}"));
+            return out;
+        };
+        // What stands between them is the heading of the tests.
+        let at = behind_remark(text, range(last.syntax()).end);
+        let is_near = text[at..].trim_start_matches([' ', '\t']).lines().nth(1);
+        let gap = match is_near.is_some_and(|it| it.trim().is_empty()) {
+            true => "",
+            false => ending,
+        };
+        out.insert_str(at, &format!("{ending}{ending}{item}{gap}"));
+        return out;
+    }
+    out.truncate(text.trim_end().len());
+    format!("{out}{ending}{ending}{item}{ending}")
+}
+
 /// Move references use the same UTF-16 columns and CRLF line breaks as every LSP query.
 pub(crate) fn offset_of(text: &str, line: u32, col: u32) -> Option<usize> {
     crate::signature::offset_of(text, line, col)
-}
-
-pub(super) fn owner_token_pos(
-    text: &str,
-    impl_at: usize,
-    impl_open: usize,
-    owner: &str,
-) -> Option<(u32, u32)> {
-    let header = &text[impl_at..impl_open];
-    let head = header.split("where").next().unwrap_or(header);
-    let is_id = |c: char| c.is_alphanumeric() || c == '_';
-    let mut found = None;
-    for (idx, _) in head.match_indices(owner) {
-        let before_ok = !head[..idx].chars().next_back().is_some_and(is_id);
-        let after_ok = !head[idx + owner.len()..].chars().next().is_some_and(is_id);
-        if before_ok && after_ok {
-            found = Some(impl_at + idx);
-        }
-    }
-    found.and_then(|off| crate::signature::position_at(text, off).ok())
-}
-
-fn impl_constraints_key(header: &str, owner: &str) -> String {
-    let compact: String = header.split_whitespace().collect::<Vec<_>>().join(" ");
-    let compact = compact
-        .strip_prefix("impl")
-        .map(str::trim_start)
-        .unwrap_or(&compact);
-    let is_id = |c: char| c.is_alphanumeric() || c == '_';
-    if let Some((idx, _)) = compact.match_indices(owner).find(|(i, _)| {
-        !compact[..*i].chars().next_back().is_some_and(is_id)
-            && !compact[*i + owner.len()..]
-                .chars()
-                .next()
-                .is_some_and(is_id)
-    }) {
-        let prefix = compact[..idx].trim_end();
-        let path_start = prefix
-            .rfind(|c: char| !is_id(c) && c != ':')
-            .map_or(0, |p| p + 1);
-        format!("{}{}", &prefix[..path_start], &compact[idx..])
-    } else {
-        compact.to_string()
-    }
 }
 
 pub(super) async fn resolve_type_def(
@@ -193,122 +204,4 @@ pub(super) async fn resolve_type_def(
         start.get("line")?.as_u64()?,
         start.get("character")?.as_u64()?,
     ))
-}
-
-/// Returns the index in `impl_blocks(target_text)` of the inherent `impl` block whose resolved
-/// owner declaration and `impl` constraints match the source `impl` block at `impl_at..impl_open`.
-pub(crate) async fn verified_target_impl_index(
-    remote: SocketAddr,
-    root: &Path,
-    source_file: &Path,
-    source_text: &str,
-    (impl_at, impl_open): (usize, usize),
-    target_file: &Path,
-    target_text: &str,
-    owner: &str,
-) -> Option<usize> {
-    let src_pos = owner_token_pos(source_text, impl_at, impl_open, owner)?;
-    let src_def = resolve_type_def(remote, root, source_file, src_pos).await?;
-    let src_key = impl_constraints_key(&source_text[impl_at..impl_open], owner);
-    let mut matched = Vec::new();
-    for (idx, (ty, t_at, t_open, _)) in crate::extract_field::impl_blocks(target_text)
-        .into_iter()
-        .enumerate()
-    {
-        if ty != owner || target_text[t_at..t_open].contains(" for ") {
-            continue;
-        }
-        if impl_constraints_key(&target_text[t_at..t_open], owner) != src_key {
-            continue;
-        }
-        let Some(t_pos) = owner_token_pos(target_text, t_at, t_open, owner) else {
-            continue;
-        };
-        if resolve_type_def(remote, root, target_file, t_pos)
-            .await
-            .as_ref()
-            == Some(&src_def)
-        {
-            matched.push(idx);
-        }
-    }
-    (matched.len() == 1).then(|| matched[0])
-}
-
-/// Cuts an inherent method at `start..=decl_end` (with declaration header at `decl_start`) from
-/// `source_text`'s `impl` block and inserts it into `target_text`'s verified `impl` block.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn move_inherent_method(
-    source_text: &str,
-    target_text: &str,
-    target_impl_idx: Option<usize>,
-    (impl_at, impl_open, impl_close): (usize, usize, usize),
-    start: u32,
-    decl_start: u32,
-    decl_end: u32,
-) -> (String, String, String, Vec<String>) {
-    let (source_cut, raw_item) = cut(source_text, start, decl_end);
-    let span_start = crate::signature::offset_of(source_text, start, 1).unwrap_or(impl_open + 1);
-    let span_end =
-        crate::signature::offset_of(source_text, decl_end + 1, 1).unwrap_or(source_text.len());
-    let (cut_s, cut_e) = crate::move_method::cut_from_impl(
-        source_text,
-        (impl_at, impl_open, impl_close),
-        (span_start, span_end),
-    );
-    let source_new = if (cut_s, cut_e) != (span_start, span_end) {
-        let mut s = String::with_capacity(source_text.len());
-        s.push_str(&source_text[..cut_s]);
-        s.push_str(&source_text[cut_e..]);
-        s
-    } else {
-        source_cut
-    };
-
-    let decl_rel = decl_start.saturating_sub(start) as usize;
-    let mut item_lines: Vec<String> = raw_item.lines().map(str::to_string).collect();
-    if let Some(sig_line) = item_lines.get_mut(decl_rel) {
-        let trimmed = sig_line.trim_start();
-        if !trimmed.starts_with("pub")
-            && (trimmed.starts_with("fn ")
-                || trimmed.starts_with("async fn ")
-                || trimmed.starts_with("const fn ")
-                || trimmed.starts_with("unsafe fn "))
-        {
-            let indent_len = sig_line.len() - trimmed.len();
-            sig_line.insert_str(indent_len, "pub(crate) ");
-        }
-    }
-    let item = item_lines.join("\n");
-    let (target_with_imports, carried) =
-        super::imports::carry_imports(source_text, &item, target_text);
-    let target_block = target_impl_idx.and_then(|idx| {
-        crate::extract_field::impl_blocks(&target_with_imports)
-            .into_iter()
-            .nth(idx)
-    });
-    let target_new = if let Some((_, _, _, target_close)) = target_block {
-        let before = target_with_imports[..target_close].trim_end_matches([' ', '\t']);
-        let lead = if before.ends_with("{\n") || before.ends_with('{') {
-            ""
-        } else {
-            "\n"
-        };
-        let mut out = String::with_capacity(target_with_imports.len() + item.len() + 4);
-        out.push_str(before);
-        out.push_str(lead);
-        out.push_str(item.trim_end());
-        out.push('\n');
-        out.push_str(&target_with_imports[target_close..]);
-        out
-    } else {
-        let header = source_text[impl_at..=impl_open].trim();
-        let block = format!("{header}\n{}\n}}", item.trim_end());
-        if target_with_imports.trim().is_empty() {
-            format!("{block}\n")
-        } else {
-            append_item(&target_with_imports, &block)
-        }
-    };
-    (source_new, target_new, item, carried)
 }

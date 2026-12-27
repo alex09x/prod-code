@@ -3657,8 +3657,11 @@ async fn a_move_into_a_new_module_creates_and_declares_it() {
         "pub fn helper(x: u32) -> u32 {\n    x * 2\n}\n"
     );
     let lib_now = ws.read("src/lib.rs");
-    assert!(lib_now.starts_with("pub mod util;\n"), "{lib_now}");
-    assert!(lib_now.contains("use crate::util::helper;"), "{lib_now}");
+    assert!(lib_now.starts_with("mod util;\n"), "{lib_now}");
+    assert!(
+        lib_now.contains("pub use crate::util::helper;"),
+        "{lib_now}"
+    );
     assert!(!lib_now.contains("fn helper"), "{lib_now}");
 
     let remote = scripted_gateway(Arc::new(|_method, _params| serde_json::Value::Null)).await;
@@ -4794,7 +4797,7 @@ async fn a_module_moves_with_its_files_and_every_path_to_it() {
     };
     assert_eq!(
         text_of("src/lib.rs"),
-        "pub mod a;\npub mod c;\n\nuse crate::a::{uses};\nuse crate::c::b;\n\npub fn top() -> u32 {\n    b::inner() + crate::c::b::inner() + uses()\n}\n"
+        "pub mod a;\npub mod c;\n\nuse crate::a::uses;\nuse crate::c::b;\n\npub fn top() -> u32 {\n    b::inner() + crate::c::b::inner() + uses()\n}\n"
     );
     assert_eq!(
         text_of("src/a.rs"),
@@ -4978,13 +4981,16 @@ async fn a_method_moves_to_the_type_of_its_parameter() {
     }))
     .await;
 
-    let refused =
-        prod_code_mcp::move_item::move_item(remote, &root, &lib, 13, 12, &tax, false, false)
-            .await
-            .expect_err("a method is not moved into a module that shadows its owner type");
+    // Another type has the name there. The method goes to an `impl` of its own one all the same.
+    let moved =
+        prod_code_mcp::move_item::move_item(remote, &root, &lib, 13, 12, &tax, false, false);
+    let moved = moved.await.expect("the type has a path");
+    let mut texts = moved.rewritten.iter();
+    let text = texts.find(|(path, _)| path.ends_with("tax.rs"));
+    let text = &text.expect("the new module changes").1;
     assert!(
-        format!("{refused:#}").contains("target declares a type named `Order`"),
-        "{refused:#}"
+        text.contains("impl super::Order {\n    /// The price with the tax applied."),
+        "{text}"
     );
 
     let run = |apply: bool, force: bool| {

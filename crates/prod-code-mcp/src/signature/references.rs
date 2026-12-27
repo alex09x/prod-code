@@ -103,6 +103,28 @@ pub async fn references(
     line: u32,
     col: u32,
 ) -> Result<Vec<Reference>> {
+    let mut known = references_told(remote, root, file, line, col).await?;
+    let place = (file.to_path_buf(), line, col);
+    for other in super::programs::elsewhere(remote, root, &place, &known).await {
+        let sure = other.sure.into_iter().chain([other.at]);
+        for place in other.uses.into_iter().chain(sure) {
+            if !known.contains(&place) {
+                known.push(place);
+            }
+        }
+    }
+    Ok(known)
+}
+
+/// Those that the analyzer tells for the place. In a Rust file that several programs compile they
+/// are those of one program.
+pub(crate) async fn references_told(
+    remote: SocketAddr,
+    root: &Path,
+    file: &Path,
+    line: u32,
+    col: u32,
+) -> Result<Vec<Reference>> {
     let uri = url::Url::from_file_path(file)
         .map_err(|_| anyhow::anyhow!("invalid path {:?}", file))?
         .to_string();

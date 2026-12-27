@@ -258,7 +258,7 @@ async fn an_import_that_gives_an_item_another_name_moves_with_it() {
         "{importer}"
     );
     assert!(
-        importer.starts_with("use super::a::{start as a_start};\n"),
+        importer.starts_with("use super::a::start as a_start;\n"),
         "{importer}"
     );
     let target = ws.read("src/b.rs");
@@ -306,7 +306,7 @@ async fn a_re_export_of_an_item_stays_one() {
     assert!(moved.applied, "{moved:?}");
     assert!(
         ws.read("src/lib.rs").contains(
-            "pub use a::{start};\npub use crate::b::end;\n\npub fn one() -> u8 {\n    end()\n}\n\n\
+            "pub use a::start;\npub use crate::b::end;\n\npub fn one() -> u8 {\n    end()\n}\n\n\
              pub mod prelude {\n    pub use super::a::*;\n    pub use crate::b::end;\n}\n"
         ),
         "{}",
@@ -314,7 +314,7 @@ async fn a_re_export_of_an_item_stays_one() {
     );
     assert!(
         ws.read("src/x.rs").starts_with(
-            "pub use crate::b::end as last;\n\nmod inner {\n    pub(crate) use crate::a::{start};\n    \
+            "pub use crate::b::end as last;\n\nmod inner {\n    pub(crate) use crate::a::start;\n    \
              pub(crate) use crate::b::end;\n\n    pub fn f()"
         ),
         "{}",

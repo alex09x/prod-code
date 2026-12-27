@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::budget::ValidationBudget;
+use super::unreached::Unreached;
 use crate::diagnostics::parse::parse_items;
 use crate::diagnostics::reexport::display;
 use crate::diagnostics::types::DiagnosticsReport;
@@ -70,36 +71,34 @@ impl<'a> Before<'a> {
         hint: Option<&Path>,
         budget: &ValidationBudget,
     ) -> Result<LspSession> {
-        let texts = self.texts.iter().map(|text| text.as_deref().unwrap_or(""));
+        let texts = self.texts.iter().zip(&self.files);
+        let texts = texts.map(|(text, file)| as_edited(file, text.as_deref().unwrap_or("")));
+        let texts: Vec<String> = texts.collect();
         let files = self.files.iter().map(|file| file.as_path());
-        open_texts(remote, root, hint, budget, "baseline", files.zip(texts)).await
+        let texts = files.zip(texts.iter().map(String::as_str));
+        open_texts(remote, root, hint, budget, "baseline", texts).await
     }
 
-    /// The diagnostics the texts had, each with its text. They are optional evidence and must
-    /// not consume the proposal's budget: a file that gives none in time is left out.
+    /// The diagnostics the texts had, each with its text, for the files that are `wanted`. They are
+    /// optional evidence and must not consume the proposal's budget: a file that gives none in time
+    /// is left out.
     pub(super) async fn diagnostics(
         &self,
         session: &mut LspSession,
         root: &Path,
         budget: &ValidationBudget,
+        wanted: impl Fn(&Path) -> bool,
     ) -> Result<HashMap<String, (DiagnosticsReport, String)>> {
         let mut found = HashMap::new();
+        let mut unreached = Unreached::new(root);
         let files = self.names.iter().zip(&self.files).zip(&self.texts);
-        for ((name, file), text) in files {
+        for ((name, file), text) in files.filter(|((name, _), _)| wanted(name)) {
             let Some(text) = text else {
                 continue;
             };
-            let uri = session.uri_for(file)?;
-            if let Ok(result) = budget
-                .query(
-                    session,
-                    file,
-                    "textDocument/diagnostic",
-                    serde_json::json!({"textDocument": {"uri": uri}}),
-                    budget.auxiliary * 2,
-                )
-                .await
-            {
+            let cap = budget.auxiliary * 2;
+            let result = unreached.diagnostics(session, file, (budget, cap));
+            if let Ok(result) = result.await {
                 let shown = display(root, name);
                 let report = parse_items(&shown, &result);
                 found.insert(shown, (report, text.clone()));
@@ -107,6 +106,19 @@ impl<'a> Before<'a> {
         }
         Ok(found)
     }
+}
+
+/// A text that did not change, as one that did. Rust Intelligence compiles all edited texts at once,
+/// and one that is as it was saved on its own for each question: seconds in a large crate, for every
+/// file. An empty line at the end makes it one of the edited ones.
+pub(super) fn as_edited(file: &Path, text: &str) -> String {
+    let is_rust = file.extension().is_some_and(|it| it == "rs");
+    let more = if is_rust && !text.is_empty() {
+        "\n"
+    } else {
+        ""
+    };
+    format!("{text}{more}")
 }
 
 /// A validation session with `texts` open. The node serves one at a time: the one before has to

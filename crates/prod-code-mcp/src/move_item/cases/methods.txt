@@ -1,0 +1,1436 @@
+##### the head of its `impl` comes with what that needs
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+use crate::parts::Shown;
+use std::fmt::Debug;
+
+pub struct Shelf<T> {
+    pub(crate) items: Vec<T>,
+}
+
+impl<T: Shown + Debug> Shelf<T> {
+    pub fn new(items: Vec<T>) -> Self {
+        Self { items }
+    }
+
+    /// All of them.
+    pub fn all(&self) -> String {
+        self.items.iter().map(|it| it.show()).collect()
+    }
+}
+=== src/more.rs
+pub fn other() {}
+>>> src/more.rs
+use crate::parts::Shown;
+use std::fmt::Debug;
+use crate::shelf::Shelf;
+
+pub fn other() {}
+
+impl<T: Shown + Debug> Shelf<T> {
+    /// All of them.
+    pub fn all(&self) -> String {
+        self.items.iter().map(|it| it.show()).collect()
+    }
+}
+>>> src/shelf.rs
+use crate::parts::Shown;
+use std::fmt::Debug;
+
+pub struct Shelf<T> {
+    pub(crate) items: Vec<T>,
+}
+
+impl<T: Shown + Debug> Shelf<T> {
+    pub fn new(items: Vec<T>) -> Self {
+        Self { items }
+    }
+}
+
+##### a new file, and conditions of the values below the head
+all: src/shelf.rs -> src/shelf/all.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+use crate::parts::Shown;
+
+pub struct Shelf<T> {
+    pub(crate) items: Vec<T>,
+}
+
+impl<T> Shelf<T>
+where
+    T: Shown,
+{
+    pub fn new(items: Vec<T>) -> Self {
+        Self { items }
+    }
+
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+mod all;
+
+use crate::parts::Shown;
+
+pub struct Shelf<T> {
+    pub(crate) items: Vec<T>,
+}
+
+impl<T> Shelf<T>
+where
+    T: Shown,
+{
+    pub fn new(items: Vec<T>) -> Self {
+        Self { items }
+    }
+}
+>>> src/shelf/all.rs
+use crate::parts::Shown;
+use super::Shelf;
+
+impl<T> Shelf<T>
+where
+    T: Shown,
+{
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+
+##### an `impl` for one kind of values
+count: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+use crate::parts::Book;
+
+const MOST: usize = 4;
+
+pub struct Shelf<T, const N: usize> {
+    pub(crate) items: [T; N],
+}
+
+impl Shelf<Book, { MOST }> {
+    pub fn all(&self) -> usize {
+        MOST
+    }
+
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+=== src/more.rs
+pub fn other() {}
+>>> src/more.rs
+use crate::parts::Book;
+use crate::shelf::{MOST, Shelf};
+
+pub fn other() {}
+
+impl Shelf<Book, { MOST }> {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+use crate::parts::Book;
+
+pub(crate) const MOST: usize = 4;
+
+pub struct Shelf<T, const N: usize> {
+    pub(crate) items: [T; N],
+}
+
+impl Shelf<Book, { MOST }> {
+    pub fn all(&self) -> usize {
+        MOST
+    }
+}
+
+##### it goes to the `impl` for the same values
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+pub struct Shelf<T> {
+    pub(crate) items: Vec<T>,
+}
+
+impl<T: crate::parts::Shown> Shelf<T> {
+    pub fn new(items: Vec<T>) -> Self {
+        Self { items }
+    }
+
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+=== src/more.rs
+use crate::parts::Shown;
+use crate::shelf::{self, Shelf};
+
+impl<T> Shelf<T> {
+    pub fn any(&self) {}
+}
+
+impl<T: Shown> shelf::Shelf<T> {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+
+pub fn other() {}
+>>> src/more.rs
+use crate::parts::Shown;
+use crate::shelf::{self, Shelf};
+
+impl<T> Shelf<T> {
+    pub fn any(&self) {}
+}
+
+impl<T: Shown> shelf::Shelf<T> {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+
+pub fn other() {}
+>>> src/shelf.rs
+pub struct Shelf<T> {
+    pub(crate) items: Vec<T>,
+}
+
+impl<T: crate::parts::Shown> Shelf<T> {
+    pub fn new(items: Vec<T>) -> Self {
+        Self { items }
+    }
+}
+
+##### another type of the name is there
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+=== src/more.rs
+use crate::parts::Book as Shelf;
+
+impl Shelf {
+    pub fn own(&self) -> u8 {
+        self.0
+    }
+}
+>>> src/more.rs
+use crate::parts::Book as Shelf;
+
+impl Shelf {
+    pub fn own(&self) -> u8 {
+        self.0
+    }
+}
+
+impl crate::shelf::Shelf {
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+}
+
+##### a condition of the `impl` goes with it
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+}
+
+/// For some builds.
+#[cfg(unix)]
+impl Shelf {
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+
+pub fn last() {}
+=== src/more.rs
+pub fn other() {}
+>>> src/more.rs
+#[cfg(unix)]
+use crate::shelf::Shelf;
+
+pub fn other() {}
+
+/// For some builds.
+#[cfg(unix)]
+impl Shelf {
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+}
+
+pub fn last() {}
+
+##### a private method in a module below
+all: src/shelf.rs -> src/shelf/all.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+
+    pub fn count(&self) -> usize {
+        self.all()
+    }
+
+    fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+mod all;
+
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+
+    pub fn count(&self) -> usize {
+        self.all()
+    }
+}
+>>> src/shelf/all.rs
+use super::Shelf;
+
+impl Shelf {
+    pub(super) fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+
+##### a private method that others go on calling
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+
+    pub fn count(&self) -> usize {
+        self.all()
+    }
+
+    fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+=== src/more.rs
+pub fn other() {}
+>>> src/more.rs
+use crate::shelf::Shelf;
+
+pub fn other() {}
+
+impl Shelf {
+    pub(crate) fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+
+    pub fn count(&self) -> usize {
+        self.all()
+    }
+}
+
+##### a constant of a type
+MOST: src/shelf.rs -> src/shelf/most.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub const MOST: usize = LIMIT * 2;
+
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+}
+
+const LIMIT: usize = 3;
+
+pub fn most() -> usize {
+    Shelf::MOST + LIMIT
+}
+>>> src/shelf.rs
+mod most;
+
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+}
+
+const LIMIT: usize = 3;
+
+pub fn most() -> usize {
+    Shelf::MOST + LIMIT
+}
+>>> src/shelf/most.rs
+use super::{LIMIT, Shelf};
+
+impl Shelf {
+    pub const MOST: usize = LIMIT * 2;
+}
+
+##### the tests stay below a new `impl`
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+=== src/more.rs
+pub fn other() {}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        super::other();
+    }
+}
+>>> src/more.rs
+use crate::shelf::Shelf;
+
+pub fn other() {}
+
+impl Shelf {
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        super::other();
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+}
+
+##### its own type is in the new file already
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+impl crate::more::Shelf {
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+=== src/more.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+>>> src/more.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl crate::more::Shelf {
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+impl crate::more::Shelf {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+
+##### a method of an inner module
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+pub mod parts;
+=== src/parts.rs
+pub trait Shown {
+    fn show(&self) -> String;
+}
+
+pub struct Book(pub u8);
+=== src/shelf.rs
+mod inner {
+    use super::Shelf;
+
+    impl Shelf {
+        pub fn all(&self) -> usize {
+            self.items.len()
+        }
+
+        pub fn count(&self) -> usize {
+            self.items.len()
+        }
+    }
+}
+
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+=== src/more.rs
+pub fn other() {}
+>>> src/more.rs
+use crate::shelf::Shelf;
+
+pub fn other() {}
+
+impl Shelf {
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+mod inner {
+    use super::Shelf;
+
+    impl Shelf {
+        pub fn count(&self) -> usize {
+            self.items.len()
+        }
+    }
+}
+
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+##### the documentation of an `impl` stays with the others
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+/// What one does with a shelf.
+#[allow(clippy::len_without_is_empty)]
+impl Shelf {
+    /// How many.
+    pub fn len(&self) -> usize {
+        self.all()
+    }
+
+    // By their number.
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+
+    /// The last one.
+    pub fn end(&self) {}
+}
+=== src/more.rs
+pub fn other() {}
+>>> src/more.rs
+use crate::shelf::Shelf;
+
+pub fn other() {}
+
+#[allow(clippy::len_without_is_empty)]
+impl Shelf {
+    // By their number.
+    pub fn all(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+/// What one does with a shelf.
+#[allow(clippy::len_without_is_empty)]
+impl Shelf {
+    /// How many.
+    pub fn len(&self) -> usize {
+        self.all()
+    }
+
+    /// The last one.
+    pub fn end(&self) {}
+}
+
+##### a method for some builds in an `impl` for all of them
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+=== src/shelf.rs
+use std::fmt::Debug;
+
+pub struct Shelf<T> {
+    pub(crate) items: Vec<T>,
+}
+
+impl<T: Debug> Shelf<T> {
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    #[cfg(unix)]
+    pub fn all(&self, other: &Shelf<T>, it: impl Debug) -> String {
+        format!("{:?} {:?} {it:?}", self.items, other.items)
+    }
+}
+=== src/more.rs
+pub fn other() {}
+>>> src/more.rs
+use std::fmt::Debug;
+use crate::shelf::Shelf;
+
+pub fn other() {}
+
+impl<T: Debug> Shelf<T> {
+    #[cfg(unix)]
+    pub fn all(&self, other: &Shelf<T>, it: impl Debug) -> String {
+        format!("{:?} {:?} {it:?}", self.items, other.items)
+    }
+}
+>>> src/shelf.rs
+use std::fmt::Debug;
+
+pub struct Shelf<T> {
+    pub(crate) items: Vec<T>,
+}
+
+impl<T: Debug> Shelf<T> {
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+}
+
+##### a method out of a module for some builds
+count: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+#[cfg(feature = "fast")]
+pub mod shelf;
+pub mod more;
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn all(&self) {}
+}
+=== src/more.rs
+pub fn other() {}
+>>> src/more.rs
+#[cfg(feature = "fast")]
+use crate::shelf::Shelf;
+
+pub fn other() {}
+
+#[cfg(feature = "fast")]
+impl Shelf {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn all(&self) {}
+}
+
+##### a method out of a module for some builds to an `impl` for these
+count: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+#[cfg(feature = "fast")]
+pub mod shelf;
+pub mod more;
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn all(&self) {}
+}
+=== src/more.rs
+#[cfg(feature = "fast")]
+use crate::shelf::Shelf;
+
+#[cfg(feature = "fast")]
+impl Shelf {
+    pub fn one(&self) {}
+}
+>>> src/more.rs
+#[cfg(feature = "fast")]
+use crate::shelf::Shelf;
+
+#[cfg(feature = "fast")]
+impl Shelf {
+    pub fn one(&self) {}
+
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+impl Shelf {
+    pub fn all(&self) {}
+}
+
+##### an `impl` with other attributes is another one
+count: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+#[api]
+impl Shelf {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn all(&self) {}
+}
+=== src/more.rs
+use crate::shelf::Shelf;
+
+impl Shelf {
+    pub fn one(&self) {}
+}
+
+#[api]
+/// Shown.
+impl Shelf {
+    pub fn two(&self) {}
+}
+>>> src/more.rs
+use crate::shelf::Shelf;
+
+impl Shelf {
+    pub fn one(&self) {}
+}
+
+#[api]
+/// Shown.
+impl Shelf {
+    pub fn two(&self) {}
+
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+#[api]
+impl Shelf {
+    pub fn all(&self) {}
+}
+
+##### documentation tells nothing about an `impl`
+count: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+/// What one does with it.
+impl Shelf {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn all(&self) {}
+}
+=== src/more.rs
+use crate::shelf::Shelf;
+
+impl Shelf {
+    pub fn one(&self) {}
+}
+>>> src/more.rs
+use crate::shelf::Shelf;
+
+impl Shelf {
+    pub fn one(&self) {}
+
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+/// What one does with it.
+impl Shelf {
+    pub fn all(&self) {}
+}
+
+##### a remark above an `impl` goes with its last method
+count: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod shelf;
+pub mod more;
+=== src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+// Numbers: they are apart for a reason.
+#[inline]
+impl Shelf {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+
+pub fn last() {}
+=== src/more.rs
+use crate::shelf::Shelf;
+
+#[inline]
+impl Shelf {
+    pub fn one(&self) {}
+}
+>>> src/more.rs
+use crate::shelf::Shelf;
+
+#[inline]
+impl Shelf {
+    pub fn one(&self) {}
+}
+
+// Numbers: they are apart for a reason.
+#[inline]
+impl Shelf {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+}
+
+pub fn last() {}
+
+##### private fields and functions of the type
+all: src/shelf.rs -> src/more.rs
+=== src/lib.rs
+pub mod more;
+pub mod shelf;
+=== src/shelf.rs
+pub struct Shelf {
+    items: Vec<u8>,
+    name: String,
+    count: usize,
+}
+
+impl Shelf {
+    fn check(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn all(&self) -> Self {
+        let Self { count, .. } = self;
+        assert!(!self.check());
+        Self {
+            count: *count,
+            ..Self::empty()
+        }
+    }
+
+    fn empty() -> Self {
+        Self {
+            items: Vec::new(),
+            name: String::new(),
+            count: 0,
+        }
+    }
+}
+=== src/more.rs
+pub fn other() {}
+>>> src/more.rs
+use crate::shelf::Shelf;
+
+pub fn other() {}
+
+impl Shelf {
+    pub fn all(&self) -> Self {
+        let Self { count, .. } = self;
+        assert!(!self.check());
+        Self {
+            count: *count,
+            ..Self::empty()
+        }
+    }
+}
+>>> src/shelf.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+    pub(crate) name: String,
+    pub(crate) count: usize,
+}
+
+impl Shelf {
+    pub(crate) fn check(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub(crate) fn empty() -> Self {
+        Self {
+            items: Vec::new(),
+            name: String::new(),
+            count: 0,
+        }
+    }
+}
+
+##### the analyzer tells which private function is meant
+fill: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+mod r;
+mod w;
+
+use self::r::Reader;
+use self::w::Writer;
+
+pub struct Names(Vec<String>);
+
+impl Names {
+    fn len(&self) -> usize {
+        self.0.len() + 100
+    }
+
+    fn told(&self) {}
+}
+
+impl std::ops::Deref for Names {
+    type Target = Vec<String>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+pub fn fill(reader: &mut Reader, writer: &mut Writer, names: &Names) -> usize {
+    reader.advance(3);
+    writer.told();
+    names.iter().count() + names.len() + reader.size
+}
+=== src/a/r.rs
+pub struct Reader {
+    pub(super) size: usize,
+    count: usize,
+}
+
+impl Reader {
+    pub(super) fn advance(&mut self, it: usize) {
+        self.size += it;
+    }
+}
+=== src/a/w.rs
+pub struct Writer {
+    pub(super) size: usize,
+}
+
+impl Writer {
+    pub(super) fn advance(&mut self) {}
+
+    pub fn told(&self) {}
+}
+=== src/b.rs
+pub fn other() {}
+@@@ src/a.rs | reader.advance | src/a/r.rs | fn advance
+@@@ src/a.rs | reader.size | src/a/r.rs | pub(super) size
+@@@ src/a.rs | names.len | src/a.rs | fn len
+@@@ src/a.rs | writer.told | src/a/w.rs | fn told
++++ `Reader::advance` can be called from src/b.rs now
+>>> src/a.rs
+pub(crate) mod r;
+pub(crate) mod w;
+
+use self::r::Reader;
+use self::w::Writer;
+
+pub struct Names(Vec<String>);
+
+impl Names {
+    pub(crate) fn len(&self) -> usize {
+        self.0.len() + 100
+    }
+
+    fn told(&self) {}
+}
+
+impl std::ops::Deref for Names {
+    type Target = Vec<String>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+>>> src/a/r.rs
+pub struct Reader {
+    pub(crate) size: usize,
+    count: usize,
+}
+
+impl Reader {
+    pub(crate) fn advance(&mut self, it: usize) {
+        self.size += it;
+    }
+}
+>>> src/b.rs
+use crate::a::r::Reader;
+use crate::a::w::Writer;
+use crate::a::Names;
+
+pub fn other() {}
+
+pub fn fill(reader: &mut Reader, writer: &mut Writer, names: &Names) -> usize {
+    reader.advance(3);
+    writer.told();
+    names.iter().count() + names.len() + reader.size
+}
+
+##### a part of the item is for other builds
+run: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+pub struct Shelf {
+    open: u8,
+    extra: u8,
+    count: u8,
+    inner: Inner,
+}
+
+struct Inner {
+    size: u8,
+    more: u8,
+}
+
+pub struct Other {
+    size: u8,
+}
+
+impl Shelf {
+    fn secret(&self) -> u8 {
+        1
+    }
+
+    fn told(&self) -> u8 {
+        self.open
+    }
+}
+
+pub fn run(shelf: &Shelf) -> u8 {
+    #[cfg(feature = "fast")]
+    if shelf.extra == 2 || shelf.inner.size == 1 {
+        return shelf.secret();
+    }
+    shelf.open
+}
+=== src/b.rs
+pub fn other() {}
+@@@ src/a.rs | shelf.open | src/a.rs | open
++++ private fields of `Shelf` are now `pub(crate)`, as src/b.rs has code for other builds that can use them
+>>> src/a.rs
+pub struct Shelf {
+    pub(crate) open: u8,
+    pub(crate) extra: u8,
+    count: u8,
+    pub(crate) inner: Inner,
+}
+
+struct Inner {
+    pub(crate) size: u8,
+    more: u8,
+}
+
+pub struct Other {
+    size: u8,
+}
+
+impl Shelf {
+    pub(crate) fn secret(&self) -> u8 {
+        1
+    }
+
+    fn told(&self) -> u8 {
+        self.open
+    }
+}
+>>> src/b.rs
+use crate::a::Shelf;
+
+pub fn other() {}
+
+pub fn run(shelf: &Shelf) -> u8 {
+    #[cfg(feature = "fast")]
+    if shelf.extra == 2 || shelf.inner.size == 1 {
+        return shelf.secret();
+    }
+    shelf.open
+}
+
+##### a function that gets open has a twin behind a value
+add: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod c;
+=== src/a.rs
+pub struct Names(pub Vec<u8>);
+
+impl std::ops::Deref for Names {
+    type Target = Vec<u8>;
+
+    fn deref(&self) -> &Vec<u8> {
+        &self.0
+    }
+}
+
+impl Names {
+    fn len(&self) -> usize {
+        5
+    }
+
+    pub fn add(&self) -> usize {
+        self.len()
+    }
+}
+=== src/b.rs
+pub fn other() {}
+=== src/c.rs
+pub fn go(names: &crate::a::Names) -> usize {
+    names.len()
+}
++++ src/c.rs calls `len` too, and `Names::len` is open to it now: see that this is still the one that it was
+>>> src/a.rs
+pub struct Names(pub Vec<u8>);
+
+impl std::ops::Deref for Names {
+    type Target = Vec<u8>;
+
+    fn deref(&self) -> &Vec<u8> {
+        &self.0
+    }
+}
+
+impl Names {
+    pub(crate) fn len(&self) -> usize {
+        5
+    }
+}
+>>> src/b.rs
+use crate::a::Names;
+
+pub fn other() {}
+
+impl Names {
+    pub fn add(&self) -> usize {
+        self.len()
+    }
+}
+
+##### others see a field now that was behind `Deref`
+name_of: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod c;
+mod d;
+=== src/a.rs
+use std::ops::Deref;
+
+pub struct User {
+    pub name: String,
+}
+
+pub struct Guard {
+    user: User,
+    name: &'static str,
+}
+
+impl Deref for Guard {
+    type Target = User;
+
+    fn deref(&self) -> &User {
+        &self.user
+    }
+}
+
+pub fn name_of(guard: &Guard) -> usize {
+    guard.name.len()
+}
+=== src/b.rs
+pub fn other() {}
+=== src/c.rs
+pub fn show(guard: &crate::a::Guard) -> String {
+    guard.name.clone()
+}
+=== src/d.rs
+pub fn named(it: &crate::a::Guard) -> String {
+    it.name().names.clone()
+}
+@@@ src/a.rs | guard.name | src/a.rs | name: &
++++ src/c.rs reads `name` too, and `Guard::name` is open to it now: see that this is still the one that it was
+>>> src/a.rs
+use std::ops::Deref;
+
+pub struct User {
+    pub name: String,
+}
+
+pub struct Guard {
+    user: User,
+    pub(crate) name: &'static str,
+}
+
+impl Deref for Guard {
+    type Target = User;
+
+    fn deref(&self) -> &User {
+        &self.user
+    }
+}
+>>> src/b.rs
+use crate::a::Guard;
+
+pub fn other() {}
+
+pub fn name_of(guard: &Guard) -> usize {
+    guard.name.len()
+}

@@ -81,7 +81,7 @@ async fn shared_item_has_one_child_declaration_and_all_consumers_compile() {
     ]);
     let mut record = item(&ws, "src/shared.rs", "src/shared/util.rs", "async", 1, 1).await;
     std::fs::create_dir_all(ws.path("tests")).unwrap();
-    std::fs::write(ws.path("tests/consumer.rs"), "extern crate move_audit;\n#[test] fn consumer() { assert_eq!(move_audit::shared::util::async(), 7); }\n").unwrap();
+    std::fs::write(ws.path("tests/consumer.rs"), "extern crate move_audit;\n#[test] fn consumer() { assert_eq!(move_audit::shared::async(), 7); }\n").unwrap();
     record["compiler"] = cargo(&ws.root());
     save_named("shared-item-edition-2015", record.clone());
     assert_eq!(record["returned"]["applied"], true, "{record:#}");
@@ -169,7 +169,7 @@ async fn one_root_file_can_own_distinct_library_and_binary_targets() {
     std::fs::create_dir_all(ws.path("tests")).unwrap();
     std::fs::write(
         ws.path("tests/consumer.rs"),
-        "#[test] fn consumer() { assert_eq!(library_name::util::api(), 7); }\n",
+        "#[test] fn consumer() { assert_eq!(library_name::api(), 7); }\n",
     )
     .unwrap();
     record["compiler"] = cargo(&ws.root());

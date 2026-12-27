@@ -243,6 +243,17 @@ impl LspSession {
         Ok(uri)
     }
 
+    /// Takes back a text that [`Self::open_text`] has put in place. False when there is none.
+    pub async fn close_text(&mut self, file: &Path) -> Result<bool> {
+        let uri = self.uri_for(file)?;
+        if self.opened.remove(&uri).is_none() {
+            return Ok(false);
+        }
+        let document = serde_json::json!({ "textDocument": { "uri": uri } });
+        self.notify("textDocument/didClose", document).await?;
+        Ok(true)
+    }
+
     /// The `file://` URI the session uses for `file`.
     pub fn uri_for(&self, file: &Path) -> Result<String> {
         let abs = if file.is_absolute() {

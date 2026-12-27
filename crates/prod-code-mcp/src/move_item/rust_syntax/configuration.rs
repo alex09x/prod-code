@@ -10,9 +10,8 @@
 
 use ra_ap_syntax::{AstNode, AstToken, SyntaxToken, ast};
 
-/// A structural sufficient proof, deliberately not a solver for arbitrary cfg expressions.
-/// Unknown predicates remain opaque: equal predicates and conjunctions still prove useful
-/// conditional moves without assuming the workstation's feature or target configuration.
+/// What a `cfg` asks for. Its parts remain opaque but for the systems, and nothing here assumes the
+/// features or the target of this computer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Condition {
     #[default]
@@ -29,7 +28,19 @@ impl Condition {
         if parts.contains(&Self::False) {
             return Self::False;
         }
-        let parts: Vec<_> = parts.into_iter().filter(|p| *p != Self::True).collect();
+        let mut all: Vec<Self> = Vec::new();
+        for part in parts {
+            let inner = match part {
+                Self::All(inner) => inner,
+                one => vec![one],
+            };
+            for it in inner {
+                if it != Self::True && !all.contains(&it) {
+                    all.push(it);
+                }
+            }
+        }
+        let parts = all;
         match parts.len() {
             0 => Self::True,
             1 => parts.into_iter().next().unwrap(),
@@ -38,10 +49,24 @@ impl Condition {
     }
 
     fn any(parts: Vec<Self>) -> Self {
-        if parts.contains(&Self::True) {
+        // `feature = "kv"` and `not(feature = "kv")` are all builds.
+        let is_met = |it: &Self| parts.contains(&it.clone().not());
+        if parts.contains(&Self::True) || parts.iter().any(is_met) {
             return Self::True;
         }
-        let parts: Vec<_> = parts.into_iter().filter(|p| *p != Self::False).collect();
+        let mut all: Vec<Self> = Vec::new();
+        for part in parts {
+            let inner = match part {
+                Self::Any(inner) => inner,
+                one => vec![one],
+            };
+            for it in inner {
+                if it != Self::False && !all.contains(&it) {
+                    all.push(it);
+                }
+            }
+        }
+        let parts = all;
         match parts.len() {
             0 => Self::False,
             1 => parts.into_iter().next().unwrap(),
@@ -49,12 +74,45 @@ impl Condition {
         }
     }
 
-    fn not(self) -> Self {
+    pub fn not(self) -> Self {
         match self {
             Self::True => Self::False,
             Self::False => Self::True,
             Self::Not(inner) => *inner,
             other => Self::Not(Box::new(other)),
+        }
+    }
+
+    /// Whether a build meets it that has what `has` says of the parts. `None` when that does not tell.
+    pub fn is_met(&self, has: &dyn Fn(&str) -> Option<bool>) -> Option<bool> {
+        let each = |parts: &[Self]| -> Vec<Option<bool>> {
+            parts.iter().map(|it| it.is_met(has)).collect()
+        };
+        match self {
+            Self::True => Some(true),
+            Self::False => Some(false),
+            Self::Atom(atom) => has(atom),
+            Self::Not(inner) => inner.is_met(has).map(|it| !it),
+            Self::All(parts) => match each(parts) {
+                all if all.contains(&Some(false)) => Some(false),
+                all if all.contains(&None) => None,
+                _ => Some(true),
+            },
+            Self::Any(parts) => match each(parts) {
+                all if all.contains(&Some(true)) => Some(true),
+                all if all.contains(&None) => None,
+                _ => Some(false),
+            },
+        }
+    }
+
+    /// Whether a line can say it. What a macro such as `cfg_rt!` asks for is unknown.
+    pub fn is_plain(&self) -> bool {
+        match self {
+            Self::Atom(atom) => !atom.contains(super::unwrapped::UNKNOWN),
+            Self::Not(inner) => inner.is_plain(),
+            Self::All(parts) | Self::Any(parts) => parts.iter().all(Self::is_plain),
+            Self::True | Self::False => true,
         }
     }
 
@@ -69,21 +127,83 @@ impl Condition {
         }
     }
 
-    pub fn and(&self, other: &Self) -> Self {
-        Self::all(vec![self.clone(), other.clone()])
+    /// `unix` for `unix` or `all(unix, test)`.
+    pub fn or(&self, other: &Self) -> Self {
+        match (self.implies(other), other.implies(self)) {
+            (true, _) => other.clone(),
+            (_, true) => self.clone(),
+            _ => Self::any(vec![self.clone(), other.clone()]),
+        }
     }
 
+    /// `unix` for `unix` and `any(unix, windows)`.
+    pub fn and(&self, other: &Self) -> Self {
+        match (self.implies(other), other.implies(self)) {
+            (true, _) => self.clone(),
+            (_, true) => other.clone(),
+            _ => Self::all(vec![self.clone(), other.clone()]),
+        }
+    }
+
+    /// Those of the conditions of `other` that do not follow from this.
+    pub fn missing(&self, other: &Self) -> Self {
+        match other {
+            Self::All(parts) => {
+                let parts = parts.iter().filter(|it| !self.implies(it));
+                Self::all(parts.cloned().collect())
+            }
+            _ => other.clone(),
+        }
+    }
+
+    /// Whether each build that meets this one meets the other one too.
     pub fn implies(&self, destination: &Self) -> bool {
+        self.contains(destination) || super::truth::follows(self, destination).is_some_and(|it| it)
+    }
+
+    /// The same by the look of the two, however many parts they have.
+    fn contains(&self, destination: &Self) -> bool {
         self == destination
             || *self == Self::False
             || *destination == Self::True
             || match (self, destination) {
-                (_, Self::All(parts)) => parts.iter().all(|p| self.implies(p)),
-                (Self::Any(parts), _) => parts.iter().all(|p| p.implies(destination)),
-                (Self::All(parts), _) => parts.iter().any(|p| p.implies(destination)),
-                (_, Self::Any(parts)) => parts.iter().any(|p| self.implies(p)),
+                (_, Self::All(parts)) => parts.iter().all(|p| self.contains(p)),
+                (Self::Any(parts), _) => parts.iter().all(|p| p.contains(destination)),
+                (Self::All(parts), _) => parts.iter().any(|p| p.contains(destination)),
+                (_, Self::Any(parts)) => parts.iter().any(|p| self.contains(p)),
                 _ => false,
             }
+    }
+
+    /// Its parts, such as `unix` and `feature="std"`.
+    pub fn atoms(&self, all: &mut std::collections::BTreeSet<String>) {
+        match self {
+            Self::Atom(atom) => drop(all.insert(atom.clone())),
+            Self::Not(inner) => inner.atoms(all),
+            Self::All(parts) | Self::Any(parts) => parts.iter().for_each(|it| it.atoms(all)),
+            Self::True | Self::False => {}
+        }
+    }
+}
+
+/// As it is written in a `cfg`.
+impl std::fmt::Display for Condition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let list = |parts: &[Self]| {
+            let parts: Vec<String> = parts.iter().map(Self::to_string).collect();
+            parts.join(", ")
+        };
+        match self {
+            Self::True => write!(f, "all()"),
+            Self::False => write!(f, "any()"),
+            Self::Atom(atom) => {
+                let atom = atom.replace('=', " = ");
+                write!(f, "{}", atom.replace(super::unwrapped::UNKNOWN, "!"))
+            }
+            Self::All(parts) => write!(f, "all({})", list(parts)),
+            Self::Any(parts) => write!(f, "any({})", list(parts)),
+            Self::Not(inner) => write!(f, "not({inner})"),
+        }
     }
 }
 
@@ -252,18 +372,7 @@ pub(crate) fn active_path_literals(attr: ast::Attr) -> Vec<std::ops::Range<usize
     metadata(std::iter::once(attr)).literals
 }
 
-pub(crate) fn scope_condition(
-    text: &str,
-    scope: std::ops::Range<usize>,
-    edition: ra_ap_syntax::Edition,
-) -> Condition {
-    let tree = super::parse(text, edition);
-    tree.syntax()
-        .descendants()
-        .find(|n| {
-            super::range(n) == scope
-                && (ast::SourceFile::can_cast(n.kind()) || ast::ItemList::can_cast(n.kind()))
-        })
-        .map(|node| metadata(node.children().filter_map(ast::Attr::cast)).condition)
-        .unwrap_or_default()
+/// The conditions that a file or a module in braces has in itself.
+pub(super) fn inner(node: &ra_ap_syntax::SyntaxNode) -> Condition {
+    metadata(node.children().filter_map(ast::Attr::cast)).condition
 }

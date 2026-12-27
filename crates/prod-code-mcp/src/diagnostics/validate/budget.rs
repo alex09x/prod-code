@@ -34,6 +34,9 @@ pub(crate) struct ValidationBudget {
     pub(super) auxiliary: Duration,
     pub(super) session: Duration,
     pub(super) baseline: Duration,
+    /// Whether it matters which warnings the texts had before. A refactoring looks at errors, and
+    /// most crates have some warnings.
+    pub(super) with_warnings: bool,
     pub(super) progress: Option<ValidationProgress>,
 }
 
@@ -46,6 +49,7 @@ impl ValidationBudget {
             auxiliary: Duration::from_secs(30),
             session: Duration::from_secs(180),
             baseline: Duration::from_secs(600),
+            with_warnings: false,
             progress: None,
         }
     }
@@ -64,6 +68,7 @@ impl ValidationBudget {
                 auxiliary: Duration::from_secs(4),
                 session: Duration::from_secs(10),
                 baseline: Duration::from_secs(5),
+                with_warnings: false,
                 progress: None,
             }
         } else {
@@ -77,6 +82,7 @@ impl ValidationBudget {
         Self {
             deadline: Instant::now() + Duration::from_secs(120),
             baseline: Duration::from_secs(30),
+            with_warnings: true,
             ..Self::new()
         }
     }

@@ -9,7 +9,8 @@
  */
 
 use super::{plan::Plan, syntax::declare_block_in};
-use crate::move_item::rust_syntax as syntax;
+use crate::move_item::ownership::Owner;
+use crate::move_item::{rust_syntax as syntax, with_crate_visibility};
 use anyhow::{Context, Result};
 use ra_ap_syntax::{AstNode, ast};
 use std::{
@@ -21,6 +22,7 @@ pub(super) fn transfer(
     plan: &Plan,
     texts: &mut BTreeMap<PathBuf, String>,
     name: &str,
+    users: &[Owner],
 ) -> Result<()> {
     let mut removals: BTreeMap<PathBuf, Vec<_>> = BTreeMap::new();
     let mut blocks: BTreeMap<PathBuf, String> = BTreeMap::new();
@@ -30,7 +32,7 @@ pub(super) fn transfer(
             .entry(old.file.clone())
             .or_insert(syntax::read(&old.file)?);
         let scope = plan.graph.scope_in(&old, text)?;
-        let edition = syntax::edition(&old.root);
+        let edition = old.edition;
         let decl = syntax::declarations(text, scope, edition)
             .into_iter()
             .find(|d| d.name == name && d.inline.is_none())
@@ -51,6 +53,15 @@ pub(super) fn transfer(
                 && transfer.destination.file
                     != transfer.parent.module_dir.join(name).join("mod.rs"),
         )?;
+        // Those beside the old place could name a private module, and go on naming this one.
+        let home = &transfer.parent.module.segments;
+        let mut outside = users.iter().filter(|it| {
+            it.identity == transfer.parent.identity && !it.module.segments.starts_with(home)
+        });
+        let block = match outside.next() {
+            Some(_) => with_crate_visibility(&block, edition).unwrap_or(block),
+            None => block,
+        };
         // Shared physical parents get a single declaration. Root visibility may differ;
         // the public declaration preserves accessibility through a public library root.
         if let Some(previous) = blocks.get(&transfer.parent.file) {
@@ -101,7 +112,7 @@ pub(super) fn transfer(
         let text = texts
             .entry(parent.file.clone())
             .or_insert(syntax::read(&parent.file)?);
-        let edition = syntax::edition(&parent.root);
+        let edition = parent.edition;
         let scope = plan.graph.scope_in(parent, text)?;
         *text = super::imports::remove_arriving_imports(
             text,

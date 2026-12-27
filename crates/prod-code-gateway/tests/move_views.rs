@@ -235,13 +235,9 @@ async fn move_views_match_disk() {
         for (path, text) in &applied.rewritten {
             assert_eq!(std::fs::read_to_string(path).unwrap(), *text);
         }
-        let expected = original.replace("\r\n", "\n").replacen(ITEM, "", 1);
-        let insert = expected.find("pub struct Holder").unwrap();
-        let expected = format!(
-            "{}use crate::quote_feed_types::QuoteFeedState;\n{}",
-            &expected[..insert],
-            &expected[insert..]
-        );
+        // The import stands where the item was, with the blank lines around that.
+        let import = "use crate::quote_feed_types::QuoteFeedState;\n";
+        let expected = original.replace("\r\n", "\n").replacen(ITEM, import, 1);
         // The source keeps its own line endings (#1354), which may be mixed: compare the text,
         // and check that CRLF lines stayed CRLF.
         let source_now = std::fs::read_to_string(&source).unwrap();

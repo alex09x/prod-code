@@ -37,10 +37,14 @@ pub async fn dispatch_refactor_ast(cmd: Commands, cx: &DispatchContext<'_>) -> R
             symbol,
             to,
             path,
+            line,
             verify,
             apply,
             force,
-        } => run_move_cli(cx.remote, symbol, to, path, verify, apply, force).await,
+        } => {
+            let from = path.map(|path| (path, line));
+            run_move_cli(cx.remote, symbol, to, from, verify, apply, force).await
+        }
         Commands::MoveMethod {
             file,
             line,

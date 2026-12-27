@@ -43,7 +43,7 @@ fn followed(
     let source = before[&from].clone();
     let at = source.find("pub fn take").unwrap();
     let line = source[..at].matches('\n').count() as u32 + 1;
-    let item = rust_syntax::item_at(&source, line, ra_ap_syntax::Edition::CURRENT).unwrap();
+    let item = rust_syntax::item_at(&source, line, None, ra_ap_syntax::Edition::CURRENT).unwrap();
     let start = rust_syntax::range(&item).start;
     let text = item.text().to_string();
     before.insert(from.clone(), source.replacen(&format!("{text}\n"), "", 1));

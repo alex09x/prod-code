@@ -19,10 +19,11 @@ use std::{
 pub(super) struct Target {
     pub file: PathBuf,
     pub name: String,
-    pub test: bool,
     pub identity: String,
     pub manifest: PathBuf,
     pub kind: &'static str,
+    /// It is of a package that depends on one of the others and is no part of their workspace.
+    pub is_apart: bool,
 }
 
 fn target(manifest: &Path, file: PathBuf, name: String, kind: &'static str) -> Target {
@@ -31,8 +32,8 @@ fn target(manifest: &Path, file: PathBuf, name: String, kind: &'static str) -> T
         identity: format!("{}:{kind}:{name}", manifest.display()),
         file,
         name: name.replace('-', "_"),
-        test: kind == "test",
         kind,
+        is_apart: false,
     }
 }
 
@@ -127,6 +128,8 @@ pub(super) fn discover(root: &Path, file: &Path) -> Result<Vec<Target>> {
             }
         }
     }
+    let known = manifests.clone();
+    manifests.extend(super::apart::dependents(root, &known));
     let mut roots = Vec::new();
     for manifest in manifests {
         filesystem::no_links(root, &manifest)?;
@@ -215,14 +218,18 @@ pub(super) fn discover(root: &Path, file: &Path) -> Result<Vec<Target>> {
     }
     let mut seen = BTreeSet::new();
     roots.retain(|target| seen.insert(target.identity.clone()));
+    for target in &mut roots {
+        target.is_apart = !known.contains(&target.manifest);
+    }
     let rank = |kind| match kind {
         "lib" => 0,
         "bin" => 1,
         _ => 2,
     };
     roots.sort_by(|a, b| {
-        rank(a.kind)
-            .cmp(&rank(b.kind))
+        a.is_apart
+            .cmp(&b.is_apart)
+            .then(rank(a.kind).cmp(&rank(b.kind)))
             .then(
                 a.file
                     .components()
@@ -296,4 +303,40 @@ fn auto_targets(dir: &Path, sub: &str, kind: &'static str, roots: &mut Vec<Targe
         }
     }
     Ok(())
+}
+
+/// Whether the table `lints` of a manifest asks for documentation of all that is public.
+fn lints_ask(manifest: &Path) -> bool {
+    let read = |file: &Path| -> Option<toml::Value> {
+        toml::from_str(&std::fs::read_to_string(file).ok()?).ok()
+    };
+    let asks = |lints: Option<&toml::Value>| {
+        let level = lints.and_then(|it| it.get("rust")?.get("missing_docs"));
+        let level = level.and_then(|it| it.get("level").unwrap_or(it).as_str());
+        level.is_some_and(|it| it != "allow")
+    };
+    let Some(own) = read(manifest) else {
+        return false;
+    };
+    let lints = own.get("lints");
+    if lints.and_then(|it| it.get("workspace")?.as_bool()) != Some(true) {
+        return asks(lints);
+    }
+    let folders = manifest.ancestors().skip(1);
+    let mut above = folders.filter_map(|it| read(&it.join("Cargo.toml")));
+    let above = above.find_map(|it| it.get("workspace").cloned());
+    above.is_some_and(|it| asks(it.get("lints")))
+}
+
+impl super::Owner {
+    /// Whether the compiler is told to warn of a public module without documentation.
+    pub fn wants_documentation(&self) -> bool {
+        let text = std::fs::read_to_string(&self.root).unwrap_or_default();
+        let mut attributes = text.split("#![").skip(1);
+        let asks = attributes.any(|it| {
+            let it = it.split(']').next().unwrap_or_default();
+            it.contains("missing_docs") && !it.trim_start().starts_with("allow")
+        });
+        asks || lints_ask(&self.manifest)
+    }
 }

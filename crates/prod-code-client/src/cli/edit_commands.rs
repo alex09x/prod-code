@@ -160,6 +160,9 @@ pub enum EditCommands {
         /// The file that declares it, when the name is ambiguous.
         #[arg(long)]
         path: Option<String>,
+        /// Its line in that file, when the file has several of the name (1-based).
+        #[arg(long, requires = "path")]
+        line: Option<u32>,
         /// `compile`: also run compiler check on the result in a shadow of the workspace, and write
         /// only if the compiler accepts it too (Rust only; seconds rather than milliseconds).
         #[arg(long)]

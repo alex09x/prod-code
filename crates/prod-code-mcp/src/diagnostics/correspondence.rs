@@ -11,6 +11,7 @@
 //! Conservative occurrence correspondence: a line must have the same partner in every
 //! longest common subsequence. Picking just one diff alignment can hide a new occurrence.
 
+use std::ops::Range;
 use std::path::Path;
 
 use crate::lang::language_id_for_path;
@@ -116,40 +117,80 @@ pub(super) fn same_lines(before: &str, after: &str) -> Vec<Option<u32>> {
         .collect()
 }
 
+/// How far from a change a line can still have another partner, in a text that is too long to look
+/// at as a whole: only a repeated part that is longer would allow that.
+const MARGIN: usize = 100;
+
 /// A one-based old line for each new line, only when its correspondence is unambiguous.
 /// Full-line equality is necessary but is never by itself the occurrence identity.
 pub(super) fn unchanged_lines(before: &str, after: &str) -> Vec<Option<u32>> {
     let old: Vec<_> = before.lines().collect();
     let new: Vec<_> = after.lines().collect();
+    partners(&old, &new).unwrap_or_else(|| partners_by_parts(&old, &new, MARGIN))
+}
+
+/// The same for texts that are too long: each change is looked at with the lines around it, and what
+/// is further away keeps its place between the changes.
+fn partners_by_parts(old: &[&str], new: &[&str], margin: usize) -> Vec<Option<u32>> {
+    let mut mapped = vec![None; new.len()];
+    let mut parts: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+    for change in similar::capture_diff_slices(similar::Algorithm::Myers, old, new) {
+        let (from, to) = (change.old_range(), change.new_range());
+        if change.tag() == similar::DiffTag::Equal {
+            for (one, other) in from.zip(to) {
+                mapped[other] = Some(one as u32 + 1);
+            }
+            continue;
+        }
+        let above = margin.min(from.start).min(to.start);
+        let below = margin.min(old.len() - from.end).min(new.len() - to.end);
+        let from = from.start - above..from.end + below;
+        let to = to.start - above..to.end + below;
+        match parts.last_mut() {
+            Some(last) if last.0.end >= from.start || last.1.end >= to.start => {
+                last.0.end = last.0.end.max(from.end);
+                last.1.end = last.1.end.max(to.end);
+            }
+            _ => parts.push((from, to)),
+        }
+    }
+    for (from, to) in parts {
+        let own = partners(&old[from.clone()], &new[to.clone()]);
+        let own = own.unwrap_or_else(|| vec![None; to.len()]);
+        for (at, line) in to.zip(own) {
+            mapped[at] = line.map(|it| it + from.start as u32);
+        }
+    }
+    mapped
+}
+
+/// `None` when the two are too long to compare all of their pairs.
+fn partners(old: &[&str], new: &[&str]) -> Option<Vec<Option<u32>>> {
     let mut mapped = vec![None; new.len()];
     // Insertions/deletions (including no-op snapshots) admit linear-time proof. Earliest
     // and latest embeddings agree exactly on the forced pairs, even with repeated lines.
-    if let Some((first, last)) = embeddings(&old, &new) {
+    if let Some((first, last)) = embeddings(old, new) {
         for (i, (first, last)) in first.into_iter().zip(last).enumerate() {
             if first == last {
                 mapped[first] = Some(i as u32 + 1);
             }
         }
-        return mapped;
+        return Some(mapped);
     }
-    if let Some((first, last)) = embeddings(&new, &old) {
+    if let Some((first, last)) = embeddings(new, old) {
         for (j, (first, last)) in first.into_iter().zip(last).enumerate() {
             if first == last {
                 mapped[j] = Some(first as u32 + 1);
             }
         }
-        return mapped;
+        return Some(mapped);
     }
 
     let width = new.len() + 1;
-    // Bound interactive memory/work for mixed edits. Insufficient correspondence evidence
-    // leaves diagnostics blocking; it must never turn an expensive comparison into clean.
-    let Some(cells) = (old.len() + 1)
+    // Bound interactive memory/work for mixed edits.
+    let cells = (old.len() + 1)
         .checked_mul(width)
-        .filter(|n| *n <= 2_000_000)
-    else {
-        return mapped;
-    };
+        .filter(|n| *n <= 2_000_000)?;
     let mut prefix = vec![0u32; cells];
     let mut suffix = vec![0u32; cells];
     for i in 0..old.len() {
@@ -195,7 +236,7 @@ pub(super) fn unchanged_lines(before: &str, after: &str) -> Vec<Option<u32>> {
             mapped[j] = partner;
         }
     }
-    mapped
+    Some(mapped)
 }
 
 /// Map an entire diagnostic range, refusing changed interiors and unknown coordinates.
@@ -219,4 +260,67 @@ pub(super) fn old_range(
         None
     };
     Some((old, mapped_end))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A text of functions, each with its own name and with the lines that all of them have.
+    fn functions(count: usize) -> Vec<String> {
+        let lines = |at: usize| {
+            [
+                format!("fn f{at}() {{"),
+                "    let x = 1;".to_string(),
+                format!("    call({});", at % 7),
+                "}".to_string(),
+                String::new(),
+            ]
+        };
+        (0..count).flat_map(lines).collect()
+    }
+
+    /// The errors of a file with more than some 1,400 lines were all new after a change.
+    #[test]
+    fn a_long_text_keeps_the_lines_that_did_not_change() {
+        let old = functions(800);
+        let mut new = old.clone();
+        new.splice(500..505, []);
+        new.insert(1500, "use other::Name;".to_string());
+        new[3000] = "fn renamed() {".to_string();
+        let (before, after) = (old.join("\n"), new.join("\n"));
+        let found = unchanged_lines(&before, &after);
+        for (at, line) in after.lines().enumerate() {
+            let is_function = line.starts_with("fn f");
+            if let Some(from) = found[at] {
+                assert_eq!(&old[from as usize - 1], line);
+            } else {
+                assert!(!is_function, "{at}: {line}");
+            }
+        }
+        // The two new ones, and those that all functions have beside the one that is gone.
+        assert!(found.iter().filter(|it| it.is_none()).count() <= 4);
+    }
+
+    #[test]
+    fn parts_tell_the_same_as_the_whole() {
+        let old = functions(60);
+        for seed in 0..40usize {
+            let mut new = old.clone();
+            for step in 0..3 {
+                let at = (seed * 37 + step * 101) % new.len();
+                match (seed + step) % 3 {
+                    0 => drop(new.remove(at)),
+                    1 => new.insert(at, format!("// {seed} {step}")),
+                    _ => new[at] = format!("    other({seed});"),
+                }
+            }
+            let slices = |lines: &[String]| -> Vec<String> { lines.to_vec() };
+            let (old, new) = (slices(&old), slices(&new));
+            let old: Vec<&str> = old.iter().map(String::as_str).collect();
+            let new: Vec<&str> = new.iter().map(String::as_str).collect();
+            let whole = partners(&old, &new).unwrap();
+            assert_eq!(partners_by_parts(&old, &new, 25), whole, "{seed}");
+        }
+    }
 }

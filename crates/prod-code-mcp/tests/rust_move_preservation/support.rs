@@ -104,10 +104,9 @@ pub fn compiler(root: &Path, id: &str, after: bool) -> Value {
             "fn main() {{ let _ = move_audit::{}::Moved.clone(); }}",
             if after { "dest" } else { "source" }
         ),
-        "same-line-attribute-hides-public-module" => format!(
-            "fn main() {{ assert_eq!(move_audit::{}api(), 7); }}",
-            if after { "util::" } else { "" }
-        ),
+        "same-line-attribute-hides-public-module" => {
+            "fn main() { assert_eq!(move_audit::api(), 7); }".to_string()
+        }
         "super-string-macro-nested-scope" => format!(
             "fn main() {{ assert_eq!(move_audit::{}::b::HELP, \"super::help\"); assert_eq!(move_audit::{}::b::inner::value(), 2); assert_eq!(move_audit::{}::b::TOKEN, \"super::help\"); }}",
             if after { "c" } else { "a" },

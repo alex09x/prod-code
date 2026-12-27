@@ -30,20 +30,27 @@ mod report {
             unchecked: None,
             applied: false,
             created: None,
+            others: None,
+            had_by: None,
         }
     }
 
     const HEAD: &str = "`Shape` moved\n\n- from: src/a.rs (crate::a)\n- to:   src/b.rs (crate::b)\n- callers now import: `demo::b::Shape`\n- 7 line(s) moved\n";
 
     #[test]
-    fn unchecked_move_keeps_its_preview_but_cannot_be_written() {
+    fn unchecked_move_keeps_its_preview_and_is_written_by_force_alone() {
         let mut m = moved();
         m.unchecked = Some("waiting for compiler diagnostics".into());
         let text = m.render(100);
         assert!(text.contains("NOT TYPE-CHECKED"));
         assert!(text.contains("src/b.rs"));
         assert!(!text.contains("0 errors"));
-        assert!(m.write(true).is_err());
+        let error = m.write(false).unwrap_err().to_string();
+        assert!(
+            error.contains("waiting for compiler diagnostics"),
+            "{error}"
+        );
+        assert!(!m.applied);
     }
 
     #[test]

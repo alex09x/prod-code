@@ -1,0 +1,2653 @@
+The code that names an item, and how it goes on having it.
+
+##### an import in a function
+Fault: src/fault.rs -> src/label.rs
+=== src/lib.rs
+//! Labels for parcels.
+
+mod fault;
+mod label;
+
+pub use fault::*;
+pub use label::*;
+
+/// Prints one.
+pub fn print(text: &str) -> Result<Label, Fault> {
+    if text.is_empty() {
+        return Err(Fault::Empty);
+    }
+    if text.len() > LONGEST {
+        return Err(Fault::TooLong(text.len()));
+    }
+    Ok(Label { text: text.to_string() })
+}
+=== src/fault.rs
+/// What can be wrong with a label.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+    TooLong(usize),
+}
+
+/// The longest text.
+pub const LONGEST: usize = 20;
+=== src/label.rs
+/// A printed label.
+#[derive(Debug, PartialEq)]
+pub struct Label {
+    pub text: String,
+}
+>>> src/fault.rs
+/// The longest text.
+pub const LONGEST: usize = 20;
+>>> src/label.rs
+/// A printed label.
+#[derive(Debug, PartialEq)]
+pub struct Label {
+    pub text: String,
+}
+
+/// What can be wrong with a label.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+    TooLong(usize),
+}
+
+##### a crate that shows another one
+Fault: labels/src/fault.rs -> labels/src/label.rs
+=== Cargo.toml
+[workspace]
+members = ["labels", "app", "front"]
+resolver = "2"
+=== labels/Cargo.toml
+[package]
+name = "labels"
+version = "0.1.0"
+edition = "2021"
+=== app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+front = { path = "../front" }
+=== front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+labels = { path = "../labels" }
+=== front/src/lib.rs
+pub use labels::*;
+=== app/src/main.rs
+fn main() {
+    println!("{:?}", front::print("ab"));
+}
+=== labels/src/lib.rs
+//! Labels for parcels.
+
+mod fault;
+mod label;
+
+pub use fault::*;
+pub use label::*;
+
+/// Prints one.
+pub fn print(text: &str) -> Result<Label, Fault> {
+    if text.is_empty() {
+        return Err(Fault::Empty);
+    }
+    if text.len() > LONGEST {
+        return Err(Fault::TooLong(text.len()));
+    }
+    Ok(Label { text: text.to_string() })
+}
+=== labels/src/fault.rs
+/// What can be wrong with a label.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+    TooLong(usize),
+}
+
+/// The longest text.
+pub const LONGEST: usize = 20;
+=== labels/src/label.rs
+/// A printed label.
+#[derive(Debug, PartialEq)]
+pub struct Label {
+    pub text: String,
+}
+>>> labels/src/fault.rs
+/// The longest text.
+pub const LONGEST: usize = 20;
+>>> labels/src/label.rs
+/// A printed label.
+#[derive(Debug, PartialEq)]
+pub struct Label {
+    pub text: String,
+}
+
+/// What can be wrong with a label.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+    TooLong(usize),
+}
+
+##### a trait goes to those who call its methods
+TextExt: src/ext.rs -> src/traits.rs
+=== src/lib.rs
+pub mod ext;
+pub mod greet;
+pub mod traits;
+=== src/ext.rs
+/// More for texts.
+pub trait TextExt {
+    fn shout(&self) -> String;
+}
+
+impl TextExt for str {
+    fn shout(&self) -> String {
+        self.to_uppercase()
+    }
+}
+
+pub fn plain(text: &str) -> String {
+    text.to_string()
+}
+=== src/traits.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/greet.rs
+use crate::ext::{plain, TextExt};
+
+pub fn greet(name: &str) -> String {
+    plain(&name.shout())
+}
+>>> src/ext.rs
+use crate::traits::TextExt;
+
+impl TextExt for str {
+    fn shout(&self) -> String {
+        self.to_uppercase()
+    }
+}
+
+pub fn plain(text: &str) -> String {
+    text.to_string()
+}
+>>> src/greet.rs
+use crate::ext::plain;
+use crate::traits::TextExt;
+
+pub fn greet(name: &str) -> String {
+    plain(&name.shout())
+}
+>>> src/traits.rs
+pub fn other() -> u8 {
+    2
+}
+
+/// More for texts.
+pub trait TextExt {
+    fn shout(&self) -> String;
+}
+
+##### a trait that a prelude shows
+TextExt: src/ext.rs -> src/traits.rs
+=== src/lib.rs
+pub mod ext;
+pub mod greet;
+pub mod prelude {
+    pub use crate::ext::*;
+}
+pub mod traits;
+=== src/ext.rs
+/// More for texts.
+pub trait TextExt {
+    fn shout(&self) -> String;
+}
+
+impl TextExt for str {
+    fn shout(&self) -> String {
+        self.to_uppercase()
+    }
+}
+
+pub fn plain(text: &str) -> String {
+    text.to_string()
+}
+=== src/traits.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/greet.rs
+use crate::prelude::*;
+
+pub fn greet(name: &str) -> String {
+    plain(&name.shout())
+}
+>>> src/ext.rs
+use crate::traits::TextExt;
+
+impl TextExt for str {
+    fn shout(&self) -> String {
+        self.to_uppercase()
+    }
+}
+
+pub fn plain(text: &str) -> String {
+    text.to_string()
+}
+>>> src/lib.rs
+pub mod ext;
+pub mod greet;
+pub mod prelude {
+    pub use crate::ext::*;
+    pub use crate::traits::TextExt;
+}
+pub mod traits;
+>>> src/traits.rs
+pub fn other() -> u8 {
+    2
+}
+
+/// More for texts.
+pub trait TextExt {
+    fn shout(&self) -> String;
+}
+
+##### a file that has the item by a star
+lengths: src/words.rs -> src/count.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["std"]
+std = []
+=== src/lib.rs
+#![cfg_attr(not(feature = "std"), no_std)]
+extern crate alloc;
+
+pub mod count;
+pub mod words;
+=== src/words.rs
+#[cfg(feature = "std")]
+use std::collections::BTreeSet as Set;
+#[cfg(not(feature = "std"))]
+use alloc::collections::BTreeSet as Set;
+
+pub fn lengths(text: &str) -> Set<usize> {
+    text.split(' ').map(str::len).collect()
+}
+
+pub fn none() -> Set<usize> {
+    Set::new()
+}
+=== src/count.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/count.rs
+#[cfg(feature = "std")]
+use std::collections::BTreeSet as Set;
+#[cfg(not(feature = "std"))]
+use alloc::collections::BTreeSet as Set;
+
+pub fn other() -> u8 {
+    2
+}
+
+pub fn lengths(text: &str) -> Set<usize> {
+    text.split(' ').map(str::len).collect()
+}
+>>> src/words.rs
+#[cfg(feature = "std")]
+use std::collections::BTreeSet as Set;
+#[cfg(not(feature = "std"))]
+use alloc::collections::BTreeSet as Set;
+
+pub fn none() -> Set<usize> {
+    Set::new()
+}
+
+##### a star in an inner module
+read: src/words/mod.rs -> src/words/files.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["std"]
+std = []
+=== src/lib.rs
+mod words;
+
+pub use words::*;
+=== src/words/mod.rs
+mod files;
+
+pub use files::exists;
+
+#[cfg(feature = "std")]
+pub fn read(path: &str) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+pub fn len(text: &str) -> usize {
+    text.len()
+}
+=== src/words/files.rs
+pub fn exists(path: &str) -> bool {
+    !path.is_empty()
+}
+>>> src/words/files.rs
+pub fn exists(path: &str) -> bool {
+    !path.is_empty()
+}
+
+#[cfg(feature = "std")]
+pub fn read(path: &str) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+>>> src/words/mod.rs
+mod files;
+
+pub use files::exists;
+#[cfg(feature = "std")]
+pub use crate::words::files::read;
+
+pub fn len(text: &str) -> usize {
+    text.len()
+}
+
+##### into the root of the crate
+open: src/lib.rs -> src/disk.rs
+=== src/lib.rs
+//! A shop.
+
+mod disk;
+
+/// How long the path is.
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    disk::other().into()
+}
+=== src/disk.rs
+pub(crate) fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub(crate) fn other() -> u8 {
+    2
+}
+
+/// How long the path is.
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/lib.rs
+//! A shop.
+
+pub use crate::disk::open;
+
+mod disk;
+
+pub fn close() -> usize {
+    disk::other().into()
+}
+
+##### a crate that shows the item by a name of its own
+Describe: kit/src/describe.rs -> kit/src/traits.rs
+=== Cargo.toml
+[workspace]
+members = ["kit", "kit-derive"]
+resolver = "2"
+=== kit-derive/Cargo.toml
+[package]
+name = "kit-derive"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+=== kit-derive/src/lib.rs
+use proc_macro::TokenStream;
+
+/// `impl Describe for the_type`.
+#[proc_macro_derive(Describe)]
+pub fn describe(input: TokenStream) -> TokenStream {
+    let words: Vec<String> = input.into_iter().map(|it| it.to_string()).collect();
+    let at = words.iter().position(|it| it == "struct").unwrap();
+    let name = &words[at + 1];
+    format!("impl ::kit::Describe for {name} {{ fn describe(&self) -> String {{ \"{name}\".to_string() }} }}").parse().unwrap()
+}
+=== kit/Cargo.toml
+[package]
+name = "kit"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+kit-derive = { path = "../kit-derive" }
+=== kit/src/lib.rs
+mod describe;
+mod traits;
+
+pub use describe::{plain, Describe};
+pub use kit_derive::Describe;
+pub use traits::other;
+=== kit/src/describe.rs
+/// Tells what it is.
+pub trait Describe {
+    fn describe(&self) -> String;
+}
+
+impl Describe for u8 {
+    fn describe(&self) -> String {
+        format!("number {self}")
+    }
+}
+
+pub fn plain() -> &'static str {
+    "plain"
+}
+=== kit/src/traits.rs
+pub fn other() -> u8 {
+    2
+}
+>>> kit/src/describe.rs
+use crate::traits::Describe;
+
+impl Describe for u8 {
+    fn describe(&self) -> String {
+        format!("number {self}")
+    }
+}
+
+pub fn plain() -> &'static str {
+    "plain"
+}
+>>> kit/src/lib.rs
+mod describe;
+mod traits;
+
+pub use describe::plain;
+pub use crate::traits::Describe;
+pub use kit_derive::Describe;
+pub use traits::other;
+>>> kit/src/traits.rs
+pub fn other() -> u8 {
+    2
+}
+
+/// Tells what it is.
+pub trait Describe {
+    fn describe(&self) -> String;
+}
+
+##### a module for each platform
+open: src/slow.rs -> src/disk.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/slow.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/fast.rs
+pub fn open(path: &str) -> usize {
+    path.len() * 100
+}
+
+pub fn close() -> usize {
+    100
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/lib.rs
+mod disk;
+#[cfg(feature = "fast")]
+#[path = "fast.rs"]
+mod imp;
+#[cfg(not(feature = "fast"))]
+#[path = "slow.rs"]
+mod imp;
+
+pub use disk::other;
+pub use imp::{close, open};
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+#[cfg(not(feature = "fast"))]
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/slow.rs
+pub use crate::disk::open;
+
+pub fn close() -> usize {
+    0
+}
+
+##### an alias for two modules
+open: shop/src/files.rs -> shop/src/disk.rs
+=== Cargo.toml
+[workspace]
+members = ["cfg-if", "shop"]
+resolver = "2"
+=== cfg-if/Cargo.toml
+[package]
+name = "cfg-if"
+version = "0.1.0"
+edition = "2021"
+=== cfg-if/src/lib.rs
+#![no_std]
+#[macro_export]
+macro_rules! cfg_if {
+    ($(if #[cfg($meta:meta)] { $($tokens:tt)* }) else * else { $($tokens2:tt)* }) => {
+        $crate::cfg_if! { @__items () ; $( ( ($meta) ($($tokens)*) ), )* ( () ($($tokens2)*) ), }
+    };
+    ( if #[cfg($i_met:meta)] { $($i_tokens:tt)* } $( else if #[cfg($e_met:meta)] { $($e_tokens:tt)* } )* ) => {
+        $crate::cfg_if! { @__items () ; ( ($i_met) ($($i_tokens)*) ), $( ( ($e_met) ($($e_tokens)*) ), )* ( () () ), }
+    };
+    (@__items ($($not:meta,)*) ; ) => {};
+    (@__items ($($not:meta,)*) ; ( ($($m:meta),*) ($($tokens:tt)*) ), $($rest:tt)*) => {
+        #[cfg(all($($m,)* not(any($($not),*))))] $crate::cfg_if! { @__identity $($tokens)* }
+        $crate::cfg_if! { @__items ($($not,)* $($m,)*) ; $($rest)* }
+    };
+    (@__identity $($tokens:tt)*) => { $($tokens)* };
+}
+=== shop/Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+
+[dependencies]
+cfg-if = { path = "../cfg-if" }
+=== shop/src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== shop/src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== shop/src/lib.rs
+pub mod disk;
+pub mod files;
+
+cfg_if::cfg_if! {
+    if #[cfg(feature = "fast")] {
+        pub fn size() -> usize {
+            files::open("fast") * 2
+        }
+    } else {
+        pub fn size() -> usize {
+            files::open("slow")
+        }
+    }
+}
+>>> shop/src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> shop/src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> shop/src/lib.rs
+pub mod disk;
+pub mod files;
+
+cfg_if::cfg_if! {
+    if #[cfg(feature = "fast")] {
+        pub fn size() -> usize {
+            disk::open("fast") * 2
+        }
+    } else {
+        pub fn size() -> usize {
+            disk::open("slow")
+        }
+    }
+}
+
+##### another item of the name stays what it is
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+pub mod user;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+/// What `shop new` writes.
+pub const TEMPLATE: &str = r#"
+use shop::open;
+
+fn main() {
+    println!("{}", open("a"));
+}
+"#;
+
+pub fn size() -> usize {
+    crate::files::open("ab")
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/user.rs
+/// What `shop new` writes.
+pub const TEMPLATE: &str = r#"
+use shop::open;
+
+fn main() {
+    println!("{}", open("a"));
+}
+"#;
+
+pub fn size() -> usize {
+    crate::disk::open("ab")
+}
+
+##### another name for the item
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+mod disk;
+mod files;
+
+use crate::files as storage;
+pub use disk::other;
+pub use storage::*;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub use crate::disk::open;
+
+pub fn close() -> usize {
+    0
+}
+
+##### the module and the item in one import
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+extern crate self as shop;
+
+pub mod disk;
+pub mod files;
+
+pub use shop::files::*;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub use crate::disk::open;
+
+pub fn close() -> usize {
+    0
+}
+
+##### the example in the documentation of the crate
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+//! A shop.
+//!
+//! ```
+//! let n = shop::files::open("ab");
+//! assert_eq!(n, 2);
+//! ```
+
+pub mod disk;
+pub mod files;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/lib.rs
+//! A shop.
+//!
+//! ```
+//! let n = shop::disk::open("ab");
+//! assert_eq!(n, 2);
+//! ```
+
+pub mod disk;
+pub mod files;
+
+##### links to the item
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+//! A shop. Start with [`files::open`].
+
+pub mod disk;
+pub mod files;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+/// The end of what [`open`] began.
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+/// The end of what [`open`](crate::disk::open) began.
+pub fn close() -> usize {
+    0
+}
+>>> src/lib.rs
+//! A shop. Start with [`crate::disk::open`].
+
+pub mod disk;
+pub mod files;
+
+##### `use super::*` in the tests has it from the outer module
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+pub mod user;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+pub fn one() -> usize {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::*;
+
+    #[test]
+    fn t() {
+        assert_eq!(open("ab") + close() + one(), 3);
+    }
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/user.rs
+pub fn one() -> usize {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::*;
+    use crate::disk::open;
+
+    #[test]
+    fn t() {
+        assert_eq!(open("ab") + close() + one(), 3);
+    }
+}
+
+##### another `Error` in the file that uses the item
+Error: src/error.rs -> src/kinds.rs
+=== src/lib.rs
+pub mod convert;
+pub mod error;
+pub mod kinds;
+=== src/error.rs
+/// What can go wrong here.
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Empty,
+}
+=== src/kinds.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/convert.rs
+use std::io::Error;
+
+impl From<Error> for crate::error::Error {
+    fn from(e: Error) -> Self {
+        Self::Io(e)
+    }
+}
+>>> src/convert.rs
+use std::io::Error;
+
+impl From<Error> for crate::kinds::Error {
+    fn from(e: Error) -> Self {
+        Self::Io(e)
+    }
+}
+>>> src/error.rs
+>>> src/kinds.rs
+pub fn other() -> u8 {
+    2
+}
+
+/// What can go wrong here.
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Empty,
+}
+
+##### an associated type of the name
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod fault;
+pub mod files;
+=== src/fault.rs
+#[derive(Debug)]
+pub struct Error;
+=== src/files.rs
+use crate::fault::Error;
+
+pub fn open(path: &str) -> Result<usize, Error> {
+    if path.is_empty() { Err(Error) } else { Ok(path.len()) }
+}
+
+pub fn close() -> Result<(), Error> {
+    Err(Error)
+}
+=== src/disk.rs
+pub struct Small(pub u8);
+
+impl TryFrom<u32> for Small {
+    type Error = String;
+
+    fn try_from(n: u32) -> Result<Self, String> {
+        u8::try_from(n).map(Small).map_err(|e| e.to_string())
+    }
+}
+>>> src/disk.rs
+use crate::fault::Error;
+
+pub struct Small(pub u8);
+
+impl TryFrom<u32> for Small {
+    type Error = String;
+
+    fn try_from(n: u32) -> Result<Self, String> {
+        u8::try_from(n).map(Small).map_err(|e| e.to_string())
+    }
+}
+
+pub fn open(path: &str) -> Result<usize, Error> {
+    if path.is_empty() { Err(Error) } else { Ok(path.len()) }
+}
+>>> src/files.rs
+use crate::fault::Error;
+
+pub fn close() -> Result<(), Error> {
+    Err(Error)
+}
+
+##### a module of the name
+render: src/render.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+mod render;
+
+pub use render::*;
+
+pub fn page() -> String {
+    render("a") + &plain("b")
+}
+=== src/render.rs
+pub fn render(text: &str) -> String {
+    format!("<p>{text}</p>")
+}
+
+pub fn plain(text: &str) -> String {
+    text.to_string()
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn render(text: &str) -> String {
+    format!("<p>{text}</p>")
+}
+>>> src/lib.rs
+pub mod disk;
+mod render;
+
+pub use render::*;
+pub use crate::disk::render;
+
+pub fn page() -> String {
+    render("a") + &plain("b")
+}
+>>> src/render.rs
+pub fn plain(text: &str) -> String {
+    text.to_string()
+}
+
+##### helpers of two test programs
+sample: tests/common/mod.rs -> tests/common/data.rs
+=== src/lib.rs
+pub fn stay() -> u8 {
+    1
+}
+=== tests/common/mod.rs
+pub mod data;
+
+pub fn sample() -> String {
+    "sample".to_string()
+}
+=== tests/common/data.rs
+#[allow(dead_code)]
+pub fn empty() -> String {
+    String::new()
+}
+=== tests/first.rs
+mod common;
+
+#[test]
+fn t() {
+    let text = common::sample();
+    assert_eq!(text.len(), 6);
+}
+=== tests/second.rs
+mod common;
+
+#[test]
+fn t() {
+    let text = common::sample();
+    assert_eq!(text.len(), 6);
+}
+>>> tests/common/data.rs
+#[allow(dead_code)]
+pub fn empty() -> String {
+    String::new()
+}
+
+pub fn sample() -> String {
+    "sample".to_string()
+}
+>>> tests/common/mod.rs
+pub mod data;
+>>> tests/first.rs
+mod common;
+
+#[test]
+fn t() {
+    let text = common::data::sample();
+    assert_eq!(text.len(), 6);
+}
+>>> tests/second.rs
+mod common;
+
+#[test]
+fn t() {
+    let text = common::data::sample();
+    assert_eq!(text.len(), 6);
+}
+
+##### an item that is open to the module above
+count: src/store/rows.rs -> src/util/text.rs
+=== src/lib.rs
+pub mod store;
+mod util;
+=== src/util/mod.rs
+pub(crate) mod text;
+=== src/util/text.rs
+pub(crate) fn trim(text: &str) -> &str {
+    text.trim()
+}
+=== src/store/mod.rs
+mod rows;
+
+pub fn size(text: &str) -> usize {
+    rows::count(text) + crate::util::text::trim(text).len()
+}
+=== src/store/rows.rs
+pub(super) fn count(text: &str) -> usize {
+    text.lines().count()
+}
+>>> src/store/mod.rs
+mod rows;
+
+pub fn size(text: &str) -> usize {
+    crate::util::text::count(text) + crate::util::text::trim(text).len()
+}
+>>> src/store/rows.rs
+>>> src/util/text.rs
+pub(crate) fn trim(text: &str) -> &str {
+    text.trim()
+}
+
+pub(crate) fn count(text: &str) -> usize {
+    text.lines().count()
+}
+
+##### a macro of the crate names the item
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+mod disk;
+mod files;
+
+pub use disk::other;
+pub use files::*;
+
+pub fn first() -> usize {
+    open("a")
+}
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/lib.rs
+mod disk;
+mod files;
+
+pub use disk::other;
+pub use files::*;
+pub use crate::disk::open;
+
+pub fn first() -> usize {
+    open("a")
+}
+
+##### a constant in the patterns of others
+kind: src/tags.rs -> src/names.rs
+=== src/lib.rs
+pub mod names;
+pub mod tags;
+=== src/tags.rs
+pub const TAG_TEXT: u8 = 1;
+pub const TAG_NUMBER: u8 = 2;
+
+pub fn kind(tag: u8) -> bool {
+    match tag {
+        TAG_TEXT | TAG_NUMBER => true,
+        _ => false,
+    }
+}
+=== src/names.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/main.rs
+fn main() {
+    println!("{} {}", shop::tags::kind(2), shop::tags::kind(9));
+}
+>>> src/main.rs
+fn main() {
+    println!("{} {}", shop::names::kind(2), shop::names::kind(9));
+}
+>>> src/names.rs
+use crate::tags::{TAG_NUMBER, TAG_TEXT};
+
+pub fn other() -> u8 {
+    2
+}
+
+pub fn kind(tag: u8) -> bool {
+    match tag {
+        TAG_TEXT | TAG_NUMBER => true,
+        _ => false,
+    }
+}
+>>> src/tags.rs
+pub const TAG_TEXT: u8 = 1;
+pub const TAG_NUMBER: u8 = 2;
+
+##### a variable of the name
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+=== src/files.rs
+pub fn size() -> usize {
+    3
+}
+
+pub fn open(n: Option<usize>) -> usize {
+    match n {
+        Some(size) => size,
+        None => 0,
+    }
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(n: Option<usize>) -> usize {
+    match n {
+        Some(size) => size,
+        None => 0,
+    }
+}
+>>> src/files.rs
+pub fn size() -> usize {
+    3
+}
+
+##### a macro that goes away from those who call it
+label: src/store/rows.rs -> src/web/view.rs
+=== src/lib.rs
+pub mod store;
+pub mod web;
+=== src/store/mod.rs
+pub mod rows;
+
+pub(crate) const PAGE: usize = 10;
+=== src/store/rows.rs
+pub fn label() -> String {
+    format!("{} rows", super::PAGE)
+}
+
+pub fn rest(rows: usize) -> usize {
+    rows % super::PAGE
+}
+=== src/web/mod.rs
+pub mod view;
+=== src/web/view.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/store/rows.rs
+pub fn rest(rows: usize) -> usize {
+    rows % super::PAGE
+}
+>>> src/web/view.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn label() -> String {
+    format!("{} rows", crate::store::PAGE)
+}
+
+##### a star for one feature is not enough for all builds
+take: src/a.rs -> src/a/x.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+extra = []
+=== src/lib.rs
+mod a;
+mod b;
+mod c;
+pub use a::x::other;
+=== src/a.rs
+pub mod x;
+
+#[cfg(feature = "extra")]
+pub(crate) use self::x::*;
+
+pub fn take() -> u8 {
+    1
+}
+
+pub fn stay() -> u8 {
+    take() + 1
+}
+=== src/a/x.rs
+pub fn other() {}
+=== src/b.rs
+use crate::a::take;
+
+pub fn two() -> u8 {
+    take() + 1
+}
+=== src/c.rs
+#[cfg(feature = "extra")]
+use crate::a::take;
+
+#[cfg(feature = "extra")]
+pub fn three() -> u8 {
+    take() + 2
+}
+>>> src/a.rs
+pub mod x;
+
+#[cfg(feature = "extra")]
+pub(crate) use self::x::*;
+use crate::a::x::take;
+
+pub fn stay() -> u8 {
+    take() + 1
+}
+>>> src/a/x.rs
+pub fn other() {}
+
+pub fn take() -> u8 {
+    1
+}
+>>> src/b.rs
+use crate::a::x::take;
+
+pub fn two() -> u8 {
+    take() + 1
+}
+>>> src/c.rs
+#[cfg(feature = "extra")]
+use crate::a::x::take;
+
+#[cfg(feature = "extra")]
+pub fn three() -> u8 {
+    take() + 2
+}
+
+##### a module beside the item has its name
+parse: src/lib.rs -> src/binary.rs
+=== src/lib.rs
+mod binary;
+mod parse;
+
+pub fn parse(text: &str) -> u8 {
+    more(text)
+}
+
+pub fn more(text: &str) -> u8 {
+    parse::number(text) + 1
+}
+=== src/parse.rs
+pub fn number(text: &str) -> u8 {
+    text.len() as u8
+}
+=== src/binary.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/binary.rs
+use super::more;
+
+pub fn other() -> u8 {
+    2
+}
+
+pub fn parse(text: &str) -> u8 {
+    more(text)
+}
+>>> src/lib.rs
+pub use crate::binary::parse;
+
+mod binary;
+mod parse;
+
+pub fn more(text: &str) -> u8 {
+    parse::number(text) + 1
+}
+
+##### the item uses the module of its name
+parse: src/lib.rs -> src/binary.rs
+=== src/lib.rs
+mod binary;
+mod parse;
+
+pub fn parse(text: &str) -> u8 {
+    parse::number(text)
+}
+
+pub fn more(text: &str) -> u8 {
+    parse(text) + 1
+}
+=== src/parse.rs
+pub fn number(text: &str) -> u8 {
+    text.len() as u8
+}
+=== src/binary.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/binary.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn parse(text: &str) -> u8 {
+    super::parse::number(text)
+}
+>>> src/lib.rs
+pub use crate::binary::parse;
+
+mod binary;
+mod parse;
+
+pub fn more(text: &str) -> u8 {
+    parse(text) + 1
+}
+
+##### an inline module and what is in it
+inner: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub const LIMIT: u8 = 8;
+
+pub mod inner {
+    use super::*;
+
+    pub fn word() -> u8 {
+        LIMIT + super::LIMIT
+    }
+}
+
+pub fn stay() -> u8 {
+    inner::word()
+}
+=== src/b.rs
+pub const LIMIT: u8 = 3;
+=== src/c.rs
+use crate::a::inner::{self, word};
+
+pub fn go() -> u8 {
+    inner::word() + word()
+}
+=== src/main.rs
+fn main() {
+    println!("{}", shop::a::inner::word());
+}
+>>> src/a.rs
+use crate::b::inner;
+
+pub const LIMIT: u8 = 8;
+
+pub fn stay() -> u8 {
+    inner::word()
+}
+>>> src/b.rs
+pub const LIMIT: u8 = 3;
+
+pub mod inner {
+    use crate::a::*;
+
+    pub fn word() -> u8 {
+        LIMIT + crate::a::LIMIT
+    }
+}
+>>> src/c.rs
+use crate::b::inner::{self, word};
+
+pub fn go() -> u8 {
+    inner::word() + word()
+}
+>>> src/main.rs
+fn main() {
+    println!("{}", shop::b::inner::word());
+}
+
+##### several names behind the item in one group
+Kind: src/a.rs -> src/c.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+#[derive(Clone, Copy)]
+pub enum Kind {
+    One,
+    Two,
+}
+
+pub struct Pair(pub Kind);
+=== src/c.rs
+pub fn other() {}
+=== src/b.rs
+use crate::a::{Kind::{One, Two}, Pair};
+
+pub fn x(it: Pair) -> u8 {
+    match it.0 {
+        One => 1,
+        Two => 2,
+    }
+}
+
+#[cfg(feature = "fast")]
+pub mod fast {
+    use super::super::a::{Kind::{self, *}, Pair};
+
+    pub fn y() -> Kind {
+        Pair(One).0
+    }
+}
+>>> src/a.rs
+use crate::c::Kind;
+
+pub struct Pair(pub Kind);
+>>> src/b.rs
+use crate::a::Pair;
+use crate::c::Kind::{One, Two};
+
+pub fn x(it: Pair) -> u8 {
+    match it.0 {
+        One => 1,
+        Two => 2,
+    }
+}
+
+#[cfg(feature = "fast")]
+pub mod fast {
+    use super::super::a::Pair;
+    use crate::c::Kind::{self, *};
+
+    pub fn y() -> Kind {
+        Pair(One).0
+    }
+}
+>>> src/c.rs
+pub fn other() {}
+
+#[derive(Clone, Copy)]
+pub enum Kind {
+    One,
+    Two,
+}
+
+##### an import that goes by another one of its block
+take: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub fn take() -> u8 {
+    7
+}
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+=== src/b.rs
+pub fn one() -> u8 {
+    use crate::a;
+    use a::take;
+    take() + a::stay()
+}
+
+pub fn two() -> u8 {
+    use crate::a as nums;
+    use nums::*;
+    take() + stay()
+}
+
+pub fn three() -> u8 {
+    use crate::a;
+    {
+        use a::{stay, take as get};
+        get() + stay()
+    }
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn one() -> u8 {
+    use crate::a;
+    use crate::c::take;
+    take() + a::stay()
+}
+
+pub fn two() -> u8 {
+    use crate::a as nums;
+    use nums::*;
+    use crate::c::take;
+    take() + stay()
+}
+
+pub fn three() -> u8 {
+    use crate::a;
+    {
+        use a::stay;
+        use crate::c::take as get;
+        get() + stay()
+    }
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    7
+}
+
+##### a trait by a star of a block, by its name and by its function
+Shout: src/a.rs -> src/c.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub trait Shout {
+    fn shout(&self) -> u8 {
+        5
+    }
+    fn make() -> u8 {
+        4
+    }
+}
+
+impl Shout for u8 {}
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/c.rs
+pub fn other() {}
+=== src/b.rs
+#[cfg(feature = "fast")]
+pub fn y() -> u8 {
+    use crate::a::*;
+    <u8 as Shout>::make() + 1u8.shout() + stay()
+}
+>>> src/a.rs
+use crate::c::Shout;
+
+impl Shout for u8 {}
+
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+#[cfg(feature = "fast")]
+pub fn y() -> u8 {
+    use crate::a::*;
+    use crate::c::Shout;
+    <u8 as Shout>::make() + 1u8.shout() + stay()
+}
+>>> src/c.rs
+pub fn other() {}
+
+pub trait Shout {
+    fn shout(&self) -> u8 {
+        5
+    }
+    fn make() -> u8 {
+        4
+    }
+}
+
+##### imports of other builds that only the item went by
+take: src/a.rs -> src/c.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+#[cfg(feature = "fast")]
+pub mod fast;
+=== src/a.rs
+pub fn take() -> u8 {
+    7
+}
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+=== src/b.rs
+#[cfg(feature = "fast")]
+use crate::a;
+#[cfg(feature = "fast")]
+use crate::a::stay;
+
+#[cfg(feature = "fast")]
+pub fn x() -> u8 {
+    a::take() + stay()
+}
+
+#[cfg(feature = "fast")]
+pub fn y() -> u8 {
+    use crate::a::*;
+    take()
+}
+=== src/fast.rs
+use crate::a::*;
+
+pub fn z() -> u8 {
+    take()
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+#[cfg(feature = "fast")]
+use crate::a::stay;
+
+#[cfg(feature = "fast")]
+pub fn x() -> u8 {
+    crate::c::take() + stay()
+}
+
+#[cfg(feature = "fast")]
+pub fn y() -> u8 {
+    use crate::c::take;
+    take()
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    7
+}
+>>> src/fast.rs
+use crate::c::take;
+
+pub fn z() -> u8 {
+    take()
+}
+
+##### a file that is a test of its own and a module of others
+Config: src/a.rs -> src/a/conf.rs
+=== src/lib.rs
+pub mod a;
+=== src/a.rs
+pub struct Config;
+
+pub fn stay() {}
+=== tests/util.rs
+use shop::a::Config;
+
+pub fn made() -> Config {
+    Config
+}
+=== tests/one.rs
+mod util;
+
+#[test]
+fn one() {
+    util::made();
+}
+>>> src/a.rs
+mod conf;
+
+pub use crate::a::conf::Config;
+
+pub fn stay() {}
+>>> src/a/conf.rs
+pub struct Config;
+
+##### paths in tokens that go on leading to the item
+Integer: integer/src/lib.rs -> integer/src/number.rs
+=== Cargo.toml
+[workspace]
+resolver = "2"
+members = ["integer", "big"]
+=== integer/Cargo.toml
+[package]
+name = "integer"
+version = "0.1.0"
+edition = "2021"
+=== big/Cargo.toml
+[package]
+name = "big"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+integer = { path = "../integer" }
+
+[package.metadata.docs.rs]
+all-features = true
+=== integer/src/lib.rs
+pub trait Integer {
+    fn even(&self) -> bool;
+}
+
+pub fn one() -> u32 {
+    1
+}
+=== big/src/lib.rs
+macro_rules! both {
+    ($a:item $b:item) => {
+        #[cfg(unix)]
+        $a
+        #[cfg(windows)]
+        $b
+    };
+}
+
+macro_rules! half {
+    ($it:expr) => {{
+        use integer::Integer;
+        $it.even()
+    }};
+}
+
+both! {
+    pub fn put(it: u32) -> bool {
+        use integer::Integer;
+        it.even()
+    }
+
+    pub fn put(it: u32) -> bool {
+        integer::Integer::even(&it)
+    }
+}
+>>> integer/src/lib.rs
+mod number;
+
+pub use crate::number::Integer;
+
+pub fn one() -> u32 {
+    1
+}
+>>> integer/src/number.rs
+pub trait Integer {
+    fn even(&self) -> bool;
+}
+
+##### an import in tokens goes to the new path
+take: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub fn take() -> u8 {
+    7
+}
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+=== src/b.rs
+macro_rules! both {
+    ($a:item) => {
+        #[cfg(unix)]
+        $a
+    };
+}
+
+both! {
+    pub fn put() -> u8 {
+        use crate::a::{stay, take};
+        stay() + take()
+    }
+}
+
+macro_rules! one {
+    () => {
+        crate::a::take()
+    };
+}
+
+pub fn x() -> u8 {
+    one!()
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+macro_rules! both {
+    ($a:item) => {
+        #[cfg(unix)]
+        $a
+    };
+}
+
+both! {
+    pub fn put() -> u8 {
+        use crate::a::stay;
+        use crate::c::take;
+        stay() + take()
+    }
+}
+
+macro_rules! one {
+    () => {
+        crate::c::take()
+    };
+}
+
+pub fn x() -> u8 {
+    one!()
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    7
+}
+
+##### a macro that names the item where it is called
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+fn take() -> u8 {
+    1
+}
+
+macro_rules! t {
+    () => {
+        take()
+    };
+}
+
+#[cfg(feature = "fast")]
+pub mod x;
+=== src/a/x.rs
+use super::*;
+
+pub fn n() -> u8 {
+    t!()
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+macro_rules! t {
+    () => {
+        take()
+    };
+}
+
+#[cfg(feature = "fast")]
+pub mod x;
+>>> src/a/x.rs
+use crate::b::take;
+
+pub fn n() -> u8 {
+    t!()
+}
+>>> src/b.rs
+pub fn other() {}
+
+pub(crate) fn take() -> u8 {
+    1
+}
+
+##### documentation behind a condition
+take: src/a.rs -> src/c.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub fn take() -> u8 {
+    7
+}
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+=== src/b.rs
+#[cfg_attr(feature = "fast", doc = "See [`crate::a::take`].")]
+#[doc(alias = "crate::a::take")]
+pub fn x() {}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+#[cfg_attr(feature = "fast", doc = "See [`crate::c::take`].")]
+#[doc(alias = "crate::a::take")]
+pub fn x() {}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    7
+}
+
+##### two stars bring the name
+Result: src/lib.rs -> src/error.rs
+=== src/lib.rs
+mod error;
+mod stream;
+mod user;
+
+pub use crate::error::*;
+pub use crate::stream::*;
+
+type Result<T> = core::result::Result<T, Error>;
+
+pub fn one() -> Result<u8> {
+    stream::two().map_err(|_| Error)
+}
+=== src/error.rs
+pub struct Error;
+=== src/stream.rs
+pub(crate) type Result<T> = core::result::Result<T, u8>;
+
+pub fn two() -> Result<u8> {
+    Ok(1)
+}
+=== src/user.rs
+pub fn three() -> crate::Result<u8> {
+    crate::one()
+}
+>>> src/error.rs
+pub struct Error;
+
+pub(super) type Result<T> = core::result::Result<T, Error>;
+>>> src/lib.rs
+mod error;
+mod stream;
+mod user;
+
+pub use crate::error::*;
+pub use crate::stream::*;
+use crate::error::Result;
+
+pub fn one() -> Result<u8> {
+    stream::two().map_err(|_| Error)
+}
+>>> src/user.rs
+pub fn three() -> crate::error::Result<u8> {
+    crate::one()
+}
+
+##### only the builds with a feature go on using it
+walk: src/deep.rs -> src/deep/walk.rs
+=== src/lib.rs
+mod deep;
+
+pub use self::deep::walk;
+=== src/deep.rs
+#[cfg(feature = "std")]
+pub fn trace() {
+    let _guard = 1;
+    unsafe { walk(2) }
+}
+
+pub unsafe fn walk(_: u8) {}
+
+#[cfg(feature = "std")]
+mod tests {
+    use super::*;
+
+    fn one() {
+        unsafe { walk(3) }
+    }
+}
+>>> src/deep.rs
+pub(crate) mod walk;
+
+#[cfg(feature = "std")]
+use crate::deep::walk::walk;
+
+#[cfg(feature = "std")]
+pub fn trace() {
+    let _guard = 1;
+    unsafe { walk(2) }
+}
+
+#[cfg(feature = "std")]
+mod tests {
+    use super::*;
+
+    fn one() {
+        unsafe { walk(3) }
+    }
+}
+>>> src/deep/walk.rs
+pub unsafe fn walk(_: u8) {}
+>>> src/lib.rs
+mod deep;
+
+pub use crate::deep::walk::walk;
+
+##### the condition stands behind the documentation
+walk: src/deep.rs -> src/deep/walk.rs
+=== src/lib.rs
+mod deep;
+
+pub use self::deep::walk;
+=== src/deep.rs
+/// Goes on.
+#[cfg(feature = "std")]
+/// And on.
+pub fn trace(it: u8) {
+    walk(it)
+}
+
+pub fn walk(it: u8) {}
+>>> src/deep.rs
+pub(crate) mod walk;
+
+#[cfg(feature = "std")]
+use crate::deep::walk::walk;
+
+/// Goes on.
+#[cfg(feature = "std")]
+/// And on.
+pub fn trace(it: u8) {
+    walk(it)
+}
+>>> src/deep/walk.rs
+pub fn walk(it: u8) {}
+>>> src/lib.rs
+mod deep;
+
+pub use crate::deep::walk::walk;
+
+##### another star brings the name for the tests
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod mock;
+mod u;
+=== src/a.rs
+pub fn take(it: u8) -> u8 {
+    it
+}
+
+pub fn more() {}
+=== src/b.rs
+pub fn other() {}
+=== src/mock.rs
+pub fn take(_: u8) -> u8 {
+    0
+}
+=== src/u.rs
+#[cfg(not(test))]
+use crate::a::*;
+#[cfg(test)]
+use crate::mock::*;
+
+pub fn go() -> u8 {
+    take(2)
+}
+>>> src/a.rs
+pub fn more() {}
+>>> src/b.rs
+pub fn other() {}
+
+pub fn take(it: u8) -> u8 {
+    it
+}
+>>> src/u.rs
+#[cfg(test)]
+use crate::mock::*;
+#[cfg(not(test))]
+use crate::b::take;
+
+pub fn go() -> u8 {
+    take(2)
+}
+
+##### an import in one build and a star in the other
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod u;
+=== src/a.rs
+pub fn take(it: u8) -> u8 {
+    it
+}
+
+pub fn keep() {}
+=== src/b.rs
+pub fn other() {}
+=== src/u.rs
+#[cfg(not(feature = "x"))]
+use crate::a::{keep, take};
+#[cfg(feature = "x")]
+use crate::a::*;
+
+pub fn go() -> u8 {
+    keep();
+    take(2)
+}
+>>> src/a.rs
+pub fn keep() {}
+>>> src/b.rs
+pub fn other() {}
+
+pub fn take(it: u8) -> u8 {
+    it
+}
+>>> src/u.rs
+#[cfg(not(feature = "x"))]
+use crate::a::keep;
+use crate::b::take;
+#[cfg(feature = "x")]
+use crate::a::*;
+
+pub fn go() -> u8 {
+    keep();
+    take(2)
+}
+
+##### a macro of a program names the item
+write: src/log.rs -> src/out.rs
+=== src/main.rs
+#[macro_use]
+mod log;
+mod out;
+
+fn main() {
+    info!("a");
+}
+=== src/log.rs
+#[macro_export]
+macro_rules! info {
+    ($($it:tt)*) => { $crate::log::write(format!($($it)*)) };
+}
+
+pub fn write(it: String) {
+    print!("{it}");
+}
+=== src/out.rs
+pub fn other() {}
+>>> src/log.rs
+#[macro_export]
+macro_rules! info {
+    ($($it:tt)*) => { $crate::out::write(format!($($it)*)) };
+}
+>>> src/out.rs
+pub fn other() {}
+
+pub fn write(it: String) {
+    print!("{it}");
+}
+
+##### the new file goes on calling the item, which is its own now
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+pub struct Sum(pub u8);
+
+pub fn take(it: u8) -> u8 {
+    it + 1
+}
+=== src/b.rs
+use crate::a;
+
+pub fn go(take: u8) -> u8 {
+    a::take(take) + crate::a::take(1)
+}
+
+pub fn more() -> a::Sum {
+    a::Sum(a::take(2))
+}
+
+#[cfg(feature = "fast")]
+pub fn fast() -> u8 {
+    vec![a::take(3)][0]
+}
+
+mod inner {
+    use crate::a;
+
+    pub fn go() -> u8 {
+        a::take(4)
+    }
+}
+>>> src/a.rs
+pub struct Sum(pub u8);
+>>> src/b.rs
+use crate::a;
+
+pub fn go(take: u8) -> u8 {
+    crate::b::take(take) + crate::b::take(1)
+}
+
+pub fn more() -> a::Sum {
+    a::Sum(take(2))
+}
+
+#[cfg(feature = "fast")]
+pub fn fast() -> u8 {
+    vec![take(3)][0]
+}
+
+mod inner {
+    use crate::a;
+
+    pub fn go() -> u8 {
+        crate::b::take(4)
+    }
+}
+
+pub fn take(it: u8) -> u8 {
+    it + 1
+}
+
+##### a mock has the name in the tests
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod mock;
+mod u;
+mod v;
+=== src/a.rs
+pub fn take(it: u8) -> u8 {
+    it + 1
+}
+
+pub fn keep() {}
+=== src/mock.rs
+pub fn take(it: u8) -> u8 {
+    it + 100
+}
+=== src/u.rs
+use crate::a::*;
+#[cfg(test)]
+use crate::mock::take;
+
+pub fn go() -> u8 {
+    keep();
+    take(1)
+}
+=== src/v.rs
+use crate::a::*;
+
+#[cfg(all(unix, feature = "fast"))]
+fn take(it: u8) -> u8 {
+    it + 2
+}
+
+pub fn go() -> u8 {
+    keep();
+    take(1)
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+pub fn keep() {}
+>>> src/b.rs
+pub fn other() {}
+
+pub fn take(it: u8) -> u8 {
+    it + 1
+}
+>>> src/u.rs
+use crate::a::*;
+#[cfg(test)]
+use crate::mock::take;
+#[cfg(not(test))]
+use crate::b::take;
+
+pub fn go() -> u8 {
+    keep();
+    take(1)
+}
+>>> src/v.rs
+use crate::a::*;
+#[cfg(not(all(unix, feature = "fast")))]
+use crate::b::take;
+
+#[cfg(all(unix, feature = "fast"))]
+fn take(it: u8) -> u8 {
+    it + 2
+}
+
+pub fn go() -> u8 {
+    keep();
+    take(1)
+}
+
+##### code goes on by the modules that it had
+Value: src/meta.rs -> src/meta/value.rs
+=== src/main.rs
+mod meta;
+mod lock;
+
+fn main() {
+    meta::Value(1);
+    crate::meta::Value(2);
+    self::meta::Value(3);
+}
+=== src/meta.rs
+pub struct Value(pub u8);
+
+pub fn stay() {}
+=== src/lock.rs
+use crate::{meta, meta as kept};
+
+mod inner {
+    pub fn go() -> super::super::meta::Value {
+        super::meta::Value(4)
+    }
+}
+
+pub fn go() -> meta::Value {
+    kept::stay();
+    kept::Value(5)
+}
+>>> src/lock.rs
+use crate::{meta, meta as kept};
+
+mod inner {
+    pub fn go() -> super::super::meta::value::Value {
+        super::meta::value::Value(4)
+    }
+}
+
+pub fn go() -> meta::value::Value {
+    kept::stay();
+    kept::value::Value(5)
+}
+>>> src/main.rs
+mod meta;
+mod lock;
+
+fn main() {
+    meta::value::Value(1);
+    crate::meta::value::Value(2);
+    self::meta::value::Value(3);
+}
+>>> src/meta.rs
+pub(crate) mod value;
+
+pub fn stay() {}
+>>> src/meta/value.rs
+pub struct Value(pub u8);
+
+##### code has the new module by its name
+take: src/a.rs -> src/b.rs
+=== src/main.rs
+mod a;
+mod b;
+mod c;
+mod d;
+
+fn main() {
+    a::take(1);
+    println!("{}", a::take(2));
+}
+=== src/a.rs
+pub fn take(it: u8) -> u8 {
+    it
+}
+
+pub fn stay() {}
+=== src/b.rs
+pub fn other() {}
+=== src/c.rs
+use crate::{a, b};
+
+pub fn go() -> u8 {
+    a::stay();
+    b::other();
+    a::take(1)
+}
+=== src/d.rs
+use crate::a;
+
+mod b {}
+
+pub fn go() -> u8 {
+    a::stay();
+    a::take(1) + super::a::take(2)
+}
+>>> src/a.rs
+pub fn stay() {}
+>>> src/b.rs
+pub fn other() {}
+
+pub fn take(it: u8) -> u8 {
+    it
+}
+>>> src/c.rs
+use crate::{a, b};
+
+pub fn go() -> u8 {
+    a::stay();
+    b::other();
+    b::take(1)
+}
+>>> src/d.rs
+use crate::a;
+
+mod b {}
+
+pub fn go() -> u8 {
+    a::stay();
+    crate::b::take(1) + super::b::take(2)
+}
+>>> src/main.rs
+mod a;
+mod b;
+mod c;
+mod d;
+
+fn main() {
+    b::take(1);
+    println!("{}", b::take(2));
+}

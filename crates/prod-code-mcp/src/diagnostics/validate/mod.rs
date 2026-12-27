@@ -17,6 +17,7 @@ mod moved;
 mod progress;
 pub mod single;
 mod uncompiled;
+mod unreached;
 
 #[cfg(test)]
 mod baseline_tests;
@@ -29,3 +30,4 @@ pub use batch::*;
 pub(crate) use moved::{NOT_LOOKED_FOR, places_left_behind};
 pub use progress::ValidationProgress;
 pub use single::*;
+pub(crate) use uncompiled::says_no_crate;

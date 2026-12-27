@@ -236,26 +236,20 @@ async fn boundary_new_modules_choose_conventional_parents() {
         let result = item(&ws, root, "src/util.rs", "f", 2, 2).await;
         // The scripted analyzer deliberately reports no references. Update the
         // executable consumer separately, retaining the exact returned sources.
-        if result["returned"]["applied"] == true {
-            if binary {
-                ws.write(
-                    root,
-                    &ws.read(root)
-                        .replace("assert_eq!(f(),", "assert_eq!(util::f(),"),
-                );
-            } else {
-                ws.write("src/main.rs", "fn main() { assert_eq!(move_audit::util::f(), 7); }\n#[test] fn consumer() { main(); }\n");
-                ws.write(
-                    "tests/consumer.rs",
-                    "#[test] fn consumer() { assert_eq!(move_audit::util::f(), 7); }\n",
-                );
-            }
+        if result["returned"]["applied"] == true && binary {
+            ws.write(
+                root,
+                &ws.read(root)
+                    .replace("assert_eq!(f(),", "assert_eq!(util::f(),"),
+            );
         }
         let record = finish(&format!("boundary-parent-{binary}"), &ws, before, result);
         if !(record["before_compiler"]["passed"] == true
             && record["returned"]["applied"] == true
             && record["after_compiler"]["passed"] == true
-            && ws.read(root).contains("pub mod util;")
+            // Nobody outside can name a module of a program, and a library goes on showing the item
+            // where it was.
+            && ws.read(root).contains("\nmod util;")
             && ws.read("src/extra.rs").is_empty())
         {
             failures.push(record);

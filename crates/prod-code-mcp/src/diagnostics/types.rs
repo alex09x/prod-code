@@ -162,7 +162,7 @@ impl DiagnosticsReport {
     pub fn is_platform_excluded(&self) -> Option<&str> {
         self.items
             .iter()
-            .find(|d| d.code.as_deref() == Some("platform-excluded"))
+            .find(|d| d.code.as_deref() == Some(super::PLATFORM_EXCLUDED))
             .map(|d| d.message.as_str())
     }
 

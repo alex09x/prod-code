@@ -8,8 +8,6 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use super::import_bound::imports_name;
-
 /// A `use` statement's full text, from `use` to the `;`, and where it ends.
 pub(crate) fn use_statements(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
@@ -42,17 +40,7 @@ pub(crate) fn use_statements(text: &str) -> Vec<(usize, usize)> {
 /// Returns the new text and what it did, so the report can say it. A grouped import keeps its
 /// other names; a statement that imported nothing else goes away with its line.
 pub fn drop_import(text: &str, name: &str) -> (String, Vec<String>) {
-    drop_imports(text, name, |_| true)
-}
-
-/// [`drop_import`] that leaves a `pub use` where it is. Whoever takes the name from this file would
-/// not find it any more.
-pub(super) fn drop_private_import(text: &str, name: &str) -> (String, Vec<String>) {
-    drop_imports(text, name, |stmt| !stmt.starts_with("pub"))
-}
-
-fn drop_imports(text: &str, name: &str, may_go: fn(&str) -> bool) -> (String, Vec<String>) {
-    let brings_in = |stmt: &str| may_go(stmt) && leaf_names(stmt).iter().any(|leaf| leaf == name);
+    let brings_in = |stmt: &str| leaf_names(stmt).iter().any(|leaf| leaf == name);
     let mut out = text.to_string();
     let mut notes = Vec::new();
     for _ in 0..64 {
@@ -235,20 +223,6 @@ pub(crate) fn use_tree_entries(stmt: &str) -> Vec<(String, String)> {
     out
 }
 
-/// The path and the name that the `self` in `use a::Kind::{self, One};` brings in: `a::Kind` and
-/// `Kind`. The entries have it only of braces within others.
-pub(super) fn named_by_self(stmt: &str) -> Option<(String, String)> {
-    let clean = without_line_comments(stmt);
-    let (head, rest) = clean.split_once('{')?;
-    let (group, _) = rest.rsplit_once('}')?;
-    let mut entries = split_top_level_commas(group).into_iter();
-    entries.find(|entry| entry.trim() == "self")?;
-    let (_, path) = head.split_once("use ")?;
-    let path = compact_path(path).strip_suffix("::")?.to_string();
-    let name = path.rsplit("::").next()?.to_string();
-    Some((path, name))
-}
-
 fn without_line_comments(text: &str) -> String {
     text.lines()
         .map(|line| line.split("//").next().unwrap_or(line))
@@ -335,133 +309,16 @@ pub fn add_import(text: &str, use_line: &str) -> String {
     }
     let after = use_statements(text)
         .last()
-        .map(|(_, end)| *end)
-        .or_else(|| Some(super::preamble::preamble_end(text)))
-        .unwrap_or(0);
+        .map(|(_, end)| super::rust_syntax::behind_remark(text, *end))
+        .unwrap_or_else(|| super::preamble::preamble_end(text));
     let mut out = text.to_string();
     let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let insert = if out[after..].starts_with(['\n', '\r']) {
+    let is_behind = after == out.len() && after > 0 && !out.ends_with('\n');
+    let insert = if is_behind || out[after..].starts_with(['\n', '\r']) {
         format!("{ending}{use_line}")
     } else {
         format!("{use_line}{ending}")
     };
     out.insert_str(after, &insert);
     out
-}
-
-/// Whether `text` uses `name` as a word of its own, rather than inside a longer identifier.
-pub(crate) fn mentions(text: &str, name: &str) -> bool {
-    if !is_valid_rust_ident(name) {
-        return false;
-    }
-    let mut at = 0;
-    while let Some(i) = text[at..].find(name) {
-        let start = at + i;
-        let end = start + name.len();
-        let before_ok = start == 0
-            || !text[..start]
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_alphanumeric() || c == '_');
-        let after_ok = text[end..]
-            .chars()
-            .next()
-            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-        if before_ok && after_ok {
-            return true;
-        }
-        at = end;
-    }
-    false
-}
-
-/// The same statement bringing in only `names`, preserving any nested submodule prefixes (#1117).
-pub(crate) fn narrowed(stmt: &str, names: &[String]) -> String {
-    let Some((head, _)) = stmt.split_once('{') else {
-        return stmt.trim().to_string();
-    };
-    let entries = use_tree_entries(stmt);
-    let rel_paths: Vec<String> = names
-        .iter()
-        .map(|name| {
-            entries
-                .iter()
-                .find(|(_, leaf)| leaf == name)
-                .map(|(rel, _)| rel.clone())
-                .unwrap_or_else(|| name.clone())
-        })
-        .collect();
-    if rel_paths.len() == 1 {
-        return format!("{}{};", head.trim_start(), rel_paths[0]);
-    }
-    format!("{}{{{}}};", head.trim_start(), rel_paths.join(", "))
-}
-
-/// Returns `true` when `text` has a top-level `use super::*;` statement.
-pub(crate) fn has_use_super_glob(text: &str) -> bool {
-    use_statements(text).into_iter().any(|(s, e)| {
-        let stmt = text[s..e].trim();
-        stmt == "use super::*;" || stmt.ends_with(" use super::*;")
-    })
-}
-
-/// Whether `text` declares an item called `name` itself: an import of it there would name it
-/// twice (E0255), as moving a function next to the helper it calls did (#1502).
-pub(crate) fn defines(text: &str, name: &str) -> bool {
-    const KINDS: &[&str] = &[
-        "fn",
-        "struct",
-        "enum",
-        "trait",
-        "type",
-        "const",
-        "static",
-        "mod",
-        "union",
-        "macro_rules!",
-    ];
-    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
-    text.lines().any(|line| {
-        let mut previous: Option<&str> = None;
-        for word in line.split_whitespace() {
-            if previous.is_some_and(|p| KINDS.contains(&p)) {
-                let declared: String = word.chars().take_while(|c| is_ident(*c)).collect();
-                if declared == name {
-                    return true;
-                }
-            }
-            previous = Some(word);
-        }
-        false
-    })
-}
-
-/// The imports the moved item takes with it.
-///
-/// An item does not carry its old module's whole header, only the statements that bring in a
-/// name the item actually spells — narrowed to those names, so the target gains no import it
-/// does not use. What the item needed from a *private* sibling of its old module cannot be
-/// carried at all; that is what the type check is for.
-pub fn carry_imports(source_text: &str, item: &str, target_text: &str) -> (String, Vec<String>) {
-    let mut out = target_text.to_string();
-    let mut notes = Vec::new();
-    for (start, end) in use_statements(source_text) {
-        let stmt = &source_text[start..end];
-        let is_needed = |leaf: &str| {
-            mentions(item, leaf) && !imports_name(&out, leaf) && !defines(target_text, leaf)
-        };
-        let mut needed = leaf_names(stmt);
-        needed.retain(|leaf| is_needed(leaf));
-        let mut lines = Vec::new();
-        if !needed.is_empty() {
-            lines.push(narrowed(stmt, &needed));
-        }
-        let by_self = named_by_self(stmt).filter(|(_, leaf)| is_needed(leaf));
-        lines.extend(by_self.map(|(path, _)| format!("use {path};")));
-        for line in lines {
-            out = add_import(&out, &line);
-            notes.push(format!("carried `{line}`"));
-        }
-    }
-    (out, notes)
 }

@@ -29,6 +29,20 @@ pub fn checkout_of(file: &Path, cwd: &Path) -> PathBuf {
         .unwrap_or_else(|| cwd.to_path_buf())
 }
 
+/// What a path on the command line names: something in the current folder, or else something from the
+/// root of the checkout on, as answers print it.
+pub fn typed_path(path: &Path) -> PathBuf {
+    env::current_dir().map_or_else(|_| path.to_path_buf(), |cwd| typed_in(&cwd, path))
+}
+
+fn typed_in(cwd: &Path, path: &Path) -> PathBuf {
+    let here = cwd.join(path);
+    if here.exists() {
+        return here;
+    }
+    find_workspace_root(cwd).map_or(here, |root| root.join(path))
+}
+
 /// Find the root of the workspace or git worktree containing the specified file.
 pub fn find_workspace_root(file_path: &Path) -> Option<PathBuf> {
     let abs_path = if file_path.is_absolute() {
