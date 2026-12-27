@@ -21,6 +21,37 @@ pub(crate) fn display(root: &Path, path: &Path) -> String {
         .into_owned()
 }
 
+/// What a move says of the `files` that load `other` only now, which does something at `place` then.
+pub(super) fn loads_now(files: &[String], other: &str, place: &str) -> Option<String> {
+    let (names, end) = named(files)?;
+    Some(format!(
+        "{names} load{end} {other} now, which does something while it loads ({place})"
+    ))
+}
+
+/// The same for the `files` that do not load `other` any more.
+pub(super) fn loads_no_longer(
+    files: &[String],
+    other: &str,
+    what: &str,
+    place: &str,
+) -> Option<String> {
+    let (names, end) = named(files)?;
+    Some(format!(
+        "{names} no longer load{end} {other}, which {what} ({place})"
+    ))
+}
+
+/// The names of `files`, and the end of the verb behind them.
+fn named(files: &[String]) -> Option<(String, &'static str)> {
+    let (first, rest) = files.split_first()?;
+    Some(match rest {
+        [] => (first.clone(), "s"),
+        [one] => (format!("{first} and {one}"), ""),
+        rest => (format!("{first} and {} more", rest.len()), ""),
+    })
+}
+
 pub(crate) fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -86,6 +117,20 @@ pub fn path_relative_from(path: &Path, base: &Path) -> PathBuf {
     }
 }
 
+const EXTENSIONS: [&str; 9] = [
+    ".d.ts", ".tsx", ".ts", ".jsx", ".js", ".mjs", ".mts", ".cjs", ".cts",
+];
+
+/// The extension of a script that `path` ends with.
+pub(super) fn extension(path: &str) -> &'static str {
+    let of_a_script = EXTENSIONS.iter().find(|ext| path.ends_with(**ext));
+    of_a_script.copied().unwrap_or_default()
+}
+
+pub(super) fn without_extension(path: &str) -> &str {
+    &path[..path.len() - extension(path).len()]
+}
+
 pub fn relative_import_specifier(from_file: &Path, to_file: &Path) -> String {
     let from_dir = from_file.parent().unwrap_or(Path::new(""));
     let mut to_str = to_file.to_string_lossy().into_owned();
@@ -104,17 +149,9 @@ pub fn relative_import_specifier(from_file: &Path, to_file: &Path) -> String {
     s
 }
 
-pub fn python_module_specifier(from_file: &Path, to_file: &Path, root: &Path) -> String {
-    let _ = from_file;
-    let rel = to_file.strip_prefix(root).unwrap_or(to_file);
-    let mut s = rel.to_string_lossy().into_owned();
-    if let Some(stripped) = s.strip_suffix(".py") {
-        s = stripped.to_string();
-    }
-    if let Some(stripped) = s.strip_suffix("/__init__") {
-        s = stripped.to_string();
-    }
-    s.replace(['/', '\\'], ".")
+/// The name by which Python imports the module in `to_file`: `shop.a` for `src/shop/a.py`.
+pub fn python_module_specifier(_from_file: &Path, to_file: &Path, root: &Path) -> String {
+    super::py::module_name(to_file, root)
 }
 
 pub fn is_symbol_used(content: &str, symbol: &str) -> bool {

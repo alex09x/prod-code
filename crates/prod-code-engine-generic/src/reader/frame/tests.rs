@@ -33,13 +33,10 @@ async fn stderr_tail_caps_lines_and_preserves_final_partial_line() {
 
 #[tokio::test]
 async fn writer_refuses_dead_process_before_sending() {
-    let mut child = tokio::process::Command::new("cat")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
-    let writer = Arc::new(Mutex::new(child.stdin.take().unwrap()));
+    let mut command = tokio::process::Command::new("cat");
+    command.stdin(Stdio::piped()).stdout(Stdio::null());
+    let mut child = ServerProcess::spawn(&mut command).unwrap();
+    let writer = Arc::new(Mutex::new(child.take_stdin().unwrap()));
     let child = Arc::new(StdMutex::new(child));
     let alive = Arc::new(AtomicBool::new(false));
     let pending = Arc::new(StdMutex::new(HashMap::new()));
@@ -59,6 +56,7 @@ async fn writer_refuses_dead_process_before_sending() {
         "Language server process has exited before message 'test'"
     );
     child.lock().unwrap().start_kill().unwrap();
-    let mut process = Arc::try_unwrap(child).ok().unwrap().into_inner().unwrap();
-    process.wait().await.unwrap();
+    while child.lock().unwrap().try_wait().unwrap().is_none() {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
 }

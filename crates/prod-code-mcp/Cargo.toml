@@ -44,6 +44,9 @@ oxc_ast = "=0.164.0"
 oxc_parser = "=0.164.0"
 oxc_semantic = { version = "=0.164.0", default-features = false }
 oxc_span = "=0.164.0"
+# And Python, for the names and imports of a move. The gateway reads files with the same two.
+tree-sitter = "0.27"
+tree-sitter-python = "0.25"
 
 [dev-dependencies]
 tempfile = { workspace = true }

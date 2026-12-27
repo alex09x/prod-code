@@ -129,6 +129,10 @@ fn names_created(d: &DocDiagnostic, created: &[String]) -> bool {
     missing && created.iter().any(|module| module == last)
 }
 
+/// The longest report that is read. Every warning of the files is in it, and the strictest rules are
+/// on by default.
+const REPORT_BYTES: usize = 16 << 20;
+
 /// What the command line says of `files`, in their order.
 async fn check(
     remote: SocketAddr,
@@ -166,7 +170,7 @@ async fn check(
         Vec::new(),
         TIMEOUT_SECS,
         1,
-        1 << 20,
+        REPORT_BYTES,
         false,
     )
     .await?;
@@ -175,6 +179,11 @@ async fn check(
         anyhow::bail!("{error}");
     }
     ensure!(!result.timed_out, "it took more than {TIMEOUT_SECS} s");
+    ensure!(
+        result.output_len <= REPORT_BYTES as u64,
+        "its report has {} MB, too much to be read",
+        result.output_len >> 20
+    );
     answers(&result.output, files)
 }
 
@@ -203,9 +212,15 @@ fn answers(output: &str, files: &[String]) -> Result<Vec<DiagnosticsReport>> {
                     Some("warning") => 2,
                     _ => 3,
                 };
+                // What is said about a file as a whole has no place.
+                let start = json!({"line": 0, "character": 0});
+                let range = match d["range"].is_null() {
+                    true => json!({"start": start, "end": start}),
+                    false => d["range"].clone(),
+                };
                 json!({
                     "severity": severity, "code": d["rule"], "message": d["message"],
-                    "range": d["range"], "source": "basedpyright",
+                    "range": range, "source": "basedpyright",
                 })
             })
             .collect();

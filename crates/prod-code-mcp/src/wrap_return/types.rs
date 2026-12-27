@@ -57,14 +57,6 @@ impl Wrapper {
         }
     }
 
-    pub fn assist_id(&self) -> &'static str {
-        match self {
-            Self::Option => "wrap_return_type_in_option",
-            Self::Result => "wrap_return_type_in_result",
-            _ => "wrap_return_type_in_option",
-        }
-    }
-
     pub fn name(&self) -> &str {
         match self {
             Self::Option => "Option",

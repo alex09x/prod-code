@@ -19,7 +19,79 @@ use tokio::sync::oneshot;
 
 use crate::config::GenericLspConfig;
 use crate::engine::GenericLspEngine;
+use crate::server_process::ServerProcess;
 use crate::types::{PendingRequest, lock_unpoisoned};
+
+/// Whether the process still runs. One that nobody has waited for yet is only a name.
+fn is_running(pid: &str) -> bool {
+    let state = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid])
+        .output()
+        .expect("ps runs");
+    let state = String::from_utf8_lossy(&state.stdout).trim().to_string();
+    !state.is_empty() && !state.starts_with('Z')
+}
+
+/// `basedpyright-langserver` is a script that runs the server below itself. The gateway killed the
+/// script alone, and each stopped server went on running with its 150 MB and three open pipes.
+#[tokio::test]
+async fn a_server_below_a_script_ends_with_its_engine() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let server = dir.path().join("server.py");
+    let own_pid = dir.path().join("pid");
+    std::fs::write(
+        &server,
+        r#"import json, os, sys, time
+from pathlib import Path
+Path(sys.argv[1]).write_text(str(os.getpid()))
+length = 0
+while True:
+    line = sys.stdin.buffer.readline()
+    if not line.strip():
+        break
+    if line.lower().startswith(b"content-length:"):
+        length = int(line.split(b":")[1])
+request = json.loads(sys.stdin.buffer.read(length))
+response = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": {"capabilities": {}}}).encode()
+sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(response) + response)
+sys.stdout.buffer.flush()
+time.sleep(60)
+"#,
+    )
+    .expect("fake server");
+    let script =
+        "import subprocess, sys; sys.exit(subprocess.call([sys.executable, *sys.argv[1:]]))";
+    let engine = GenericLspEngine::spawn(
+        dir.path(),
+        GenericLspConfig {
+            command: "python3".to_string(),
+            args: vec![
+                "-c".to_string(),
+                script.to_string(),
+                server.to_string_lossy().into_owned(),
+                own_pid.to_string_lossy().into_owned(),
+            ],
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("the server below the script answers");
+    let pid = std::fs::read_to_string(&own_pid).expect("the server has said its number");
+    assert!(is_running(&pid));
+    drop(engine);
+    let ends = async {
+        while is_running(&pid) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let ended = tokio::time::timeout(Duration::from_secs(5), ends).await;
+    if ended.is_err() {
+        let _ = std::process::Command::new("kill")
+            .args(["-9", &pid])
+            .status();
+    }
+    assert!(ended.is_ok(), "the server outlives its engine");
+}
 
 #[tokio::test]
 async fn exit_details_waits_for_final_stderr_drain() {
@@ -126,7 +198,7 @@ response = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": {"capabi
 sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(response) + response)
 sys.stdout.buffer.flush()
 
-subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=sys.stderr)
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=sys.stderr, start_new_session=True)
 sys.stderr.write("partial diagnostic before timeout\n")
 sys.stderr.flush()
 sys.exit(7)
@@ -167,14 +239,12 @@ sys.exit(7)
 async fn dropping_request_ownership_cleans_pending_and_retires_only_partial_frames() {
     let spawn_child = || {
         let mut command = Command::new("python3");
-        command.kill_on_drop(true);
         command
             .args(["-c", "import time; time.sleep(60)"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("supervised child")
+            .stderr(Stdio::null());
+        ServerProcess::spawn(&mut command).expect("supervised child")
     };
 
     for (frame_written, retired) in [(true, false), (false, true)] {

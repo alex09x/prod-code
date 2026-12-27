@@ -22,8 +22,6 @@ fn a_wrapper_is_named_either_way_and_nothing_else() {
         Wrapper::Custom("Response".into())
     );
     assert!(Wrapper::parse("").is_err());
-    assert_eq!(Wrapper::Option.assist_id(), "wrap_return_type_in_option");
-    assert_eq!(Wrapper::Result.assist_id(), "wrap_return_type_in_result");
 }
 
 #[test]

@@ -14,12 +14,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::io::BufReader;
-use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::{Mutex, RwLock, broadcast, oneshot};
 
 use super::frame::write_frame_until;
 use crate::config::discovery::settings_for_section;
 use crate::diagnostics::{Published, Sent};
+use crate::server_process::ServerProcess;
 use crate::types::{
     FrameWrite, HealthProbePending, ProbeState, health_probe_sequence, lock_unpoisoned,
     valid_health_response,
@@ -37,9 +38,11 @@ pub(crate) fn spawn_reader_loop(
     activity: Arc<RwLock<Instant>>,
     config_root: PathBuf,
     apply_edit_waiter: Arc<Mutex<Option<oneshot::Sender<serde_json::Value>>>>,
-    stdin: Arc<Mutex<ChildStdin>>,
+    // A server ends when its input does. The loop waits for the end of the output, and would keep
+    // the input open until then.
+    stdin: Weak<Mutex<ChildStdin>>,
     auto_reply_timeout: Duration,
-    child_weak: Weak<StdMutex<Child>>,
+    child_weak: Weak<StdMutex<ServerProcess>>,
     is_alive: Arc<AtomicBool>,
     sent: Arc<RwLock<HashMap<String, Sent>>>,
     diagnostics: Arc<RwLock<HashMap<String, Published>>>,
@@ -201,6 +204,9 @@ pub(crate) fn spawn_reader_loop(
                                     "error": { "code": -32601, "message": format!("{other} is not supported by prod-code") }
                                 })
                             }
+                        };
+                        let Some(stdin) = stdin.upgrade() else {
+                            break 'reader;
                         };
                         if let Err(error) = write_frame_until(
                             &stdin,

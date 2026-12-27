@@ -16,6 +16,7 @@
 //! any of them had loaded. Every new engine therefore reserves what it is assumed to need before
 //! it loads, and is refused when the host's used memory plus the reservations of loads still in
 //! flight plus its own would pass [`MEMORY_PRESSURE_USED`](prod_code_protocol::MEMORY_PRESSURE_USED).
+//! A reservation ends with its engine, or some time after the load when the engine lives on.
 //! Engines already loaded are never affected: their sessions attach without asking.
 
 use std::sync::{Arc, Mutex};
@@ -30,7 +31,7 @@ mod tests;
 pub use tests::scripted_probe;
 
 pub use types::{
-    CapacityRefused, LOAD_SETTLE, MemoryProbe, Reservation, Shortfall, default_reserve,
+    CapacityRefused, LOAD_SETTLE, MemoryProbe, Reservation, Settling, Shortfall, default_reserve,
 };
 use types::{Ledger, MIB};
 

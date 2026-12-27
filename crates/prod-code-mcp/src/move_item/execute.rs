@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use super::budget::{MoveBudget, document_symbols};
 use super::child::{move_to_child, requires_parent_scope};
+use super::globs::{Kept, Moved};
 use super::import_bound::{imports_name, super_import_reaches};
 use super::imports::{
     add_import, carry_imports, defines, drop_import, drop_private_import, has_use_super_glob,
@@ -24,7 +25,7 @@ use super::imports::{
 use super::item::{append_item, cut, display, move_inherent_method, offset_of, span_at};
 use super::module::extract_inline_module;
 use super::types::Move;
-use super::uses::{requalify, uses_of_its_own};
+use super::uses::{Position, requalify, uses_of_its_own};
 use super::{plan::ItemPlan, rust_syntax};
 
 /// Moves the declaration at `file:line:col` into `target`, rewriting the imports of every file
@@ -200,9 +201,9 @@ pub async fn move_item(
                     &source_new,
                     &item,
                     &symbols,
-                    decl_start,
-                    decl_end,
+                    (decl_start, decl_end),
                     from_owners[0].test_crate,
+                    to_module.segments.last().map_or("", String::as_str),
                 );
                 let (target_with_imports, item, carried) =
                     move_to_child(&source_text, &item, &target_text, inherit_parent, edition)?;
@@ -315,6 +316,11 @@ pub async fn move_item(
             display(root, target)
         ));
     }
+    let ends = (from_owners.as_slice(), to_owners.as_slice());
+    let shown = Moved::new(graph, ends, &name, (&source_text, decl_start));
+    let shown = shown.filter(|_| enclosing_impl.is_none() && !extracted_inline_mod);
+    let shown_in = shown.as_ref().map(|it| it.sources(&BTreeMap::new()));
+    let mut by_old = false;
     let left_alone = Vec::new();
     let mut unmatched = Vec::new();
     let mut callers: Vec<PathBuf> = Vec::new();
@@ -349,10 +355,25 @@ pub async fn move_item(
                     )
                 })?,
             };
+            // Who has it from a module that goes on showing it keeps that path. The new one can be
+            // closed to them.
+            let here = shown.as_ref().zip(shown_in.as_ref());
+            let here = here
+                .and_then(|(moved, all)| Some((moved, all, moved.source(path, current.clone())?)));
+            let by_others = |(l, c): &Position| {
+                let at = offset_of(&current, *l, *c);
+                let kept = here.as_ref().zip(at);
+                let kept = kept.and_then(|((moved, all, source), at)| moved.keeps(all, source, at));
+                by_old |= kept == Some(Kept::ByOld);
+                kept.is_some()
+            };
+            let positions = positions.iter().copied();
+            let (by_others, positions): (Vec<Position>, Vec<Position>) =
+                positions.partition(by_others);
             // `requalify` passes over a position that does not name the item; such a use would
             // still reach it where it was (#446). Its edits end at each position, so the text it
             // sees there is this one.
-            for (l, c) in positions {
+            for (l, c) in &positions {
                 // Diagnostics name the original on-disk position, not the line after cutting
                 // the declaration out of the proposed text.
                 let original_line = if path == file && *l >= start {
@@ -389,8 +410,9 @@ pub async fn move_item(
             } else {
                 positions.clone()
             };
-            let changed = requalify(&current, &kept, &name, &prefix);
+            let changed = requalify(&current, (&kept, &by_others), &name, &prefix);
             let mut text = changed.text;
+            let reaches = reaches || !by_others.is_empty();
             if !reaches && !changed.is_imported {
                 let (left, dropped) = drop_private_import(&text, &name);
                 text = left;
@@ -400,12 +422,34 @@ pub async fn move_item(
             }
             // Only a file that still spells the name on its own needs to import it; one where
             // every use was path-qualified now names the new module inline and needs nothing.
-            if changed.bare > 0 && !imports_name(&text, &name) && !defines(&text, &name) {
+            let has_name = imports_name(&text, &name) || defines(&text, &name);
+            if changed.bare > 0 && !has_name {
                 let use_line = format!("use {prefix}::{name};");
                 text = add_import(&text, &use_line);
                 imports.push(format!("{}: added `{use_line}`", display(root, path)));
             }
             rewritten.insert(path.clone(), text);
+        }
+    }
+
+    if let Some(moved) = &shown {
+        let followed = moved.follow(&mut rewritten, by_old);
+        for (path, line) in followed.added {
+            // The private import that the file has just got became this line.
+            let own = line.strip_prefix("pub ").unwrap_or(&line);
+            let text = rewritten.get(&path).map_or("", String::as_str);
+            if !text.lines().any(|it| it.trim() == own) {
+                let own = format!("{}: added `{own}`", display(root, &path));
+                imports.retain(|it| *it != own);
+            }
+            imports.push(format!("{}: added `{line}`", display(root, &path)));
+        }
+        for path in followed.lost {
+            imports.push(format!(
+                "{}: a star showed `{name}` to others and no longer does, as nothing can name it in {}",
+                display(root, &path),
+                display(root, target)
+            ));
         }
     }
 
@@ -439,8 +483,10 @@ pub async fn move_item(
             format!("{}::{name}", to_module.absolute())
         },
         moved_lines: item.lines().count(),
+        // A file that has the item from a module that still shows it was checked, and stays.
         rewritten: rewritten
             .into_iter()
+            .filter(|(p, t)| !std::fs::read_to_string(p).is_ok_and(|it| it == *t))
             .map(|(p, t)| (p.to_string_lossy().into_owned(), t))
             .collect(),
         imports,

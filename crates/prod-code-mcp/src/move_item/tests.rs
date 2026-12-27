@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn a_qualified_reference_is_requalified_and_a_bare_one_is_left_to_its_import() {
         let text = "fn g() {\n    crate::old::Name::new();\n    Name::new();\n}\n";
-        let changed = requalify(text, &[(2, 17), (3, 5)], "Name", "crate::new_home");
+        let changed = requalify(text, (&[(2, 17), (3, 5)], &[]), "Name", "crate::new_home");
         assert_eq!(
             changed.text,
             "fn g() {\n    crate::new_home::Name::new();\n    Name::new();\n}\n"
@@ -202,7 +202,8 @@ mod tests {
     /// The import kept its old path in the braces, beside a new one that nobody asked for.
     #[test]
     fn an_import_that_gives_another_name_goes_on_from_the_new_module() {
-        let moved = |text: &str, at: (u32, u32)| requalify(text, &[at], "take", "crate::new").text;
+        let moved =
+            |text: &str, at: (u32, u32)| requalify(text, (&[at], &[]), "take", "crate::new").text;
         assert_eq!(
             moved(
                 "use super::a::{b, take as pull, c};\nfn f() { pull() }\n",

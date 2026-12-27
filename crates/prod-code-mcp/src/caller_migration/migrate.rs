@@ -95,7 +95,7 @@ pub fn migrate_callers_in_workspace(
                     let rel =
                         crate::move_polyglot::relative_import_specifier(&other, declaring_file);
                     let (with_import, _) =
-                        insert_or_merge_ts_import(&new_other_text, interface_name, &rel);
+                        insert_or_merge_ts_import(&new_other_text, &other, interface_name, &rel);
                     new_other_text = with_import;
                 }
                 Language::Python => {

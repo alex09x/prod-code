@@ -110,6 +110,43 @@ fn a_loose_file_of_another_language_is_served_by_its_own_engine() {
     assert_eq!(engine_for_file(Path::new("Makefile")), None);
 }
 
+/// Its own folder was the project, and `shop.b` in `shop/a.py` could not be resolved.
+#[test]
+fn a_python_package_is_served_from_the_folder_where_its_names_start() {
+    let files = |more: &[&str]| {
+        let dir = tempfile::tempdir().unwrap();
+        for file in more {
+            let path = dir.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        dir
+    };
+    // Without a project file the checkout is the project.
+    let dir = files(&["shop/__init__.py", "shop/a.py", "tools/run.py", "use.py"]);
+    for file in ["shop/a.py", "tools/run.py", "use.py", "shop/new.py"] {
+        assert_eq!(
+            engine_project(dir.path(), Path::new(file)),
+            (None, None),
+            "{file}"
+        );
+    }
+    // Beside another language it is the folder with the package.
+    let dir = files(&[
+        "go.mod",
+        "python/shop/__init__.py",
+        "python/shop/util/__init__.py",
+        "python/shop/util/c.py",
+        "shop/__init__.py",
+        "shop/util/__init__.py",
+        "shop/util/c.py",
+    ]);
+    let python = |folder: &str| (Some(folder.to_string()), Some("python"));
+    let project = |file: &str| engine_project(dir.path(), Path::new(file));
+    assert_eq!(project("python/shop/util/c.py"), python("python"));
+    assert_eq!(project("shop/util/c.py"), python("shop"));
+}
+
 /// A dependency manifest in `.build/checkouts/...` is ignored so the dependency's files
 /// stay with the enclosing project rather than spawning an independent broken workspace (#764).
 #[test]

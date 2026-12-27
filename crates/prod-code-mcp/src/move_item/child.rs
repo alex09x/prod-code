@@ -133,17 +133,25 @@ pub(super) fn requires_parent_scope(
     source: &str,
     item: &str,
     symbols: &serde_json::Value,
-    selected_start: u32,
-    selected_end: u32,
+    (selected_start, selected_end): (u32, u32),
     test_crate: bool,
+    child: &str,
 ) -> bool {
+    // What a star brings from the child is there without the parent. `crate::types::*` can be
+    // another module of the same name.
+    let is_of_child = |import: &str| {
+        let path = import.rsplit_once("use ").map_or(import, |(_, it)| it);
+        let path = path.trim_end_matches(';').trim();
+        path.strip_prefix("self::").unwrap_or(path) == format!("{child}::*")
+    };
     if test_crate
         || source
             .lines()
             .any(|line| line.trim_start().starts_with("#[macro_use"))
-        || use_statements(source)
-            .into_iter()
-            .any(|(start, end)| source[start..end].contains('*'))
+        || use_statements(source).into_iter().any(|(start, end)| {
+            let import = &source[start..end];
+            import.contains('*') && !is_of_child(import)
+        })
     {
         return true;
     }
@@ -183,7 +191,28 @@ pub(super) fn requires_parent_scope(
 
 #[cfg(test)]
 mod tests {
-    use super::move_to_child;
+    use super::{move_to_child, requires_parent_scope};
+
+    /// "cannot find type `Id` in this scope": the star was that of `src/types.rs`, and the item went to
+    /// `src/a/types.rs`.
+    #[test]
+    fn a_star_of_a_module_with_the_name_of_the_child_needs_the_parent() {
+        let needs = |import: &str| {
+            let source = format!("mod types;\n{import}\npub fn take() -> Id {{ Id(7) }}\n");
+            let none = serde_json::json!([]);
+            requires_parent_scope(&source, "pub fn take() {}", &none, (3, 3), false, "types")
+        };
+        for (import, is_needed) in [
+            ("use types::*;", false),
+            ("pub use self::types::*;", false),
+            ("use crate::types::*;", true),
+            ("use subtypes::*;", true),
+            ("use std::io::*;", true),
+            ("use crate::types::Id;", false),
+        ] {
+            assert_eq!(needs(import), is_needed, "{import}");
+        }
+    }
 
     #[test]
     fn child_move_widens_items_but_not_impls_or_macros() {

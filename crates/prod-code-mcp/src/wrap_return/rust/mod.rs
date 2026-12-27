@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-mod rewrite;
+mod function;
 mod selection;
 
 use anyhow::{Context, Result};
@@ -18,8 +18,9 @@ use std::path::{Path, PathBuf};
 
 use crate::parameter_object::Language;
 use crate::wrap_return::types::{WrappedReturn, Wrapper};
-use crate::wrap_return::utils::{declared_return, display, enclosing_return_type, propagates};
-use rewrite::rewrite_rust_body;
+use crate::wrap_return::utils::{
+    declared_return, display, enclosing_return_type, format_constructor_call, propagates,
+};
 use selection::selected_function_name_position;
 
 /// Wraps the return type of the function declared at `line`:`col` (or `symbol`) of `file` for Rust.
@@ -112,14 +113,17 @@ pub async fn wrap_rust_ext(
     );
     let canonical = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
 
-    let (new_decl, now) = match &wrapper {
+    let error = error.map(str::trim).filter(|error| !error.is_empty());
+    let (constructor, base, now) = match &wrapper {
+        Wrapper::Option => (Some("Some"), "Option", format!("Option<{was}>")),
+        Wrapper::Result => {
+            let error = error
+                .context("pass `error`: the type a `Result` fails with, such as `anyhow::Error`")?;
+            (Some("Ok"), "Result", format!("Result<{was}, {error}>"))
+        }
         Wrapper::Custom(custom_name) => {
-            let base_name = custom_name
-                .split(['<', '['])
-                .next()
-                .unwrap_or(custom_name)
-                .trim();
-            let base_name = base_name.rsplit("::").next().unwrap_or(base_name).trim();
+            let base = custom_name.split(['<', '[']).next().unwrap_or(custom_name);
+            let base = base.trim().rsplit("::").next().unwrap_or(base).trim();
             let now = if custom_name.contains('<') {
                 custom_name
                     .replace("<T>", &format!("<{was}>"))
@@ -127,78 +131,44 @@ pub async fn wrap_rust_ext(
             } else {
                 format!("{custom_name}<{was}>")
             };
-            let body_open = text[close..]
-                .find('{')
-                .map(|i| close + i)
-                .context("function declaration has no body")?;
-            let body_close = crate::parameter_object::matching_bracket(&text, body_open)
-                .context("unmatched bracket in function body")?;
-            let body_text = &text[body_open + 1..body_close];
-            let rewritten_body = rewrite_rust_body(body_text, constructor, base_name, &was);
-            let mut new_text = text.clone();
-            new_text.replace_range(body_open + 1..body_close, &rewritten_body);
-            new_text.replace_range(ret_start..ret_end, &now);
-            (new_text, now)
-        }
-        Wrapper::Option | Wrapper::Result => {
-            let error = match wrapper {
-                Wrapper::Result => Some(error.map(str::trim).filter(|e| !e.is_empty()).context(
-                    "pass `error`: the type a `Result` fails with, such as `anyhow::Error`",
-                )?),
-                _ => None,
-            };
-
-            let (rl, rc) = crate::signature::position_at(&text, ret_start)?;
-            let uri = url::Url::from_file_path(file)
-                .map_err(|_| anyhow::anyhow!("invalid path {:?}", file))?
-                .to_string();
-            let edit = crate::tools::execute_lsp_query(
-                remote,
-                root,
-                file,
-                "prodCode/applyAssist",
-                serde_json::json!({
-                    "textDocument": { "uri": uri },
-                    "range": {
-                        "start": { "line": rl - 1, "character": rc - 1 },
-                        "end": { "line": rl - 1, "character": rc - 1 }
-                    },
-                    "id": wrapper.assist_id(),
-                }),
-            )
-            .await
-            .with_context(|| {
-                format!("rust-analyzer does not wrap the return type of `{name}` here")
-            })?;
-            let (planned, _) = crate::refactor::planned_texts(root, &edit)?;
-            let mut decl_text = planned
-                .into_iter()
-                .find(|(p, _)| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()) == canonical)
-                .map(|(_, t)| t)
-                .context("the assist did not rewrite the declaring file")?;
-            let now = match error {
-                Some(error) => {
-                    // The assist changes text at or after this return type, leaving the selected
-                    // function name at its original offset even when another function shares it.
-                    let sig_at = start.min(decl_text.len());
-                    let body_at = decl_text[sig_at..]
-                        .find('{')
-                        .map_or(decl_text.len(), |i| sig_at + i);
-                    let hole = decl_text[sig_at..body_at]
-                        .rfind(", _>")
-                        .map(|i| sig_at + i)
-                        .context("the wrapped signature has no `_` error type to fill in")?;
-                    decl_text.replace_range(hole..hole + ", _>".len(), &format!(", {error}>"));
-                    format!("Result<{was}, {error}>")
-                }
-                None => format!("Option<{was}>"),
-            };
-            (decl_text, now)
+            (constructor, base, now)
         }
         _ => {
             anyhow::bail!("Rust wrap_return supports `option`, `result`, or a custom envelope type")
         }
     };
+    // The value stands where the mark is.
+    let call = format_constructor_call(constructor, base, "\0", Language::Rust, &was);
+    let (open, close_with) = call
+        .split_once('\0')
+        .filter(|(_, close)| !close.contains('\0'))
+        .context("the constructor has to have one place for the value")?;
+    // A caller that returns the same wrapper passes the empty or the failed one on.
+    let has_question = matches!(wrapper, Wrapper::Option | Wrapper::Result);
+    let own_end = text[close..]
+        .find('{')
+        .and_then(|i| crate::parameter_object::matching_bracket(&text, close + i))
+        .unwrap_or(close);
+    let (nl, nc) = crate::signature::position_at(&text, start)?;
+    let refs = crate::signature::references(remote, root, file, nl, nc)
+        .await
+        .with_context(|| format!("cannot find the calls to `{name}`; nothing was planned"))?;
+    let is_here =
+        |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.into()) == canonical;
+    // Where the calls of the function in itself end.
+    let own_calls = refs
+        .iter()
+        .filter(|(path, ..)| has_question && is_here(path));
+    let own_calls = own_calls.filter_map(|(_, line, col)| {
+        let at = crate::signature::offset_of(&text, *line, *col)?;
+        let is_call = close < at && at < own_end && text[at..].starts_with(name.as_str());
+        let (_, end) =
+            crate::parameter_object::call_args_span(&text, at + name.len()).filter(|_| is_call)?;
+        Some(end + 1)
+    });
+    let own_calls: Vec<usize> = own_calls.collect();
+    let new_decl = function::wrapped(&text, start, &now, (open, close_with), &own_calls)
+        .with_context(|| format!("`{name}` has no body to change"))?;
 
     // Where the declaring file did not change, a position means the same thing before and after.
     let prefix = text
@@ -215,22 +185,11 @@ pub async fn wrap_rust_ext(
         .min(text.len() - prefix);
     let delta = new_decl.len() as isize - text.len() as isize;
 
-    // The function's own span in the file as it is: a call inside it is a recursive call, whose
-    // text the assist itself rewrote.
-    let own_end = text[close..]
-        .find('{')
-        .and_then(|i| crate::parameter_object::matching_bracket(&text, close + i))
-        .unwrap_or(close);
     let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
     let mut edits: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
     let mut propagated = 0usize;
     let mut blocked = Vec::new();
     let mut unmatched = Vec::new();
-    let (nl, nc) = crate::signature::position_at(&text, start)?;
-    let refs = crate::signature::references(remote, root, file, nl, nc)
-        .await
-        .with_context(|| format!("cannot find the calls to `{name}`; nothing was planned"))?;
-
     for (path, l, c) in refs {
         let body = crate::refactor::referenced_text(&mut texts, &path)?.clone();
         let site = format!("{}:{l}:{c}", display(root, &path));
@@ -254,11 +213,15 @@ pub async fn wrap_rust_ext(
             unmatched.push(format!("{site} (not a call: a function used as a value)"));
             continue;
         };
-        let same_file = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()) == canonical;
+        let same_file = is_here(&path);
         if same_file && start < at && at < own_end {
-            unmatched.push(format!(
-                "{site} (a call inside `{name}` itself: add wrapper there by hand)"
-            ));
+            if own_calls.contains(&(args_end + 1)) {
+                propagated += 1;
+            } else {
+                unmatched.push(format!(
+                    "{site} (a call inside `{name}` itself: add wrapper there by hand)"
+                ));
+            }
             continue;
         }
         let caller = enclosing_return_type(&body, at).unwrap_or_else(|| "()".to_string());
@@ -274,7 +237,7 @@ pub async fn wrap_rust_ext(
             ));
             continue;
         }
-        if matches!(wrapper, Wrapper::Option | Wrapper::Result) {
+        if has_question {
             let insert_at = args_end + 1;
             // Elsewhere, and before the part the assist rewrote, a position is unchanged.
             let mapped = if !same_file || insert_at <= prefix {
@@ -295,8 +258,7 @@ pub async fn wrap_rust_ext(
     let mut rewritten: BTreeMap<PathBuf, String> = BTreeMap::new();
     rewritten.insert(file.to_path_buf(), new_decl);
     for (path, mut spots) in edits {
-        let same_file = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()) == canonical;
-        let key = if same_file {
+        let key = if is_here(&path) {
             file.to_path_buf()
         } else {
             path.clone()

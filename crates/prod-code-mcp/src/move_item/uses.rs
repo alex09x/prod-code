@@ -17,6 +17,9 @@ use crate::move_module::{is_self, rewrite_reference, without_self_of};
 use ra_ap_syntax::{AstNode, Edition, SourceFile, ast};
 use std::ops::Range;
 
+/// A line and a column, both from 1 on.
+pub(super) type Position = (u32, u32);
+
 /// The imports of a file, with those of its inline modules and functions.
 struct Imports {
     all: Vec<Range<usize>>,
@@ -124,15 +127,17 @@ pub(super) struct Requalified {
 ///
 /// An import goes on from the new path where it is, with its `pub` and its `#[cfg]`, and on a line
 /// of its own when it was in a group. A reference that is spelled bare (`Name`, brought in by a
-/// `use`) has nothing to requalify.
+/// `use`) has nothing to requalify. The places at `kept` stay as they are, and an import there still
+/// brings the name.
 pub(super) fn requalify(
     text: &str,
-    positions: &[(u32, u32)],
+    (positions, kept): (&[Position], &[Position]),
     name: &str,
     new_prefix: &str,
 ) -> Requalified {
     let places = places_of(text, positions, name);
-    let imports = Imports::of(text, &places);
+    let all = [places.clone(), places_of(text, kept, name)].concat();
+    let imports = Imports::of(text, &all);
     let path = format!("{new_prefix}::{name}");
     let mut out = text.to_string();
     let mut bare = 0;
@@ -170,8 +175,19 @@ mod tests {
 
     /// `text` once `Kind` is in `crate::c`, with the bare places and whether it is imported there.
     fn moved(text: &str) -> (String, usize, bool) {
-        let changed = requalify(text, &places(text, "Kind"), "Kind", "crate::c");
+        let changed = requalify(text, (&places(text, "Kind"), &[]), "Kind", "crate::c");
         (changed.text, changed.bare, changed.is_imported)
+    }
+
+    /// The name was imported once more at the top, from a module that is closed.
+    #[test]
+    fn an_import_that_stays_brings_the_name_to_its_scope() {
+        let text = "mod tests {\n    use crate::a::Kind;\n    fn f(_: Kind) {}\n}\n";
+        let all = places(text, "Kind");
+        let changed = requalify(text, (&all[1..], &all[..1]), "Kind", "crate::a::c");
+        assert_eq!((changed.text.as_str(), changed.bare), (text, 0));
+        let changed = requalify(text, (&all[1..], &[]), "Kind", "crate::a::c");
+        assert_eq!(changed.bare, 1);
     }
 
     /// A `pub use` in braces went private, and the other ones went away.

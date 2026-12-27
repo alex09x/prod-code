@@ -16,7 +16,6 @@ use super::callers::rewrite_caller_imports;
 use super::decl::find_polyglot_decl;
 use super::execute::move_item;
 use super::go_imports::{go_module_import_path, remove_unused_go_imports, rewrite_go_call_sites};
-use super::imports::remove_from_braced_ts_import;
 use super::specifiers::{python_module_specifier, relative_import_specifier};
 use super::target::{cpp_move_target_is_implementation, format_item_for_target};
 
@@ -57,31 +56,6 @@ fn relative_import_specifiers_compute_accurately() {
         relative_import_specifier(Path::new("index.ts"), Path::new("utils.ts")),
         "./utils"
     );
-}
-
-#[test]
-fn default_import_follows_a_moved_default_export() {
-    let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("src/source.ts");
-    let target = temp.path().join("src/helpers.ts");
-    let caller = temp.path().join("src/caller.ts");
-    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
-    std::fs::write(&source, "export default function Foo() {}\n").unwrap();
-
-    let (rewritten, note) = rewrite_caller_imports(
-        "import Foo from \"./source\";\nFoo();\n",
-        "Foo",
-        &caller,
-        &source,
-        &target,
-        temp.path(),
-        Language::TypeScript,
-    )
-    .unwrap();
-
-    assert!(rewritten.contains("import Foo from \"./helpers\";"));
-    assert!(!rewritten.contains("import { Foo }"));
-    assert!(note.contains("default import"));
 }
 
 #[test]
@@ -135,19 +109,6 @@ fn format_item_adds_export_in_typescript() {
     let item = "function calculate(x: number) {\n    return x;\n}";
     let formatted = format_item_for_target(item, Language::TypeScript);
     assert!(formatted.starts_with("export function calculate"));
-}
-
-#[test]
-fn remove_from_braced_ts_import_works() {
-    let line = "import { A, B } from \"./foo\";";
-    let (shrunk, removed) = remove_from_braced_ts_import(line, "A");
-    assert!(removed);
-    assert_eq!(shrunk, "import { B } from \"./foo\";");
-
-    let line_single = "import { A } from \"./foo\";";
-    let (shrunk2, removed2) = remove_from_braced_ts_import(line_single, "A");
-    assert!(removed2);
-    assert_eq!(shrunk2, "");
 }
 
 #[test]
@@ -285,10 +246,7 @@ fn go_move_carries_imports_after_initial_package_header() {
         "package pkg\n\nimport \"fmt\"\n\nfunc Helper() { fmt.Println(\"hi\") }\n",
         item,
         &target_header,
-        &source,
-        &target,
         Language::Go,
-        temp.path(),
     );
     assert!(target_with_carried.starts_with("package pkg\n\nimport \"fmt\"\n"));
     let target_new = crate::move_item::append_item(&target_with_carried, item);

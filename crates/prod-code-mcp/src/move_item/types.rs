@@ -93,10 +93,12 @@ impl Move {
             self.moved_lines
         );
         if let Some((file, parent)) = &self.created {
-            out.insert_str(
-                out.len() - 1,
-                &format!("- {file} is new, declared in {parent}\n"),
-            );
+            // Only Rust has a place where a file is declared.
+            let place = match parent.as_str() {
+                "" => String::new(),
+                parent => format!(", declared in {parent}"),
+            };
+            out.insert_str(out.len() - 1, &format!("- {file} is new{place}\n"));
         }
         let mut body = String::new();
         let mut changed_lines = 0usize;

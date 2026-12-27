@@ -11,7 +11,8 @@
 //! Syntax and original byte ranges for Rust moves. Syntax never supplies crate identity.
 
 use anyhow::{Context, Result};
-use ra_ap_syntax::{AstNode, Edition, SourceFile, SyntaxNode, ast, ast::HasName};
+use ra_ap_syntax::ast::{HasName, HasVisibility};
+use ra_ap_syntax::{AstNode, Edition, SourceFile, SyntaxNode, ast};
 use std::{ops::Range, path::Path};
 
 mod configuration;
@@ -156,8 +157,22 @@ pub(crate) fn item_start(text: &str, line: u32, edition: Edition) -> u32 {
 }
 
 pub(crate) fn public(text: &str, line: u32, edition: Edition) -> bool {
-    item_at(text, line, edition)
-        .is_some_and(|node| node.children().find_map(ast::Visibility::cast).is_some())
+    visibility(text, line, edition).is_some()
+}
+
+/// `pub`, or `pub(crate)`, of the item on this line.
+pub(crate) fn visibility(text: &str, line: u32, edition: Edition) -> Option<String> {
+    let item = item_at(text, line, edition)?;
+    let visibility = item.children().find_map(ast::Visibility::cast)?;
+    Some(visibility.syntax().text().to_string())
+}
+
+/// The visibility of the module that is declared at `start`.
+pub(crate) fn module_visibility(text: &str, start: usize, edition: Edition) -> Option<String> {
+    let source = parse(text, edition);
+    let mut modules = source.syntax().descendants().filter_map(ast::Module::cast);
+    let module = modules.find(|it| range(it.syntax()).start == start)?;
+    Some(module.visibility()?.syntax().text().to_string())
 }
 
 /// The current planner cuts whole lines so reference coordinates below the cut remain exact.

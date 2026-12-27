@@ -277,7 +277,8 @@ async fn a_re_export_of_an_item_stays_one() {
         (
             "src/lib.rs",
             "pub mod a;\npub mod b;\npub mod x;\npub use a::{end, start};\n\n\
-             pub fn one() -> u8 {\n    end()\n}\n",
+             pub fn one() -> u8 {\n    end()\n}\n\n\
+             pub mod prelude {\n    pub use super::a::*;\n}\n",
         ),
         (
             "src/a.rs",
@@ -305,7 +306,8 @@ async fn a_re_export_of_an_item_stays_one() {
     assert!(moved.applied, "{moved:?}");
     assert!(
         ws.read("src/lib.rs").contains(
-            "pub use a::{start};\npub use crate::b::end;\n\npub fn one() -> u8 {\n    end()\n}\n"
+            "pub use a::{start};\npub use crate::b::end;\n\npub fn one() -> u8 {\n    end()\n}\n\n\
+             pub mod prelude {\n    pub use super::a::*;\n    pub use crate::b::end;\n}\n"
         ),
         "{}",
         ws.read("src/lib.rs")
