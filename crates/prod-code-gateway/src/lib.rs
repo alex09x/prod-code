@@ -23,6 +23,7 @@ pub mod embed;
 pub mod exec_shim;
 pub mod memory;
 mod metrics;
+pub mod open_files;
 pub mod python_cache;
 pub mod search;
 pub mod shadow;

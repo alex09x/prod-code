@@ -9,7 +9,7 @@
  */
 
 use crate::commands::common::{position, run_tool, symbols_args};
-use crate::workspace::find_workspace_root;
+use crate::workspace::{find_workspace_root, typed_path};
 use anyhow::{Context, Result};
 use std::env;
 use std::net::SocketAddr;
@@ -70,7 +70,7 @@ pub async fn run_symbols(
     file: &Path,
     options: &prod_code_mcp::tools::OutlineOptions,
 ) -> Result<()> {
-    let abs_path = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let abs_path = std::fs::canonicalize(typed_path(file)).unwrap_or_else(|_| file.to_path_buf());
     let cwd = env::current_dir().context("Failed to determine current working directory")?;
     let ws_root = find_workspace_root(&abs_path).unwrap_or(cwd);
     let (policy, remote) = prod_code_mcp::cluster::place_call(&ws_root, remote)?;
@@ -142,7 +142,12 @@ pub async fn run_search_cli(
 ) -> Result<()> {
     let cwd = env::current_dir().context("Failed to get current working directory")?;
     let root = find_workspace_root(&cwd).unwrap_or_else(|| cwd.clone());
-    let subpath = path.or_else(|| prod_code_mcp::exec::subdir_of(&root, &cwd));
+    let below_root = |dir: &Path| prod_code_mcp::exec::subdir_of(&root, dir);
+    let subpath = match path {
+        // One outside of the checkout is refused by its name.
+        Some(path) => Some(below_root(&typed_path(Path::new(&path))).unwrap_or(path)),
+        None => below_root(&cwd),
+    };
     let resp =
         prod_code_mcp::search::search_mode(remote, &root, &query, limit, subpath.as_deref(), files)
             .await?;
@@ -157,11 +162,10 @@ pub async fn run_grep_cli(
     let cwd = env::current_dir().context("Failed to get current working directory")?;
     let root = find_workspace_root(&cwd).unwrap_or_else(|| cwd.clone());
     let mut opts = opts;
-    if opts.path.is_none()
-        && let Some(sub) = prod_code_mcp::exec::subdir_of(&root, &cwd)
-    {
-        opts.path = Some(std::path::PathBuf::from(sub));
-    }
+    opts.path = match opts.path {
+        Some(path) => Some(typed_path(&path)),
+        None => prod_code_mcp::exec::subdir_of(&root, &cwd).map(PathBuf::from),
+    };
     let report = prod_code_mcp::grep::run_grep(&root, Some(remote), &opts).await?;
     println!("{}", report.render());
     Ok(())

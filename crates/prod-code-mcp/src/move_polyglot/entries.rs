@@ -17,7 +17,7 @@ use super::edits::{line_end, line_start, newline, next_line};
 /// What to cut out of `text` for the `gone` ones of `entries`, which are in their order: a whole line
 /// when an entry has one, else the entry with the comma and the blanks to its neighbour. A comment
 /// between two of them stays.
-pub(super) fn cuts(text: &str, entries: &[Range<usize>], gone: &[usize]) -> Vec<Range<usize>> {
+pub(crate) fn cuts(text: &str, entries: &[Range<usize>], gone: &[usize]) -> Vec<Range<usize>> {
     let is_near = |one: usize, other: usize| {
         let between = &text[entries[one].end..entries[other].start];
         !["#", "//", "/*"].iter().any(|it| between.contains(it))
@@ -118,7 +118,7 @@ fn comma_in(text: &str) -> Option<usize> {
 }
 
 /// What stands behind `entry` on a line that it has for itself, with the blanks: `  # why`.
-pub(super) fn remark<'t>(text: &'t str, entry: &Range<usize>) -> &'t str {
+pub(crate) fn remark<'t>(text: &'t str, entry: &Range<usize>) -> &'t str {
     let behind = own_line(text, entry).map_or("", |it| &text[entry.end..it.end]);
     let comma = behind.trim_start().strip_prefix(',');
     let remark = comma.unwrap_or(behind).trim_end();

@@ -35,7 +35,7 @@ pub(super) fn declare_block_in(
     block: &str,
     edition: ra_ap_syntax::Edition,
 ) -> String {
-    let mut placed = crate::move_item::declare_module_in(text, name, false, edition);
+    let mut placed = crate::move_item::declare_module_in(text, name, "", edition);
     if let Some((start, end, _)) =
         crate::move_item::rust_syntax::declaration_in(&placed, name, edition)
     {

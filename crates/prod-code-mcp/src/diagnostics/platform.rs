@@ -60,6 +60,9 @@ pub fn platform_exclusion_reason(file: &Path, err: &anyhow::Error) -> Option<Str
     None
 }
 
+/// The code of what a report says of a file that nothing here compiles.
+pub(crate) const PLATFORM_EXCLUDED: &str = "platform-excluded";
+
 pub fn platform_excluded_report(file: &str, reason: &str) -> DiagnosticsReport {
     DiagnosticsReport {
         file: file.to_string(),
@@ -67,7 +70,7 @@ pub fn platform_excluded_report(file: &str, reason: &str) -> DiagnosticsReport {
         warnings: 0,
         items: vec![DocDiagnostic {
             severity: "info".to_string(),
-            code: Some("platform-excluded".to_string()),
+            code: Some(PLATFORM_EXCLUDED.to_string()),
             message: reason.to_string(),
             line: 1,
             col: 1,

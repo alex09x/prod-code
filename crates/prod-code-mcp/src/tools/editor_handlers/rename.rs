@@ -101,6 +101,9 @@ pub(crate) async fn handle_rename(
             "rename produced no edits".to_string(),
         ));
     }
+    let place = (file_path.clone(), line, character);
+    let edit = crate::signature::programs::renamed(remote, workspace_root, &place, &new_name, edit);
+    let edit = edit.await;
     // The analyzer computes the edit; it does not check that the result compiles. A new name
     // that is already declared in the same scope is renamed into a second definition (#98), so
     // the result is checked in the overlay like every other write, and refused if it breaks.

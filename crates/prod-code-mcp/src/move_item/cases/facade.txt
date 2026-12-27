@@ -1,0 +1,1304 @@
+Who shows the item to others, and the names that would clash.
+
+##### the library shows it by a name
+Fault: labels/src/fault.rs -> labels/src/label.rs
+=== Cargo.toml
+[workspace]
+members = ["labels", "app"]
+resolver = "2"
+=== labels/Cargo.toml
+[package]
+name = "labels"
+version = "0.1.0"
+edition = "2021"
+=== app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+labels = { path = "../labels" }
+=== labels/src/lib.rs
+//! Labels for parcels.
+
+mod fault;
+mod label;
+
+pub use fault::*;
+pub use label::*;
+
+/// Prints one.
+pub fn print(text: &str) -> Result<Label, Fault> {
+    if text.is_empty() {
+        return Err(Fault::Empty);
+    }
+    if text.len() > LONGEST {
+        return Err(Fault::TooLong(text.len()));
+    }
+    Ok(Label { text: text.to_string() })
+}
+=== labels/src/fault.rs
+/// What can be wrong with a label.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+    TooLong(usize),
+}
+
+/// The longest text.
+pub const LONGEST: usize = 20;
+=== labels/src/label.rs
+/// A printed label.
+#[derive(Debug, PartialEq)]
+pub struct Label {
+    pub text: String,
+}
+=== app/src/main.rs
+fn main() {
+    match labels::print("") {
+        Err(labels::Fault::Empty) => println!("empty"),
+        other => println!("{other:?}"),
+    }
+}
+>>> labels/src/fault.rs
+/// The longest text.
+pub const LONGEST: usize = 20;
+>>> labels/src/label.rs
+/// A printed label.
+#[derive(Debug, PartialEq)]
+pub struct Label {
+    pub text: String,
+}
+
+/// What can be wrong with a label.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+    TooLong(usize),
+}
+
+##### the library shows it by a star
+Fault: labels/src/fault.rs -> labels/src/label.rs
+=== Cargo.toml
+[workspace]
+members = ["labels", "app"]
+resolver = "2"
+=== labels/Cargo.toml
+[package]
+name = "labels"
+version = "0.1.0"
+edition = "2021"
+=== app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+labels = { path = "../labels" }
+=== labels/src/lib.rs
+//! Labels for parcels.
+
+mod fault;
+mod label;
+
+pub use fault::*;
+pub use label::*;
+
+/// Prints one.
+pub fn print(text: &str) -> Result<Label, Fault> {
+    if text.is_empty() {
+        return Err(Fault::Empty);
+    }
+    if text.len() > LONGEST {
+        return Err(Fault::TooLong(text.len()));
+    }
+    Ok(Label { text: text.to_string() })
+}
+=== labels/src/fault.rs
+/// What can be wrong with a label.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+    TooLong(usize),
+}
+
+/// The longest text.
+pub const LONGEST: usize = 20;
+=== labels/src/label.rs
+/// A printed label.
+#[derive(Debug, PartialEq)]
+pub struct Label {
+    pub text: String,
+}
+=== app/src/main.rs
+use labels::*;
+
+fn main() {
+    match print("") {
+        Err(Fault::Empty) => println!("empty"),
+        other => println!("{other:?}"),
+    }
+}
+>>> labels/src/fault.rs
+/// The longest text.
+pub const LONGEST: usize = 20;
+>>> labels/src/label.rs
+/// A printed label.
+#[derive(Debug, PartialEq)]
+pub struct Label {
+    pub text: String,
+}
+
+/// What can be wrong with a label.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+    TooLong(usize),
+}
+
+##### another crate has it by the star of the library
+open: base/src/files.rs -> base/src/disk.rs
+=== Cargo.toml
+[workspace]
+members = ["base", "front"]
+resolver = "2"
+
+[workspace.dependencies]
+base-kit = { path = "base" }
+=== base/Cargo.toml
+[package]
+name = "base-kit"
+version = "0.1.0"
+edition = "2021"
+=== front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+base-kit.workspace = true
+=== base/src/lib.rs
+pub mod disk;
+pub mod files;
+=== base/src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== base/src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== front/src/lib.rs
+//! All that programs need.
+pub use base_kit::files::*;
+>>> base/src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> base/src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> front/src/lib.rs
+//! All that programs need.
+pub use base_kit::files::*;
+pub use ::base_kit::disk::open;
+
+##### a star that shows a private module
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+mod disk;
+mod files;
+
+pub use disk::other;
+pub use files::*;
+
+/// The size, or 0.
+#[macro_export]
+macro_rules! size {
+    ($path:expr) => {
+        $crate::open($path) + 1
+    };
+}
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/lib.rs
+mod disk;
+mod files;
+
+pub use disk::other;
+pub use files::*;
+pub use crate::disk::open;
+
+/// The size, or 0.
+#[macro_export]
+macro_rules! size {
+    ($path:expr) => {
+        $crate::open($path) + 1
+    };
+}
+
+##### two stars bring two items of the name
+open: src/files.rs -> src/disk.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["std"]
+std = []
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/none.rs
+/// There are no files.
+pub fn open(_path: &str) -> usize {
+    0
+}
+=== src/lib.rs
+mod disk;
+mod files;
+mod none;
+
+pub use disk::other;
+#[cfg(feature = "std")]
+pub use files::*;
+#[cfg(not(feature = "std"))]
+pub use none::*;
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/lib.rs
+mod disk;
+mod files;
+mod none;
+
+pub use disk::other;
+#[cfg(feature = "std")]
+pub use files::*;
+#[cfg(feature = "std")]
+pub use crate::disk::open;
+#[cfg(not(feature = "std"))]
+pub use none::*;
+
+##### the new file has something else by the name
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+pub mod net;
+=== src/net.rs
+pub fn open(host: &str) -> usize {
+    host.len() * 100
+}
+
+pub fn port() -> usize {
+    80
+}
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+use crate::net::*;
+
+pub fn ping() -> usize {
+    open("ab") + port()
+}
+=== src/main.rs
+fn main() {
+    println!("{}", shop::disk::ping());
+}
+!!! `open` in src/disk.rs is another one
+
+##### the library shows another one
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+mod disk;
+pub mod files;
+mod net;
+
+pub use disk::*;
+pub use net::*;
+=== src/net.rs
+pub fn open(host: &str) -> usize {
+    host.len() * 100
+}
+
+pub fn port() -> usize {
+    80
+}
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+!!! src/lib.rs shows another `open` to other crates
+
+##### the old module shows it to all
+open: src/files/mod.rs -> src/files/disk.rs
+=== src/lib.rs
+mod files;
+mod user;
+
+pub use files::*;
+pub use user::size;
+=== src/files/mod.rs
+mod disk;
+
+pub fn all() -> u8 {
+    disk::other()
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/files/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+use crate::{all, close, open};
+
+pub fn size() -> usize {
+    open("ab") + close() + usize::from(all())
+}
+>>> src/files/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files/mod.rs
+pub use crate::files::disk::open;
+
+mod disk;
+
+pub fn all() -> u8 {
+    disk::other()
+}
+
+pub fn close() -> usize {
+    0
+}
+
+##### the item and the new module are for one platform
+open: src/files.rs -> src/unix.rs
+=== src/lib.rs
+pub mod files;
+=== src/files.rs
+#[cfg(unix)]
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/lib.rs
+pub mod files;
+pub mod unix;
+>>> src/unix.rs
+#[cfg(unix)]
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+##### the new module is not there in all builds
+open: src/files.rs -> src/unix.rs
+=== src/lib.rs
+pub mod files;
+#[cfg(unix)]
+pub mod unix;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/unix.rs
+pub fn other() -> u8 {
+    2
+}
+!!! src/unix.rs is only there with `unix`
+
+##### other crates go on having it from the root
+Fault: src/lib.rs -> src/label.rs
+=== src/lib.rs
+//! Labels.
+
+mod label;
+
+pub use label::*;
+
+/// What can be wrong.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+}
+
+/// Prints one.
+pub fn print(text: &str) -> Result<usize, Fault> {
+    if text.is_empty() { Err(Fault::Empty) } else { Ok(text.len()) }
+}
+=== src/label.rs
+pub struct Label;
+>>> src/label.rs
+pub struct Label;
+
+/// What can be wrong.
+#[derive(Debug, PartialEq)]
+pub enum Fault {
+    Empty,
+}
+>>> src/lib.rs
+//! Labels.
+
+mod label;
+
+pub use label::*;
+
+/// Prints one.
+pub fn print(text: &str) -> Result<usize, Fault> {
+    if text.is_empty() { Err(Fault::Empty) } else { Ok(text.len()) }
+}
+
+##### an item of the crate behind a star
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+mod disk;
+mod files;
+mod user;
+
+pub use disk::other;
+pub use files::*;
+pub use user::size;
+=== src/files.rs
+pub(crate) fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+use crate::*;
+
+pub fn size() -> usize {
+    open("ab") + close()
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub(crate) fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/user.rs
+use crate::*;
+use crate::disk::open;
+
+pub fn size() -> usize {
+    open("ab") + close()
+}
+
+##### a module that is declared twice, for two features
+open: src/kv/source.rs -> src/kv/value.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+open = []
+=== src/lib.rs
+pub mod kv;
+=== src/kv/mod.rs
+#[cfg(not(feature = "open"))]
+mod source;
+#[cfg(not(feature = "open"))]
+mod value;
+#[cfg(feature = "open")]
+pub mod source;
+#[cfg(feature = "open")]
+pub mod value;
+
+pub use self::source::open;
+=== src/kv/source.rs
+pub fn open() -> u8 {
+    1
+}
+
+pub fn close() -> u8 {
+    open() + 1
+}
+=== src/kv/value.rs
+pub fn other() {}
+>>> src/kv/mod.rs
+#[cfg(not(feature = "open"))]
+mod source;
+#[cfg(not(feature = "open"))]
+mod value;
+#[cfg(feature = "open")]
+pub mod source;
+#[cfg(feature = "open")]
+pub mod value;
+
+pub use crate::kv::value::open;
+>>> src/kv/source.rs
+use crate::kv::value::open;
+
+pub fn close() -> u8 {
+    open() + 1
+}
+>>> src/kv/value.rs
+pub fn other() {}
+
+pub fn open() -> u8 {
+    1
+}
+
+##### a `pub use` needs more than a path that the crate alone can go
+take: src/b.rs -> src/c.rs
+=== src/lib.rs
+mod b;
+mod c;
+
+pub mod prelude {
+    pub use super::b::take;
+}
+=== src/b.rs
+pub(crate) use crate::c::*;
+
+pub fn take() {}
+=== src/c.rs
+pub fn other() {}
+>>> src/b.rs
+pub(crate) use crate::c::*;
+>>> src/c.rs
+pub fn other() {}
+
+pub fn take() {}
+>>> src/lib.rs
+mod b;
+mod c;
+
+pub mod prelude {
+    pub use crate::c::take;
+}
+
+##### a new module of the crate root
+ErrorKind: src/lib.rs -> src/error.rs
+=== src/lib.rs
+//! A shop.
+
+pub mod user;
+
+/// What can go wrong.
+#[derive(Debug)]
+pub enum ErrorKind {
+    Closed,
+}
+
+pub fn open() -> Result<u8, ErrorKind> {
+    Err(ErrorKind::Closed)
+}
+=== src/user.rs
+use crate::ErrorKind;
+
+pub fn go() -> ErrorKind {
+    ErrorKind::Closed
+}
+=== tests/t.rs
+use shop::ErrorKind;
+
+#[test]
+fn it_is_closed() {
+    assert!(matches!(shop::open(), Err(ErrorKind::Closed)));
+}
+>>> src/error.rs
+/// What can go wrong.
+#[derive(Debug)]
+pub enum ErrorKind {
+    Closed,
+}
+>>> src/lib.rs
+//! A shop.
+
+pub use crate::error::ErrorKind;
+
+pub mod user;
+mod error;
+
+pub fn open() -> Result<u8, ErrorKind> {
+    Err(ErrorKind::Closed)
+}
+>>> src/user.rs
+use crate::error::ErrorKind;
+
+pub fn go() -> ErrorKind {
+    ErrorKind::Closed
+}
+
+##### a new module in a crate that asks for documentation
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+//! A shop.
+#![deny(missing_docs)]
+
+/// The one.
+pub mod a;
+=== src/a.rs
+/// Takes.
+pub fn take() -> u8 {
+    1
+}
+
+/// Stays.
+pub fn stay() -> u8 {
+    2
+}
+>>> src/a.rs
+pub use crate::b::take;
+
+/// Stays.
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+/// Takes.
+pub fn take() -> u8 {
+    1
+}
+>>> src/lib.rs
+//! A shop.
+#![deny(missing_docs)]
+
+/// The one.
+pub mod a;
+mod b;
+
+##### one of two functions for different builds
+open: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+
+pub fn go() -> u8 {
+    a::open()
+}
+=== src/a.rs
+#[cfg(not(feature = "wide"))]
+pub fn open() -> u8 {
+    1
+}
+
+#[cfg(feature = "wide")]
+pub fn open() -> u8 {
+    2
+}
+
+pub fn stay() -> u8 {
+    open() + 1
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+#[cfg(not(feature = "wide"))]
+pub use crate::b::open;
+
+#[cfg(feature = "wide")]
+pub fn open() -> u8 {
+    2
+}
+
+pub fn stay() -> u8 {
+    open() + 1
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    3
+}
+
+#[cfg(not(feature = "wide"))]
+pub fn open() -> u8 {
+    1
+}
+
+##### the other one of the two
+open: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+
+pub fn go() -> u8 {
+    a::open()
+}
+=== src/a.rs
+#[cfg(not(feature = "wide"))]
+pub use crate::b::open;
+
+#[cfg(feature = "wide")]
+pub fn open() -> u8 {
+    2
+}
+=== src/b.rs
+#[cfg(not(feature = "wide"))]
+pub fn open() -> u8 {
+    1
+}
+>>> src/a.rs
+pub use crate::b::open;
+>>> src/b.rs
+#[cfg(not(feature = "wide"))]
+pub fn open() -> u8 {
+    1
+}
+
+#[cfg(feature = "wide")]
+pub fn open() -> u8 {
+    2
+}
+
+##### a name of the prelude in the new file
+Result: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub type Result<T> = std::result::Result<T, String>;
+=== src/b.rs
+pub fn two() -> u8 {
+    2
+}
+=== src/c.rs
+pub fn other() -> Result<u8, u8> {
+    Ok(3)
+}
+!!! the move does not compile (1 error(s)); nothing was written. Fix the request, or pass `force: true` to write it anyway:
+  `Result` in src/c.rs is that of the language, and the item would take its place
+
+##### a name of the prelude by the star of the new module
+Result: src/a.rs -> src/c.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/a.rs
+pub type Result<T> = std::result::Result<T, String>;
+=== src/b.rs
+use crate::c::*;
+
+pub fn two() -> Result<u8, u8> {
+    Ok(other())
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+!!! the move does not compile (1 error(s)); nothing was written. Fix the request, or pass `force: true` to write it anyway:
+  `Result` in src/b.rs is that of another crate, and the item would take its place
+
+##### a module with a form for each feature shows the item in one of them
+map: src/style/color.rs -> src/style/mod.rs
+=== src/lib.rs
+pub mod style;
+
+pub fn go() -> u8 {
+    style::map(1)
+}
+=== src/style/mod.rs
+mod color;
+
+#[cfg(not(feature = "foreign"))]
+mod enums {
+    pub use super::color::*;
+}
+
+#[cfg(feature = "foreign")]
+mod enums {
+    pub fn map(size: u8) -> u8 {
+        size + 2
+    }
+
+    pub struct Color;
+}
+
+pub use enums::{map, Color};
+=== src/style/color.rs
+pub fn map(size: u8) -> u8 {
+    size + 1
+}
+
+pub struct Color;
+!!! the move does not compile (1 error(s)); nothing was written. Fix the request, or pass `force: true` to write it anyway:
+  src/style/mod.rs already has another `map`
+
+##### a module with a form for each feature, and a file for one of them
+map: src/style/color.rs -> src/style/mod.rs
+=== src/lib.rs
+pub mod style;
+
+pub fn go() -> u8 {
+    style::map(1)
+}
+=== src/style/mod.rs
+#[cfg(not(feature = "foreign"))]
+mod color;
+
+#[cfg(not(feature = "foreign"))]
+mod enums {
+    pub use super::color::*;
+}
+
+#[cfg(feature = "foreign")]
+mod enums {
+    pub fn map(size: u8) -> u8 {
+        size + 2
+    }
+
+    pub struct Color;
+}
+
+pub use enums::{map, Color};
+=== src/style/color.rs
+pub fn map(size: u8) -> u8 {
+    size + 1
+}
+
+pub struct Color;
+>>> src/style/color.rs
+pub struct Color;
+>>> src/style/mod.rs
+#[cfg(not(feature = "foreign"))]
+mod color;
+
+#[cfg(not(feature = "foreign"))]
+mod enums {
+    pub use super::color::*;
+    #[cfg(not(feature = "foreign"))]
+    pub use crate::style::map;
+}
+
+#[cfg(feature = "foreign")]
+mod enums {
+    pub fn map(size: u8) -> u8 {
+        size + 2
+    }
+
+    pub struct Color;
+}
+
+pub use enums::Color;
+#[cfg(feature = "foreign")]
+pub use enums::map;
+
+#[cfg(not(feature = "foreign"))]
+pub fn map(size: u8) -> u8 {
+    size + 1
+}
+
+##### a new module below that shows the item to the module above
+common: src/a/mod.rs -> src/a/unknown.rs
+=== src/lib.rs
+mod a;
+mod check;
+pub use check::go;
+=== src/check.rs
+use super::a::common;
+
+pub fn go() -> u8 {
+    common(1)
+}
+=== src/a/mod.rs
+mod one;
+
+pub(super) use one::one;
+
+pub(super) fn common(it: u8) -> u8 {
+    it
+}
+
+#[cfg(test)]
+mod tests;
+=== src/a/one.rs
+use super::common;
+
+pub(in crate::a) fn two() -> u8 {
+    common(2)
+}
+
+pub(in super::super) fn one() -> u8 {
+    two()
+}
+=== src/a/tests.rs
+#[test]
+fn t() {
+    assert_eq!(super::common(1), 1);
+}
+>>> src/a/mod.rs
+mod one;
+pub(crate) mod unknown;
+
+pub(super) use one::one;
+
+#[cfg(test)]
+mod tests;
+>>> src/a/one.rs
+use crate::a::unknown::common;
+
+pub(in crate::a) fn two() -> u8 {
+    common(2)
+}
+
+pub(in super::super) fn one() -> u8 {
+    two()
+}
+>>> src/a/tests.rs
+#[test]
+fn t() {
+    assert_eq!(super::unknown::common(1), 1);
+}
+>>> src/a/unknown.rs
+pub(in super::super) fn common(it: u8) -> u8 {
+    it
+}
+>>> src/check.rs
+use crate::a::unknown::common;
+
+pub fn go() -> u8 {
+    common(1)
+}
+
+##### a function that the module above has moves down into a file that is there
+common: src/a/mod.rs -> src/a/one.rs
+=== src/lib.rs
+mod a;
+mod check;
+pub use check::go;
+=== src/check.rs
+use super::a::common;
+
+pub fn go() -> u8 {
+    common(1)
+}
+=== src/a/mod.rs
+mod one;
+
+pub(super) use one::one;
+
+pub(super) fn common(it: u8) -> u8 {
+    it
+}
+=== src/a/one.rs
+use super::common;
+
+pub(in super::super) fn one() -> u8 {
+    common(2)
+}
+>>> src/a/mod.rs
+mod one;
+
+pub(super) use one::one;
+pub(super) use crate::a::one::common;
+>>> src/a/one.rs
+pub(in super::super) fn one() -> u8 {
+    common(2)
+}
+
+pub(in super::super) fn common(it: u8) -> u8 {
+    it
+}
+
+##### the new module is closed to those who have the item
+Kind: src/c.rs -> src/a/x.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod c;
+
+pub use b::*;
+=== src/a/mod.rs
+mod x;
+
+pub fn one() -> u32 {
+    crate::Kind::One as u32
+}
+=== src/a/x.rs
+pub fn two() {}
+=== src/b.rs
+pub use super::c::*;
+
+pub fn three() -> u32 {
+    super::c::Kind::Two as u32
+}
+=== src/c.rs
+pub enum Kind {
+    One,
+    Two,
+}
+
+pub fn stay() {}
+=== tests/t.rs
+use shop::Kind;
+
+#[test]
+fn t() {
+    assert_eq!(Kind::Two as u32, 1);
+}
+>>> src/a/mod.rs
+pub(crate) mod x;
+
+pub fn one() -> u32 {
+    crate::Kind::One as u32
+}
+>>> src/a/x.rs
+pub fn two() {}
+
+pub enum Kind {
+    One,
+    Two,
+}
+>>> src/b.rs
+pub use super::c::*;
+pub use crate::a::x::Kind;
+
+pub fn three() -> u32 {
+    super::a::x::Kind::Two as u32
+}
+>>> src/c.rs
+pub fn stay() {}
+
+##### the way to the old module is closed to the new one
+take: src/a/x.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a/mod.rs
+mod x;
+
+pub use x::take;
+=== src/a/x.rs
+const MOST: u8 = 7;
+
+pub fn take() -> u8 {
+    limit(MOST)
+}
+
+fn limit(n: u8) -> u8 {
+    n
+}
+
+pub(super) fn stay() -> u8 {
+    MOST
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a/mod.rs
+pub(crate) mod x;
+
+pub use crate::b::take;
+>>> src/a/x.rs
+pub(crate) const MOST: u8 = 7;
+
+pub(crate) fn limit(n: u8) -> u8 {
+    n
+}
+
+pub(super) fn stay() -> u8 {
+    MOST
+}
+>>> src/b.rs
+use crate::a::x::{MOST, limit};
+
+pub fn other() {}
+
+pub fn take() -> u8 {
+    limit(MOST)
+}
+
+##### a private trait for the builds that lack that of the language
+Fault: src/lib.rs -> src/fault.rs
+=== src/lib.rs
+mod chain;
+mod context;
+
+#[cfg(feature = "std")]
+use std::error::Error as Fault;
+#[cfg(not(any(feature = "std", old)))]
+use core::error::Error as Fault;
+
+#[cfg(all(not(feature = "std"), old))]
+trait Fault: core::fmt::Debug {
+    fn source(&self) -> Option<&dyn Fault> {
+        None
+    }
+}
+
+pub fn told(it: &dyn Fault) {}
+=== src/chain.rs
+use crate::Fault;
+
+pub struct Chain<'a>(&'a dyn Fault);
+=== src/context.rs
+#[cfg(all(not(feature = "std"), old))]
+use crate::Fault;
+
+#[cfg(all(not(feature = "std"), old))]
+impl Fault for u8 {}
+
+pub fn all(it: &dyn super::Fault) {}
+>>> src/fault.rs
+#[cfg(all(not(feature = "std"), old))]
+pub(super) trait Fault: core::fmt::Debug {
+    fn source(&self) -> Option<&dyn Fault> {
+        None
+    }
+}
+>>> src/lib.rs
+mod chain;
+mod context;
+mod fault;
+
+#[cfg(feature = "std")]
+use std::error::Error as Fault;
+#[cfg(not(any(feature = "std", old)))]
+use core::error::Error as Fault;
+#[cfg(all(not(feature = "std"), old))]
+use crate::fault::Fault;
+
+pub fn told(it: &dyn Fault) {}
+
+##### a private function for each platform
+open: src/a.rs -> src/a/unix.rs
+=== src/lib.rs
+mod a;
+=== src/a.rs
+mod below;
+
+#[cfg(unix)]
+fn open() -> u8 {
+    1
+}
+
+#[cfg(windows)]
+fn open() -> u8 {
+    2
+}
+
+pub fn go() -> u8 {
+    open()
+}
+=== src/a/below.rs
+pub fn all() -> u8 {
+    super::open()
+}
+>>> src/a.rs
+#[cfg(unix)]
+use crate::a::unix::open;
+
+mod below;
+mod unix;
+
+#[cfg(windows)]
+fn open() -> u8 {
+    2
+}
+
+pub fn go() -> u8 {
+    open()
+}
+>>> src/a/unix.rs
+#[cfg(unix)]
+pub(super) fn open() -> u8 {
+    1
+}

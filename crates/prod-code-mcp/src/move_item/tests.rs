@@ -10,11 +10,12 @@
 
 #[cfg(test)]
 mod tests {
-    use super::super::imports::{add_import, carry_imports, drop_import, mentions};
+    use super::super::imports::{add_import, drop_import};
     use super::super::item::{cut, span_at, with_doc_comment};
     use super::super::module::{crate_name, declare_module, parent_module_file};
+    use super::super::own_uses::uses_of_its_own;
     use super::super::types::ModulePath;
-    use super::super::uses::{requalify, uses_of_its_own};
+    use super::super::uses::requalify;
 
     #[test]
     fn a_new_module_is_declared_after_the_last_mod_or_at_the_top() {
@@ -27,6 +28,11 @@ mod tests {
         assert_eq!(
             declare_module(without, "util", false),
             "//! Root.\n#![allow(dead_code)]\nmod util;\n\npub fn f() {}\n"
+        );
+        let with_tests = "mod a;\n\npub fn f() {}\n\n#[cfg(test)]\nmod tests;\n";
+        assert_eq!(
+            declare_module(with_tests, "util", false),
+            "mod a;\nmod util;\n\npub fn f() {}\n\n#[cfg(test)]\nmod tests;\n"
         );
         let nested = "fn f() {\n    mod inner;\n}\n";
         assert!(declare_module(nested, "util", false).starts_with("mod util;\n\nfn f()"));
@@ -161,31 +167,6 @@ mod tests {
     }
 
     #[test]
-    fn an_item_carries_the_imports_it_spells_and_no_others() {
-        let source = "use anyhow::{Context, Result};\nuse std::path::Path;\n\nfn f() {}\n";
-        let item = "fn moved(p: &Path) -> Result<()> { Ok(()) }";
-        let (target, notes) = carry_imports(source, item, "//! Target.\n");
-        assert!(target.contains("use anyhow::Result;"), "{target}");
-        assert!(target.contains("use std::path::Path;"), "{target}");
-        assert!(
-            !target.contains("Context"),
-            "an import the item does not spell is not carried: {target}"
-        );
-        assert_eq!(notes.len(), 2);
-
-        let (again, notes) = carry_imports(source, item, &target);
-        assert_eq!(again, target);
-        assert!(notes.is_empty());
-    }
-
-    #[test]
-    fn a_name_inside_a_longer_identifier_is_not_a_mention() {
-        assert!(mentions("fn f(p: &Path) {}", "Path"));
-        assert!(!mentions("fn f(p: &PathBuf) {}", "Path"));
-        assert!(!mentions("let my_path = 1;", "path"));
-    }
-
-    #[test]
     fn a_qualified_reference_is_requalified_and_a_bare_one_is_left_to_its_import() {
         let text = "fn g() {\n    crate::old::Name::new();\n    Name::new();\n}\n";
         let changed = requalify(text, (&[(2, 17), (3, 5)], &[]), "Name", "crate::new_home");
@@ -221,7 +202,9 @@ mod tests {
             "fn f() { crate::new::take as fn() }\n"
         );
 
-        let own = |text: &str, at: (u32, u32)| uses_of_its_own(text, &[at], "take", "crate::new");
+        let own = |text: &str, at: (u32, u32)| {
+            uses_of_its_own(text, &[at], ("take", false), "crate::new")
+        };
         assert_eq!(
             own("use a::{b, take as pull};\nfn f() { pull() }\n", (1, 12)),
             "use a::{b};\nuse crate::new::take as pull;\nfn f() { pull() }\n"
@@ -244,27 +227,12 @@ mod tests {
         assert_eq!(own(plain, (1, 8)), plain, "that one is dropped");
         // A caller that had it by its path kept that, and the item is no more there.
         let caller = "fn f() { crate::a::take(1) }\nmacro_rules! t {\n    () => { $crate::a::take(take) }\n}\n";
-        let its_own = "fn f() { crate::new::take(1) }\nmacro_rules! t {\n    () => { $crate::new::take(take) }\n}\n";
+        let its_own =
+            "fn f() { take(1) }\nmacro_rules! t {\n    () => { $crate::new::take(take) }\n}\n";
         let places = [(1, 20), (3, 24), (3, 29)];
         assert_eq!(
-            uses_of_its_own(caller, &places, "take", "crate::new"),
+            uses_of_its_own(caller, &places, ("take", false), "crate::new"),
             its_own
-        );
-    }
-
-    #[test]
-    fn an_import_by_the_self_of_its_braces_is_carried_and_counts_as_one() {
-        let source = "use crate::k::Kind::{self, One};\nuse crate::m::Shape;\n";
-        let item = "pub fn f(_: Kind, _: Shape) {}";
-        let (text, notes) = carry_imports(source, item, "");
-        assert_eq!(text, "use crate::k::Kind;\nuse crate::m::Shape;\n");
-        assert_eq!(notes.len(), 2, "{notes:?}");
-        let (text, _) = carry_imports(source, "pub fn f() { Kind::from(One) }", "");
-        assert_eq!(text, "use crate::k::Kind::One;\nuse crate::k::Kind;\n");
-        let target = "use super::k::Kind::{self, *};\nuse super::m::Shape::{self};\n";
-        assert_eq!(
-            carry_imports(source, item, target),
-            (target.to_string(), vec![])
         );
     }
 
@@ -312,91 +280,37 @@ mod tests {
     }
 
     #[test]
-    fn an_inherent_method_moves_into_another_modules_impl_of_the_same_type() {
-        use super::super::item::move_inherent_method;
+    fn a_place_that_is_no_item_is_told() {
+        use super::super::ensure_named;
 
-        let source = "\
-pub struct CompactOrderBook {
-    pub count: usize,
-}
-
-impl CompactOrderBook {
-    pub fn new() -> Self {
-        Self { count: 0 }
-    }
-
-    /// Executes an order.
-    fn execute_native_order_with_owner(&mut self, delta: usize) {
-        self.count += delta;
-    }
-}
-";
-        let target = "\
-use super::*;
-
-impl CompactOrderBook {
-    pub fn reset(&mut self) {
-        self.count = 0;
-    }
-}
-";
-        let blocks = crate::extract_field::impl_blocks(source);
-        let (_, impl_at, impl_open, impl_close) = blocks[0];
-        let (src_new, dst_new, item, _) = move_inherent_method(
-            source,
-            target,
-            Some(0),
-            (impl_at, impl_open, impl_close),
-            10,
-            11,
-            13,
-        );
+        let source = "macro_rules! imp {\n    () => {\n        fn count() {}\n    };\n}\nimp!();\nfn r#type() {}\n\
+                      a::flags! {\n    struct Options: u8;\n}\n";
+        let ws = prod_code_testkit::Workspace::new(&[("src/a.rs", source)]);
+        let (root, file) = (ws.root(), ws.path("src/a.rs"));
+        let told = |place: (u32, u32), symbol: &str| {
+            let named = ensure_named(&root, &file, place, symbol);
+            named.map_err(|error| error.to_string())
+        };
+        assert_eq!(told((1, 14), "imp"), Ok(()));
+        assert_eq!(told((7, 4), "a::type"), Ok(()));
+        let error = told((3, 12), "Shelf::count").unwrap_err();
         assert!(
-            !src_new.contains("execute_native_order_with_owner"),
-            "{src_new}"
+            error.contains("`count` at src/a.rs:3 stands inside of `imp`"),
+            "{error}"
         );
-        assert!(src_new.contains("pub fn new()"), "{src_new}");
+        let error = told((9, 12), "Options").unwrap_err();
         assert!(
-            dst_new
-                .contains("pub(crate) fn execute_native_order_with_owner(&mut self, delta: usize)"),
-            "moved method should be inserted into target impl with crate visibility: {dst_new}"
+            error.contains("`Options` at src/a.rs:9 is made by `a::flags! { .. }`"),
+            "{error}"
         );
-        assert!(item.contains("pub(crate) fn execute_native_order_with_owner"));
+        for place in [(2, 5), (7, 4)] {
+            let error = told(place, "count").unwrap_err();
+            assert!(error.contains("The index"), "{error}");
+        }
     }
 
     #[test]
-    fn nested_multiline_use_groups_narrow_without_stray_braces_or_stripped_prefixes() {
-        let source = "\
-use crate::p2p::{
-    risk_snapshot::{
-        PerpPosition, PortfolioMarginState, RiskAccount, RiskSnapshot, RiskTier,
-    },
-    spot_snapshot::{SpotAccount, SpotBalance},
-};
-";
-        let unrelated_item = "#[test]\nfn check_deficits() {\n    assert_eq!(1, 1);\n}";
-        let (target_unrelated, notes_unrelated) =
-            carry_imports(source, unrelated_item, "use super::*;\n");
-        assert_eq!(target_unrelated, "use super::*;\n");
-        assert!(
-            notes_unrelated.is_empty(),
-            "closing brace of nested use group must not match function braces: {notes_unrelated:?}"
-        );
-
-        let using_item = "fn snapshot(acc: RiskAccount, bal: SpotBalance) {}";
-        let (target_used, notes_used) = carry_imports(source, using_item, "//! Target.\n");
-        assert!(
-            target_used.contains(
-                "use crate::p2p::{risk_snapshot::RiskAccount, spot_snapshot::SpotBalance};"
-            ),
-            "narrowed nested use must preserve submodule prefixes and balanced braces: {target_used}"
-        );
-        assert_eq!(notes_used.len(), 1);
-    }
-
-    #[test]
-    fn child_path_module_and_use_super_glob_are_detected() {
-        use super::super::imports::has_use_super_glob;
+    fn child_path_module_is_detected() {
         use super::super::ownership::Graph;
 
         let source = "\
@@ -427,13 +341,11 @@ mod deficits;
                 .owners(&root.join("src/other_tests.rs"), None)
                 .is_err()
         );
-        assert!(has_use_super_glob("use super::*;\n\n#[test]\nfn t() {}\n"));
-        assert!(!has_use_super_glob("use crate::foo;\n"));
     }
 
     #[test]
     fn extract_inline_module_replaces_block_with_path_mod_and_unindents_body() {
-        use super::super::module::extract_inline_module;
+        use super::super::inline::split;
         use std::path::Path;
 
         let source = "\
@@ -453,7 +365,8 @@ mod tests {
 ";
         let file = Path::new("/repo/src/oracle_ema.rs");
         let target = Path::new("/repo/src/oracle_ema_tests.rs");
-        let (source_new, target_new) = extract_inline_module(source, 5, 13, "tests", file, target)
+        let edition = ra_ap_syntax::Edition::CURRENT;
+        let (source_new, target_new) = split(source, (6, "tests"), (file, target), edition)
             .expect("inline module should be extracted");
         assert_eq!(
             source_new,
@@ -463,24 +376,5 @@ mod tests {
             target_new,
             "use super::*;\n\n#[test]\nfn ema_returns_seven() {\n    assert_eq!(ema(), 7);\n}\n"
         );
-    }
-
-    /// #1502: an import of a name the target module defines itself is not carried there; it
-    /// would name the item twice (E0255).
-    #[test]
-    fn an_import_of_a_name_the_target_defines_is_not_carried() {
-        let source = "use crate::codemod::boundaries::opens_turbofish;\n\nfn ends_receiver(s: &str) -> bool {\n    opens_turbofish(s)\n}\n";
-        let item = "fn ends_receiver(s: &str) -> bool {\n    opens_turbofish(s)\n}\n";
-        let target = "//! Boundaries.\n\npub(crate) fn opens_turbofish(s: &str) -> bool {\n    s.starts_with(\"::<\")\n}\n";
-        let (out, notes) = carry_imports(source, item, target);
-        assert_eq!(out, target, "{notes:?}");
-        assert!(notes.is_empty(), "{notes:?}");
-        // Into a module that does not define it, the import is still carried.
-        let (out, notes) = carry_imports(source, item, "//! Empty.\n");
-        assert!(
-            out.contains("use crate::codemod::boundaries::opens_turbofish;"),
-            "{out}"
-        );
-        assert_eq!(notes.len(), 1, "{notes:?}");
     }
 }

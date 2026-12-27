@@ -10,19 +10,20 @@
 
 //! The uses of a Rust item that moves, at the places where the analyzer lists them.
 
-use super::imports::use_statements;
 use super::item::offset_of;
-use super::rust_syntax::range;
-use crate::move_module::{is_self, rewrite_reference, without_self_of};
-use ra_ap_syntax::{AstNode, Edition, SourceFile, ast};
+use super::rust_syntax::{range, unwrapped};
+use crate::move_module::{is_self, rewrite_reference};
+use ra_ap_syntax::{AstNode, Edition, ast};
 use std::ops::Range;
 
 /// A line and a column, both from 1 on.
 pub(super) type Position = (u32, u32);
 
 /// The imports of a file, with those of its inline modules and functions.
-struct Imports {
+pub(super) struct Imports {
     all: Vec<Range<usize>>,
+    /// Those of the module of the file itself.
+    top: Vec<Range<usize>>,
     /// Where the item goes by its name because of an import at one of its places.
     scopes: Vec<Range<usize>>,
 }
@@ -40,21 +41,27 @@ fn brings_in(tree: &ast::UseTree, places: &[usize]) -> bool {
 }
 
 impl Imports {
-    fn of(text: &str, places: &[usize]) -> Self {
-        let file = SourceFile::parse(text, Edition::CURRENT).tree();
-        let (mut all, mut scopes) = (Vec::new(), Vec::new());
+    pub fn of(text: &str, places: &[usize]) -> Self {
+        let file = unwrapped(text, Edition::CURRENT).tree;
+        let (mut all, mut top, mut scopes) = (Vec::new(), Vec::new(), Vec::new());
         for import in file.syntax().descendants().filter_map(ast::Use::cast) {
             let trees = import.syntax().descendants();
             let mut trees = trees.filter_map(ast::UseTree::cast);
             if trees.any(|tree| brings_in(&tree, places)) {
                 scopes.extend(import.syntax().parent().map(|scope| range(&scope)));
             }
+            let is_top = import.syntax().parent().as_ref() == Some(file.syntax());
+            top.extend(is_top.then(|| range(import.syntax())));
             all.push(range(import.syntax()));
         }
-        Self { all, scopes }
+        Self { all, top, scopes }
     }
 
-    fn has(&self, at: usize) -> bool {
+    pub fn is_at_the_top(&self, at: usize) -> bool {
+        self.top.iter().any(|import| import.contains(&at))
+    }
+
+    pub fn has(&self, at: usize) -> bool {
         self.all.iter().any(|import| import.contains(&at))
     }
 
@@ -64,54 +71,26 @@ impl Imports {
 }
 
 /// The offsets of `positions` in `text`, without those that do not have `name`.
-fn places_of(text: &str, positions: &[(u32, u32)], name: &str) -> Vec<usize> {
+pub(super) fn places_of(text: &str, positions: &[Position], name: &str) -> Vec<usize> {
     let places = positions
         .iter()
         .filter_map(|(line, col)| offset_of(text, *line, *col));
-    let mut places: Vec<usize> = places.filter(|at| text[*at..].starts_with(name)).collect();
+    // `Kind19x` is another name that an import gives to `Kind19`.
+    let is_word = |it: char| it.is_alphanumeric() || it == '_';
+    let is_it = |at: &usize| {
+        let behind = text[*at..].strip_prefix(name);
+        behind.is_some_and(|it| !it.starts_with(is_word))
+    };
+    let mut places: Vec<usize> = places.filter(is_it).collect();
     places.sort_unstable();
     places
 }
 
 /// Where the path in front of the name at `at` starts. `at` itself for a bare name.
-fn path_start(text: &str, at: usize) -> usize {
+pub(super) fn path_start(text: &str, at: usize) -> usize {
     let path = text[..at].char_indices().rev();
     let path = path.take_while(|(_, c)| c.is_alphanumeric() || *c == '_' || *c == ':');
     path.last().map_or(at, |(start, _)| start)
-}
-
-/// The text of the file that an item moves into, with the uses at `positions` that name it by its
-/// path, or import something of it or under another name: they take it from this file, which is
-/// `module`, now. An import of the plain name at the top is dropped later.
-///
-/// The whole path is right in an inline module and in the body of a `macro_rules!` as well.
-/// `self::` would be the module there that calls the macro.
-pub(super) fn uses_of_its_own(
-    text: &str,
-    positions: &[(u32, u32)],
-    name: &str,
-    module: &str,
-) -> String {
-    let places = places_of(text, positions, name);
-    let imports = Imports::of(text, &places);
-    let at_the_top = use_statements(text);
-    let path = format!("{module}::{name}");
-    let mut out = text.to_string();
-    // From the last one on: what is in front of a place stays as it was.
-    for at in places.into_iter().rev() {
-        let start = path_start(text, at);
-        if imports.has(at) {
-            let is_whole = text[at + name.len()..]
-                .trim_start()
-                .starts_with([';', ',', '}']);
-            if !(is_whole && at_the_top.iter().any(|(s, e)| (*s..*e).contains(&at))) {
-                out = rewrite_reference(&out, at, &path, Edition::CURRENT).unwrap_or(out);
-            }
-        } else if start != at {
-            out.replace_range(start..at, &format!("{module}::"));
-        }
-    }
-    without_self_of(&out, &path)
 }
 
 /// The text of a file with the new path of an item that has moved.
@@ -119,8 +98,6 @@ pub(super) struct Requalified {
     pub text: String,
     /// The places that have the name alone and no import that the analyzer lists.
     pub bare: usize,
-    /// Whether such an import is at the top of the file.
-    pub is_imported: bool,
 }
 
 /// Rewrites `old::path::Name` into `new::path::Name` at the positions the analyzer reported.
@@ -152,12 +129,7 @@ pub(super) fn requalify(
             bare += 1;
         }
     }
-    let is_imported = imports.scopes.iter().any(|scope| scope.contains(&0));
-    Requalified {
-        text: out,
-        bare,
-        is_imported,
-    }
+    Requalified { text: out, bare }
 }
 
 #[cfg(test)]
@@ -173,10 +145,10 @@ mod tests {
         found.collect()
     }
 
-    /// `text` once `Kind` is in `crate::c`, with the bare places and whether it is imported there.
-    fn moved(text: &str) -> (String, usize, bool) {
+    /// `text` once `Kind` is in `crate::c`, with the bare places.
+    fn moved(text: &str) -> (String, usize) {
         let changed = requalify(text, (&places(text, "Kind"), &[]), "Kind", "crate::c");
-        (changed.text, changed.bare, changed.is_imported)
+        (changed.text, changed.bare)
     }
 
     /// The name was imported once more at the top, from a module that is closed.
@@ -198,8 +170,7 @@ mod tests {
             (
                 "pub use a::{Other};\npub use crate::c::Kind;\nuse d::D;\nfn f(_: Kind) {}\n"
                     .to_string(),
-                0,
-                true
+                0
             )
         );
         assert_eq!(moved("pub use a::Kind;\n").0, "pub use crate::c::Kind;\n");
@@ -207,48 +178,21 @@ mod tests {
             moved("#[cfg(unix)]\nuse crate::{a::Kind, b};\n").0,
             "#[cfg(unix)]\nuse crate::{b};\n#[cfg(unix)]\nuse crate::c::Kind;\n"
         );
-        let (text, _, is_imported) = moved("use a::{Kind::{self, One}, Kind::*, Kind as Sort};\n");
+        let (text, _) = moved("use a::{Kind::{self, One}, Kind::*, Kind as Sort};\n");
         assert_eq!(
             text,
             "use crate::c::Kind::{self, One};\nuse crate::c::Kind::*;\nuse crate::c::Kind as Sort;\n"
         );
-        assert!(is_imported);
-        assert!(!moved("use a::{Kind::*, Kind as Sort};\n").2);
     }
 
     #[test]
     fn an_inline_module_has_imports_of_its_own() {
         let inline = "mod tests {\n    use super::a::{Kind, Other};\n    fn f(_: Kind) {}\n}\n";
         let after = "mod tests {\n    use super::a::{Other};\n    use crate::c::Kind;\n    fn f(_: Kind) {}\n}\n";
-        assert_eq!(moved(inline), (after.to_string(), 0, false));
+        assert_eq!(moved(inline), (after.to_string(), 0));
         // That one is no import for the rest of the file.
         let text = format!("use a::*;\nfn g(_: Kind) {{}}\n{inline}");
         assert_eq!(moved(&text).1, 1);
         assert_eq!(moved("use a::Kind::{One};\nfn g(_: Kind) {}\n").1, 1);
-    }
-
-    #[test]
-    fn the_file_that_an_item_moves_into_goes_on_from_itself() {
-        let own = |text: &str| uses_of_its_own(text, &places(text, "Kind"), "Kind", "crate::c");
-        for plain in [
-            "use a::Kind;\n",
-            "pub use a::{Kind, Other};\n",
-            "use a::{Other, Kind};\n",
-        ] {
-            assert_eq!(own(plain), plain, "that one is dropped later");
-        }
-        assert_eq!(
-            own("use a::Kind::{self, One};\nuse d::D;\n"),
-            "use crate::c::Kind::{One};\nuse d::D;\n"
-        );
-        assert_eq!(
-            own("use a::{Kind::{One, self}, Other};\nuse a::Kind::*;\n"),
-            "use a::{Other};\nuse crate::c::Kind::{One};\nuse crate::c::Kind::*;\n"
-        );
-        assert_eq!(own("use a::Kind::{self};\nfn f() {}\n"), "\nfn f() {}\n");
-        assert_eq!(
-            own("mod t {\n    use super::a::{Kind, Other};\n}\n"),
-            "mod t {\n    use super::a::{Other};\n    use crate::c::Kind;\n}\n"
-        );
     }
 }

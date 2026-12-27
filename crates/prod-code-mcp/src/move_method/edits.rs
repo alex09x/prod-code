@@ -34,21 +34,36 @@ pub fn cut_from_impl(
     (impl_at, impl_open, impl_close): (usize, usize, usize),
     (span_start, span_end): (usize, usize),
 ) -> (usize, usize) {
-    let emptied = text[impl_open + 1..span_start].trim().is_empty()
-        && text[span_end..impl_close].trim().is_empty();
-    if !emptied {
-        return (span_start, span_end);
+    let is_blank = |line: &str| line.trim().is_empty();
+    let has_none_above = is_blank(&text[impl_open + 1..span_start]);
+    let has_none_below = is_blank(&text[span_end..impl_close]);
+    if has_none_above && has_none_below {
+        let impl_at = crate::move_item::rust_syntax::start_of_impl(text, impl_at);
+        let start = text[..impl_at].rfind('\n').map_or(0, |i| i + 1);
+        let end = text[impl_close..]
+            .find('\n')
+            .map_or(text.len(), |i| impl_close + i + 1);
+        let above = text[..start].split_inclusive('\n').next_back();
+        let blank = above.filter(|it| is_blank(it)).map_or(0, str::len);
+        return (start - blank, end);
     }
-    let line_start = text[..impl_at].rfind('\n').map_or(0, |i| i + 1);
-    let start = if text[..line_start].ends_with("\n\n") {
-        line_start - 1
-    } else {
-        line_start
-    };
-    let end = text[impl_close..]
-        .find('\n')
-        .map_or(text.len(), |i| impl_close + i + 1);
-    (start, end)
+    // One blank line stands between two items, and none beside a brace.
+    let lines_above = text[impl_open..span_start].split_inclusive('\n').rev();
+    let above: usize = lines_above
+        .take_while(|it| is_blank(it))
+        .map(str::len)
+        .sum();
+    let lines_below = text[span_end..impl_close].split_inclusive('\n');
+    let below = lines_below.take_while(|it| is_blank(it) && it.ends_with('\n'));
+    let below: usize = below.map(str::len).sum();
+    let is_near = text[..span_start].ends_with('\n') && text[..span_end].ends_with('\n');
+    match (has_none_above, has_none_below) {
+        _ if !is_near => (span_start, span_end),
+        (_, true) => (span_start - above, span_end),
+        (true, _) => (span_start, span_end + below),
+        _ if above > 0 => (span_start, span_end + below),
+        _ => (span_start, span_end),
+    }
 }
 
 /// Where `method_text` goes in `target_text` and what is inserted there: before the closing

@@ -139,9 +139,9 @@ fn a_private_child_is_shown_by_its_parent() {
     assert_eq!((after.len(), lost), (0, vec!["src/lib.rs".to_string()]));
 }
 
-/// The usual way to split a file. Who had the item from it was sent to a module that is closed.
+/// The usual way to split a file. The new module is closed to those who had the item from the old one.
 #[test]
-fn a_path_to_the_item_stays_where_it_still_leads_there() {
+fn the_old_module_shows_the_item_for_the_crate() {
     let item = "pub(crate) fn take() {}\n";
     let old = format!("mod child;\nuse std::mem;\n{item}{STAY}");
     let ws = Workspace::new(&[
@@ -165,19 +165,6 @@ fn a_path_to_the_item_stays_where_it_still_leads_there() {
     let graph = Graph::load(&ws.root(), &from).unwrap();
     let owners = [&from, &to].map(|it| graph.owners(it, None).unwrap());
     let moved = Moved::new(&graph, (&owners[0], &owners[1]), "take", (&old, 3)).unwrap();
-    let sources = moved.sources(&BTreeMap::new());
-    let keeps = |file: &str, place: &str| {
-        let text = ws.read(file);
-        let at = text.find(place).unwrap() + place.len() - "take".len();
-        let source = moved.source(&ws.path(file), text).unwrap();
-        moved.keeps(&sources, &source, at)
-    };
-    assert_eq!(keeps("src/b.rs", "{stay, take"), Some(Kept::ByOld));
-    assert_eq!(keeps("src/x.rs", "crate::a::take"), Some(Kept::ByOld));
-    assert_eq!(keeps("src/x.rs", "crate::x::take"), Some(Kept::ByOther));
-    // The star is one for the crate alone, and gets no line.
-    assert_eq!(keeps("src/x.rs", "crate::take"), None);
-    assert_eq!(keeps("src/b.rs", "    take"), None);
     let new = old.replace(item, "");
     let mut texts = BTreeMap::from([(from.clone(), new.clone())]);
     let done = moved.follow(&mut texts, true);

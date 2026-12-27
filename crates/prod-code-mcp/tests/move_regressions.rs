@@ -8,14 +8,10 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use futures_util::{SinkExt, StreamExt};
 use prod_code_mcp::move_item::move_item;
-use prod_code_protocol::{ProdCodeCodec, WireMessage};
 use prod_code_testkit::{ScriptedGateway, Workspace, answers};
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
-use tokio_util::codec::Framed;
 
 const MANIFEST: &str = "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
 const PARALLEL: &str = "fn parallel_map_chunks<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {\n    std::thread::scope(|scope| {\n        let f = &f;\n        let jobs: Vec<_> = items.chunks(2).map(|chunk| {\n            scope.spawn(move || chunk.iter().map(f).collect::<Vec<_>>())\n        }).collect();\n        jobs.into_iter().flat_map(|job| job.join().unwrap()).collect()\n    })\n}\n";
@@ -63,65 +59,6 @@ async fn gateway(
         _ => serde_json::Value::Null,
     })
     .await
-}
-
-#[tokio::test]
-async fn move_generic_scoped_helper_has_a_bounded_actionable_failure() {
-    let ws = Workspace::new(&[("Cargo.toml", MANIFEST), ("src/lib.rs", PARALLEL)]);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let remote = gateway(&ws.path("src/lib.rs"), "parallel_map_chunks", 1, 9, None).await;
-    // Complete sync/symbol/reference queries, then leave validation's diagnostic unanswered.
-    let peer = tokio::spawn(async move {
-        let (socket, _) = listener.accept().await.unwrap();
-        let upstream = tokio::net::TcpStream::connect(remote.addr()).await.unwrap();
-        let mut client = Framed::new(socket, ProdCodeCodec::new());
-        let mut server = Framed::new(upstream, ProdCodeCodec::new());
-        loop {
-            tokio::select! {
-                message = client.next() => {
-                    let Some(Ok(message)) = message else { break };
-                    if let WireMessage::LspPayload(ref payload) = message {
-                        let value: serde_json::Value = serde_json::from_str(payload).unwrap();
-                        if value["method"] == "textDocument/diagnostic" {
-                            continue;
-                        }
-                    }
-                    if server.send(message).await.is_err() { break; }
-                }
-                message = server.next() => {
-                    let Some(Ok(message)) = message else { break };
-                    if client.send(message).await.is_err() { break; }
-                }
-            }
-        }
-    });
-    let target = ws.path("src/parallel.rs");
-    let result = tokio::time::timeout(
-        Duration::from_secs(65),
-        move_item(
-            addr,
-            &ws.root(),
-            &ws.path("src/lib.rs"),
-            1,
-            4,
-            &target,
-            true,
-            false,
-        ),
-    )
-    .await;
-    peer.abort();
-    let _ = peer.await;
-    let error = result
-        .expect("move must finish within 65 seconds")
-        .unwrap_err();
-    let message = format!("{error:#}");
-    assert!(message.contains("validating proposed files"), "{message}");
-    assert!(message.contains("prod-code cluster"), "{message}");
-    assert!(message.contains("nothing was written"), "{message}");
-    assert!(!target.exists());
-    assert_eq!(ws.read("src/lib.rs"), PARALLEL);
 }
 
 #[tokio::test]

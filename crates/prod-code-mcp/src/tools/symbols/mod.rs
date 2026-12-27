@@ -19,6 +19,7 @@ mod cold;
 mod current_position;
 pub mod declared_at;
 mod dependencies;
+mod exact;
 pub(crate) mod export_list;
 mod files_naming;
 mod imported;
@@ -30,10 +31,12 @@ mod nested_swift;
 mod reexport;
 mod relative;
 pub mod resolve;
+mod rust_items;
 pub mod search;
 mod source_members;
 pub mod sources;
 mod stdlib_hits;
+mod to_move;
 mod top_of_script;
 pub mod type_members;
 pub mod types;
@@ -46,9 +49,10 @@ mod export_specifier_tests;
 mod typescript_exports_tests;
 
 pub use matching::DEFAULT_AMBIGUOUS_CANDIDATE_LIMIT;
+pub(crate) use resolve::resolve_symbol_or_module;
 pub use resolve::{resolve_symbol, resolve_symbol_candidates};
-pub(crate) use resolve::{resolve_symbol_or_module, resolve_symbol_to_move};
 pub use search::{while_reading, workspace_symbol_search};
+pub(crate) use to_move::resolve_symbol_to_move;
 pub use types::SymbolHit;
 
 #[allow(unused_imports)]

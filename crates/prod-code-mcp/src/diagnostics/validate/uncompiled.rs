@@ -25,6 +25,7 @@ use super::baseline::close;
 use super::batch::validate_texts_with_budget;
 use super::budget::{INCOMPLETE, ValidationBudget};
 use super::moved::Moved;
+use super::unreached::UNREACHED;
 use crate::diagnostics::filter::UNLINKED_FILE;
 use crate::diagnostics::parse::parse_items;
 use crate::diagnostics::platform::platform_excluded_report;
@@ -62,9 +63,9 @@ fn is_of_no_language(file: &Path) -> bool {
 }
 
 /// Whether Rust Intelligence says so of a text that no crate includes, or of a test that Cargo is
-/// not known to build.
-fn says_no_crate(error: &str) -> bool {
-    ["notInAnyCrate", "targetUnresolved"]
+/// not known to build, or the node of one whose library does not compile.
+pub(crate) fn says_no_crate(error: &str) -> bool {
+    ["notInAnyCrate", "targetUnresolved", UNREACHED]
         .iter()
         .any(|reason| error.contains(reason))
 }
@@ -207,7 +208,9 @@ impl Proposal<'_> {
                 continue;
             }
             reports[at] = platform_excluded_report(&reports[at].file, UNCOMPILED);
-            named.push(reports[at].file.clone());
+            if !named.contains(&reports[at].file) {
+                named.push(reports[at].file.clone());
+            }
         }
         named
     }

@@ -1,0 +1,1733 @@
+What the compiler finds in a move, and what the move makes of it.
+
+##### the old file does not need an import any more
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::collections::HashMap;
+use std::fmt::Debug;
+
+pub fn take(all: &HashMap<u8, u8>) -> usize {
+    all.len()
+}
+
+pub fn stay(it: impl Debug) -> String {
+    format!("{it:?}")
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | HashMap; | unused_imports | unused import: `std::collections::HashMap` | src/a.rs: fn take
+>>> src/a.rs
+use std::fmt::Debug;
+
+pub fn stay(it: impl Debug) -> String {
+    format!("{it:?}")
+}
+>>> src/b.rs
+use std::collections::HashMap;
+
+pub fn other() {}
+
+pub fn take(all: &HashMap<u8, u8>) -> usize {
+    all.len()
+}
+
+##### the tests of the old file go on using the import
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::collections::HashMap;
+
+pub fn take(all: &HashMap<u8, u8>) -> usize {
+    all.len()
+}
+
+#[cfg(test)]
+mod tests;
+=== src/a/tests.rs
+use super::*;
+
+#[test]
+fn none() {
+    assert!(HashMap::<u8, u8>::new().is_empty());
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | HashMap; | unused_imports | unused import: `std::collections::HashMap` | src/a.rs: fn take
+>>> src/a.rs
+#[cfg(test)]
+use std::collections::HashMap;
+
+#[cfg(test)]
+mod tests;
+>>> src/b.rs
+use std::collections::HashMap;
+
+pub fn other() {}
+
+pub fn take(all: &HashMap<u8, u8>) -> usize {
+    all.len()
+}
+
+##### a trait that nothing names comes for its method
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+other = "1"
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use other::Lines;
+
+pub fn take(text: &str) -> usize {
+    text.all_lines()
+}
+=== src/b.rs
+pub fn other() {}
+??? src/b.rs | all_lines | E0599 | no method named `all_lines` found for reference `&str` | src/b.rs: use other::Lines;
+??? src/a.rs | Lines; | unused_imports | unused import: `other::Lines` | src/a.rs: fn take
+>>> src/a.rs
+>>> src/b.rs
+use other::Lines;
+
+pub fn other() {}
+
+pub fn take(text: &str) -> usize {
+    text.all_lines()
+}
+
+##### the code that stays goes on using private fields
+Port: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub struct Port {
+    number: u16,
+    name: String,
+}
+
+impl Port {
+    pub fn number(&self) -> u16 {
+        self.number
+    }
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | number\n | E0616 | field `number` of struct `b::Port` is private: private field | src/a.rs: struct Port | src/b.rs: pub(crate) number
+>>> src/a.rs
+use crate::b::Port;
+
+impl Port {
+    pub fn number(&self) -> u16 {
+        self.number
+    }
+}
+>>> src/b.rs
+pub fn other() {}
+
+pub struct Port {
+    pub(crate) number: u16,
+    name: String,
+}
+
+##### only the tests of the old file go on using the import
+pick: src/main.rs -> src/args.rs
+=== src/main.rs
+mod args;
+mod report;
+
+use report::Format;
+
+fn main() {
+    println!("{:?}", pick("short"));
+}
+
+fn pick(name: &str) -> Format {
+    match name {
+        "short" => Format::Short,
+        _ => Format::Long,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long() {
+        assert_eq!(pick(""), Format::Long);
+    }
+}
+=== src/args.rs
+pub fn other() {}
+=== src/report.rs
+#[derive(Debug, PartialEq)]
+pub enum Format {
+    Short,
+    Long,
+}
+??? src/main.rs | Format; | unused_imports | unused import: `report::Format` | src/main.rs: fn pick | src/main.rs: use super::report
+>>> src/args.rs
+use crate::report::Format;
+
+pub fn other() {}
+
+pub(super) fn pick(name: &str) -> Format {
+    match name {
+        "short" => Format::Short,
+        _ => Format::Long,
+    }
+}
+>>> src/main.rs
+mod args;
+mod report;
+
+use crate::args::pick;
+
+fn main() {
+    println!("{:?}", pick("short"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::report::Format;
+
+    #[test]
+    fn long() {
+        assert_eq!(pick(""), Format::Long);
+    }
+}
+
+##### the parent goes on using private fields of what goes to its child
+Endpoint: src/a.rs -> src/a/model.rs
+=== src/lib.rs
+pub mod a;
+=== src/a.rs
+#[derive(Default)]
+pub struct Endpoint {
+    host: String,
+    port: u16,
+    retries: u8,
+    secret: String,
+    pub label: &'static str,
+}
+
+mod sibling;
+
+impl From<u16> for Endpoint {
+    fn from(port: u16) -> Self {
+        Self { port, retries: 1, ..Default::default() }
+    }
+}
+
+pub fn check_endpoint() -> usize {
+    Endpoint::from(1).host.len()
+}
+
+#[cfg(feature = "debug")]
+impl std::fmt::Display for Endpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}", self.secret)
+    }
+}
+=== src/a/sibling.rs
+pub(super) fn other() {}
+??? src/a.rs | port, retries | E0451 | fields `port` and `retries` of struct `a::model::Endpoint` are private: private field | src/a.rs: pub struct Endpoint | src/a/model.rs: pub(super) port
+??? src/a.rs | host.len() | E0616 | field `host` of struct `a::model::Endpoint` is private: private field | src/a.rs: pub struct Endpoint | src/a/model.rs: pub(super) host
+>>> src/a.rs
+pub use crate::a::model::Endpoint;
+
+mod sibling;
+mod model;
+
+impl From<u16> for Endpoint {
+    fn from(port: u16) -> Self {
+        Self { port, retries: 1, ..Default::default() }
+    }
+}
+
+pub fn check_endpoint() -> usize {
+    Endpoint::from(1).host.len()
+}
+
+#[cfg(feature = "debug")]
+impl std::fmt::Display for Endpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}", self.secret)
+    }
+}
+>>> src/a/model.rs
+#[derive(Default)]
+pub struct Endpoint {
+    pub(super) host: String,
+    pub(super) port: u16,
+    pub(super) retries: u8,
+    pub(super) secret: String,
+    pub label: &'static str,
+}
+
+##### traits of another crate come at once, and those go that no method is of
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+other = "1"
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use other::{Lines, Names, Shape};
+
+pub fn take(text: &str) -> usize {
+    text.all_lines()
+}
+
+pub fn stay<T: Names>(it: T, other: Shape) -> (T, Shape) {
+    (it, other)
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | Lines, | unused_imports | unused import: `Lines` | src/a.rs: fn take
+??? src/b.rs | Names | unused_imports | unused import: `Names`
+>>> src/a.rs
+use other::{Names, Shape};
+
+pub fn stay<T: Names>(it: T, other: Shape) -> (T, Shape) {
+    (it, other)
+}
+>>> src/b.rs
+use other::Lines;
+
+pub fn other() {}
+
+pub fn take(text: &str) -> usize {
+    text.all_lines()
+}
+
+##### an import of a function goes although a variable has its name
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+mod c;
+=== src/c.rs
+pub fn names() -> Vec<u8> {
+    Vec::new()
+}
+
+pub fn others() -> usize {
+    0
+}
+=== src/a.rs
+use crate::c::{names, others};
+
+pub fn take() -> usize {
+    self::names().len()
+}
+
+pub fn stay(names: &[u8]) -> usize {
+    let names = names.len();
+    match others() {
+        names => names,
+    }
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | names, | unused_imports | unused import: `names` | src/a.rs: fn take
+>>> src/a.rs
+use crate::c::others;
+
+pub fn stay(names: &[u8]) -> usize {
+    let names = names.len();
+    match others() {
+        names => names,
+    }
+}
+>>> src/b.rs
+use crate::c::names;
+
+pub fn other() {}
+
+pub fn take() -> usize {
+    self::names().len()
+}
+
+##### an import that this build did not need before either
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+=== src/c.rs
+pub fn five() -> u8 {
+    5
+}
+=== src/a.rs
+use crate::c::five;
+
+#[cfg(windows)]
+pub fn take() -> u8 {
+    five()
+}
+
+#[cfg(windows)]
+pub fn stay() -> u8 {
+    five() + 1
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | five; | unused_imports | unused import: `crate::c::five`
+>>> src/a.rs
+use crate::c::five;
+
+#[cfg(windows)]
+pub fn stay() -> u8 {
+    five() + 1
+}
+>>> src/b.rs
+#[cfg(windows)]
+use crate::c::five;
+
+pub fn other() {}
+
+#[cfg(windows)]
+pub fn take() -> u8 {
+    five()
+}
+
+##### an import of a macro that another macro needs in another build
+five: src/a.rs -> src/b.rs
+=== src/lib.rs
+#[macro_use]
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+
+macro_rules! six {
+    () => {
+        1 + five!()
+    };
+}
+=== src/b.rs
+pub fn other() {}
+=== src/c.rs
+#[cfg(feature = "fast")]
+pub fn go() -> u8 {
+    six!()
+}
+??? src/b.rs | five; | unused_imports | unused import: `five`
+>>> src/a.rs
+macro_rules! six {
+    () => {
+        1 + $crate::b::five!()
+    };
+}
+>>> src/b.rs
+pub fn other() {}
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+
+##### only the tests go on calling the trait
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::io::{self, Write};
+
+pub fn take(out: &mut Vec<u8>) -> io::Result<()> {
+    out.write_all(b"a")
+}
+
+pub fn stay() -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        let mut all = Vec::new();
+        all.write_all(b"x").unwrap();
+        stay().unwrap();
+    }
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | Write} | unused_imports | unused import: `Write` | src/a.rs: fn take
+>>> src/a.rs
+use std::io::{self};
+
+pub fn stay() -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn t() {
+        let mut all = Vec::new();
+        all.write_all(b"x").unwrap();
+        stay().unwrap();
+    }
+}
+>>> src/b.rs
+use std::io::{self, Write};
+
+pub fn other() {}
+
+pub fn take(out: &mut Vec<u8>) -> io::Result<()> {
+    out.write_all(b"a")
+}
+
+##### a file of tests goes on calling the trait
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod ext;
+=== src/ext.rs
+pub trait Ext {
+    fn twice(&self) -> u32;
+}
+
+impl Ext for u32 {
+    fn twice(&self) -> u32 {
+        self * 2
+    }
+}
+
+pub trait Named {
+    fn named(&self) -> String;
+}
+
+impl Named for u32 {
+    fn named(&self) -> String {
+        self.to_string()
+    }
+}
+=== src/a.rs
+use crate::ext::*;
+
+pub fn take() -> u32 {
+    3u32.twice()
+}
+
+pub fn stay() {}
+
+#[cfg(test)]
+mod tests;
+=== src/a/tests.rs
+use super::*;
+
+#[test]
+fn t() {
+    stay();
+    assert_eq!(1u32.twice(), 2);
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | crate::ext::*; | unused_imports | unused import: `crate::ext::*` | src/a.rs: fn take | src/a.rs: cfg(test)]\nuse
+>>> src/a.rs
+#[cfg(test)]
+use crate::ext::*;
+
+pub fn stay() {}
+
+#[cfg(test)]
+mod tests;
+>>> src/b.rs
+use crate::ext::Ext;
+
+pub fn other() {}
+
+pub fn take() -> u32 {
+    3u32.twice()
+}
+
+##### code of other builds goes on calling traits
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod ext;
+=== src/ext.rs
+pub trait Ext {
+    fn twice(&self) -> u32;
+}
+
+impl Ext for u32 {
+    fn twice(&self) -> u32 {
+        self * 2
+    }
+}
+
+pub trait Named {
+    fn named(&self) -> String;
+}
+
+impl Named for u32 {
+    fn named(&self) -> String {
+        self.to_string()
+    }
+}
+=== src/a.rs
+use crate::ext::*;
+use std::io::Write;
+
+pub fn take(mut out: Vec<u8>) -> u32 {
+    out.write_all(b"a").unwrap();
+    3u32.twice()
+}
+
+#[cfg(feature = "fast")]
+pub fn stay() -> String {
+    3u32.named()
+}
+
+#[cfg(feature = "fast")]
+pub mod x;
+=== src/a/x.rs
+use super::*;
+
+pub fn n(out: &mut Vec<u8>) {
+    out.write_all(b"x").unwrap();
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | crate::ext::*; | unused_imports | unused import: `crate::ext::*` | src/a.rs: fn take | src/a.rs: fast")]\nuse crate::ext
+??? src/a.rs | std::io::Write; | unused_imports | unused import: `std::io::Write` | src/a.rs: fn take | src/a.rs: fast")]\nuse std::io
+>>> src/a.rs
+#[cfg(feature = "fast")]
+use crate::ext::*;
+#[cfg(feature = "fast")]
+use std::io::Write;
+
+#[cfg(feature = "fast")]
+pub fn stay() -> String {
+    3u32.named()
+}
+
+#[cfg(feature = "fast")]
+pub mod x;
+>>> src/b.rs
+use crate::ext::Ext;
+use std::io::Write;
+
+pub fn other() {}
+
+pub fn take(mut out: Vec<u8>) -> u32 {
+    out.write_all(b"a").unwrap();
+    3u32.twice()
+}
+
+##### a macro calls the trait where other builds call it
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod ext;
+=== src/ext.rs
+pub trait Ext {
+    fn twice(&self) -> u32;
+}
+
+impl Ext for u32 {
+    fn twice(&self) -> u32 {
+        self * 2
+    }
+}
+
+pub trait Named {
+    fn named(&self) -> String;
+}
+
+impl Named for u32 {
+    fn named(&self) -> String {
+        self.to_string()
+    }
+}
+=== src/a.rs
+use crate::ext::Ext;
+
+macro_rules! two {
+    ($it:expr) => {
+        $it.twice()
+    };
+}
+
+pub fn take() -> u32 {
+    3u32.twice()
+}
+
+pub fn stay() {}
+
+#[cfg(feature = "fast")]
+pub fn fast() -> u32 {
+    two!(4u32)
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | crate::ext::Ext; | unused_imports | unused import: `crate::ext::Ext` | src/a.rs: fn take | src/a.rs: fast")]\nuse crate::ext
+>>> src/a.rs
+#[cfg(feature = "fast")]
+use crate::ext::Ext;
+
+macro_rules! two {
+    ($it:expr) => {
+        $it.twice()
+    };
+}
+
+pub fn stay() {}
+
+#[cfg(feature = "fast")]
+pub fn fast() -> u32 {
+    two!(4u32)
+}
+>>> src/b.rs
+use crate::ext::Ext;
+
+pub fn other() {}
+
+pub fn take() -> u32 {
+    3u32.twice()
+}
+
+##### a star in the tests has nothing left to bring
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::collections::HashMap;
+
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        assert_eq!(take(), HashMap::new());
+    }
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | std::collections::HashMap;\n\n#[cfg | unused_imports | unused import: `std::collections::HashMap` | src/a.rs: pub fn take
+??? src/a.rs | super::*; | unused_imports | unused import: `super::*` | src/a.rs!     use std::collections::HashMap;
+>>> src/a.rs
+#[cfg(test)]
+mod tests {
+    use crate::b::take;
+    use std::collections::HashMap;
+
+    #[test]
+    fn t() {
+        assert_eq!(take(), HashMap::new());
+    }
+}
+>>> src/b.rs
+use std::collections::HashMap;
+
+pub fn other() {}
+
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+
+##### links go by the whole path once the import is gone
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::collections::HashMap;
+
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+
+/// Gives a [map](HashMap), a [`HashMap`], a [`HashMap<K, V>`], a [`struct@HashMap`] and a [new].
+///
+/// [new]: HashMap::new
+pub fn stay() {}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | std::collections::HashMap; | unused_imports | unused import: `std::collections::HashMap` | src/a.rs: fn take
+>>> src/a.rs
+/// Gives a [map](std::collections::HashMap), a [`HashMap`](std::collections::HashMap), a [`HashMap<K, V>`](std::collections::HashMap), a [`HashMap`](struct@std::collections::HashMap) and a [new].
+///
+/// [new]: std::collections::HashMap::new
+pub fn stay() {}
+>>> src/b.rs
+use std::collections::HashMap;
+
+pub fn other() {}
+
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+
+##### an error that the item had before
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub fn stay() {}
+
+pub fn take() -> u8 {
+    "a"
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | "a" | E0308 | mismatched types: expected `u8`, found `&str`
+??? src/b.rs | "a" | E0308 | mismatched types: expected `u8`, found `&str`
+>>> src/a.rs
+pub fn stay() {}
+>>> src/b.rs
+pub fn other() {}
+
+pub fn take() -> u8 {
+    "a"
+}
+
+##### private fields that constructors and patterns need
+Id: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+#[derive(Default)]
+pub struct Id(u32, pub u8);
+
+pub fn get(it: &Id) -> u32 {
+    let Id(n, _) = it;
+    *n
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use crate::b::Id;
+
+pub fn get(it: &Id) -> u32 {
+    let Id(n, _) = it;
+    *n
+}
+>>> src/b.rs
+pub fn other() {}
+
+#[derive(Default)]
+pub struct Id(pub(crate) u32, pub u8);
+
+##### private fields behind a feature, and those of a union
+Bits: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+#[derive(Clone, Copy)]
+pub union Bits {
+    int: u32,
+    float: f32,
+    pub raw: [u8; 4],
+}
+
+#[cfg(feature = "fast")]
+pub mod x;
+=== src/a/x.rs
+pub fn n(it: super::Bits) -> f32 {
+    unsafe { it.float }
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[cfg(feature = "fast")]
+pub mod x;
+>>> src/a/x.rs
+pub fn n(it: crate::b::Bits) -> f32 {
+    unsafe { it.float }
+}
+>>> src/b.rs
+pub fn other() {}
+
+#[derive(Clone, Copy)]
+pub union Bits {
+    int: u32,
+    pub(crate) float: f32,
+    pub raw: [u8; 4],
+}
+
+##### the base of a struct needs all its fields
+Conf: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+#[derive(Default)]
+pub struct Conf {
+    port: u16,
+    host: String,
+}
+
+#[cfg(feature = "fast")]
+pub fn make() -> Conf {
+    Conf {
+        port: 3,
+        ..Default::default()
+    }
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[cfg(feature = "fast")]
+use crate::b::Conf;
+
+#[cfg(feature = "fast")]
+pub fn make() -> Conf {
+    Conf {
+        port: 3,
+        ..Default::default()
+    }
+}
+>>> src/b.rs
+pub fn other() {}
+
+#[derive(Default)]
+pub struct Conf {
+    pub(crate) port: u16,
+    pub(crate) host: String,
+}
+
+##### a field that a macro reads in a file which never names the struct
+Port: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+#[macro_use]
+mod mac;
+pub mod a;
+pub mod b;
+=== src/mac.rs
+macro_rules! number {
+    ($it:expr) => {
+        $it.number
+    };
+}
+=== src/a.rs
+#[derive(Default)]
+pub struct Port {
+    number: u16,
+}
+
+pub fn make() -> Port {
+    Port::default()
+}
+
+#[cfg(feature = "fast")]
+pub mod x;
+=== src/a/x.rs
+pub fn n() -> u16 {
+    number!(super::make())
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use crate::b::Port;
+
+pub fn make() -> Port {
+    Port::default()
+}
+
+#[cfg(feature = "fast")]
+pub mod x;
+>>> src/b.rs
+pub fn other() {}
+
+#[derive(Default)]
+pub struct Port {
+    pub(crate) number: u16,
+}
+
+##### an import that seemed spare comes back
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::collections::HashMap;
+
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+
+pub fn stay() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        assert_eq!(take(), HashMap::new());
+    }
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | std::collections::HashMap;\n\npub | unused_imports | unused import: `std::collections::HashMap` | src/a.rs: pub fn take
+??? src/a.rs | assert_eq | E0282 | type annotations needed | src/a.rs!     use std::collections::HashMap;
+>>> src/a.rs
+use std::collections::HashMap;
+
+pub fn stay() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::b::take;
+
+    #[test]
+    fn t() {
+        assert_eq!(take(), HashMap::new());
+    }
+}
+>>> src/b.rs
+use std::collections::HashMap;
+
+pub fn other() {}
+
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+
+##### a new file does not need a trait that came along
+size: src/a.rs -> src/a/rest.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = "1"
+=== src/lib.rs
+pub mod a;
+=== src/a.rs
+use serde::de::Deserialize;
+
+pub struct Shop;
+
+impl Shop {
+    pub fn size(&self, text: &str) -> usize {
+        text.trim().len()
+    }
+
+    pub fn read<'d, T: Deserialize<'d>>(&self) -> Option<T> {
+        None
+    }
+}
+=== src/none.rs
+??? src/a/rest.rs | serde::de::Deserialize; | unused_imports | unused import: `serde::de::Deserialize` | src/a/rest.rs! serde::de
+>>> src/a.rs
+mod rest;
+
+use serde::de::Deserialize;
+
+pub struct Shop;
+
+impl Shop {
+    pub fn read<'d, T: Deserialize<'d>>(&self) -> Option<T> {
+        None
+    }
+}
+>>> src/a/rest.rs
+use super::Shop;
+
+impl Shop {
+    pub fn size(&self, text: &str) -> usize {
+        text.trim().len()
+    }
+}
+
+##### the item uses private fields of a type that stays
+total: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub struct Shelf {
+    pub(self) items: Vec<u8>,
+    count: usize,
+    pub name: String,
+}
+
+impl Shelf {
+    fn size(&self) -> usize {
+        self.items.len()
+    }
+}
+
+pub fn total(it: &Shelf) -> usize {
+    it.count + it.items.len() + it.size()
+}
+=== src/b.rs
+pub fn other() {}
+??? src/b.rs | count | E0616 | field `count` of struct `a::Shelf` is private: private field | src/a.rs: pub(crate) count
+??? src/b.rs | items | E0616 | field `items` of struct `a::Shelf` is private: private field | src/a.rs: pub(crate) items
+??? src/b.rs | size | E0624 | method `size` is private: private method | src/a.rs: pub(crate) fn size
+>>> src/a.rs
+pub struct Shelf {
+    pub(crate) items: Vec<u8>,
+    pub(crate) count: usize,
+    pub name: String,
+}
+
+impl Shelf {
+    pub(crate) fn size(&self) -> usize {
+        self.items.len()
+    }
+}
+>>> src/b.rs
+use crate::a::Shelf;
+
+pub fn other() {}
+
+pub fn total(it: &Shelf) -> usize {
+    it.count + it.items.len() + it.size()
+}
+
+##### the name of the new module is taken
+Shop: src/lib.rs -> src/path.rs
+=== src/lib.rs
+use std::path;
+
+pub struct Shop {
+    pub at: path::PathBuf,
+}
+
+pub fn open(at: path::PathBuf) -> Shop {
+    Shop { at }
+}
+??? src/lib.rs | mod path | E0255 | the name `path` is defined multiple times: `path` redefined here | src/lib.rs: never
+!!! the move does not compile (2 error(s)); nothing was written. Fix the request, or pass `force: true` to write it anyway:
+  src/lib.rs has something else called `path`, so it cannot have a module of that name: give the new file another one
+  the name `path` is defined multiple times: `path` redefined here [E0255] (src/lib.rs:1:1)
+
+##### a macro gets the names of a star and does nothing with them
+TABLE: src/constants.rs -> src/numbers.rs
+=== src/lib.rs
+#![deny(unused_imports)]
+mod constants;
+mod numbers;
+=== src/constants.rs
+pub(crate) const TABLE: &[u8] = b"00";
+pub(crate) const MOST: usize = 5;
+=== src/numbers.rs
+use crate::constants::*;
+
+macro_rules! numbers {
+    ($type:ty, $most:expr) => {
+        pub fn first() -> $type {
+            TABLE[0] as $type
+        }
+    };
+}
+
+numbers!(u16, MOST);
+??? src/numbers.rs | crate::constants::* | unused_imports | unused import: `crate::constants::*` | src/numbers.rs! use crate::constants::*;
+>>> src/constants.rs
+pub(crate) const MOST: usize = 5;
+>>> src/numbers.rs
+macro_rules! numbers {
+    ($type:ty, $most:expr) => {
+        pub fn first() -> $type {
+            TABLE[0] as $type
+        }
+    };
+}
+
+numbers!(u16, MOST);
+
+pub(crate) const TABLE: &[u8] = b"00";
+
+##### the new module has the star of another crate
+output: src/lib.rs -> src/child.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+kit = "1"
+=== src/lib.rs
+use kit::{future, io, prelude::*};
+
+mod child;
+
+pub struct Child;
+
+pub fn output(it: Child) -> impl Future<Output = io::Result<()>> {
+    future::zip(it)
+}
+
+pub fn other() {
+    io::stdin().read_line().then(future::two)
+}
+=== src/child.rs
+use kit::{io, prelude::*};
+
+pub fn status() -> impl Future<Output = io::Result<()>> {
+    io::none()
+}
+>>> src/child.rs
+use kit::{io, prelude::*};
+use kit::future;
+use super::Child;
+
+pub fn status() -> impl Future<Output = io::Result<()>> {
+    io::none()
+}
+
+pub fn output(it: Child) -> impl Future<Output = io::Result<()>> {
+    future::zip(it)
+}
+>>> src/lib.rs
+use kit::{future, io, prelude::*};
+pub use crate::child::output;
+
+mod child;
+
+pub struct Child;
+
+pub fn other() {
+    io::stdin().read_line().then(future::two)
+}
+
+##### an import of a trait that all modules have
+raw: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+use std::convert::From;
+
+pub fn raw(it: &str) -> String {
+    String::from(it)
+}
+
+pub fn other() {}
+=== src/b.rs
+pub fn more() {}
+??? src/a.rs | std::convert::From | unused_imports | unused import: `std::convert::From` | src/a.rs! use std::convert::From;
+>>> src/a.rs
+pub fn other() {}
+>>> src/b.rs
+pub fn more() {}
+
+pub fn raw(it: &str) -> String {
+    String::from(it)
+}
+
+##### a function that gets open shows a private type
+total: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+struct State {
+    size: u8,
+}
+
+struct Old;
+
+pub(crate) fn old() -> Old {
+    Old
+}
+
+fn make() -> State {
+    State { size: 1 }
+}
+
+pub fn total() -> u8 {
+    drop(make());
+    1
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | fn make | private_interfaces | type `State` is more private than the item `make`: function `make` is reachable at visibility `pub(crate)` | src/a.rs: pub(crate) struct State
+??? src/a.rs | fn old | private_interfaces | type `Old` is more private than the item `old`: function `old` is reachable at visibility `pub(crate)` | src/a.rs: never
+>>> src/a.rs
+pub(crate) struct State {
+    size: u8,
+}
+
+struct Old;
+
+pub(crate) fn old() -> Old {
+    Old
+}
+
+pub(crate) fn make() -> State {
+    State { size: 1 }
+}
+>>> src/b.rs
+use crate::a::make;
+
+pub fn other() {}
+
+pub fn total() -> u8 {
+    drop(make());
+    1
+}
+
+##### an import that stays for a feature keeps what stands around it
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+#![deny(warnings)]
+mod a;
+mod b;
+mod old;
+=== src/old.rs
+#[deprecated]
+pub struct Old;
+=== src/a.rs
+// FIXME(#12): use the faster map of ours here.
+use std::collections::HashMap; // keyed by id
+#[allow(deprecated)]
+use crate::old::Old;
+use std::fmt::{Debug, Display};
+
+pub fn take(it: &HashMap<u8, Old>, _: &dyn Display) -> usize {
+    it.len()
+}
+
+#[cfg(feature = "json")]
+pub fn json(it: &HashMap<u8, Old>, _: &dyn Display) -> usize {
+    it.len()
+}
+
+pub fn more(_: &dyn Debug) {}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | std::collections::HashMap; | unused_imports | unused import: `std::collections::HashMap` | src/a.rs: #[cfg(feature = "json")]\nuse std::collections
+??? src/a.rs | crate::old::Old | unused_imports | unused import: `crate::old::Old` | src/a.rs: #[cfg(feature = "json")]\n#[allow
+??? src/a.rs | Display} | unused_imports | unused import: `Display` | src/a.rs: use std::fmt::Debug;
+>>> src/a.rs
+// FIXME(#12): use the faster map of ours here.
+#[cfg(feature = "json")]
+use std::collections::HashMap; // keyed by id
+#[cfg(feature = "json")]
+#[allow(deprecated)]
+use crate::old::Old;
+use std::fmt::Debug;
+#[cfg(feature = "json")]
+use std::fmt::Display;
+
+#[cfg(feature = "json")]
+pub fn json(it: &HashMap<u8, Old>, _: &dyn Display) -> usize {
+    it.len()
+}
+
+pub fn more(_: &dyn Debug) {}
+>>> src/b.rs
+use std::collections::HashMap;
+use crate::old::Old;
+use std::fmt::Display;
+
+pub fn other() {}
+
+pub fn take(it: &HashMap<u8, Old>, _: &dyn Display) -> usize {
+    it.len()
+}
+
+##### a prelude of the crate shows that of the standard library
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod prelude;
+=== src/prelude.rs
+pub use std::collections::HashMap;
+pub use std::io::prelude::*;
+=== src/a.rs
+use crate::prelude::*;
+
+pub fn take(it: &HashMap<u8, u8>) -> usize {
+    it.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        let mut w = Vec::new();
+        w.write_all(b"a").unwrap();
+    }
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | crate::prelude::* | unused_imports | unused import: `crate::prelude::*` | src/a.rs: #[cfg(test)]\nuse
+>>> src/a.rs
+#[cfg(test)]
+use crate::prelude::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        let mut w = Vec::new();
+        w.write_all(b"a").unwrap();
+    }
+}
+>>> src/b.rs
+use crate::prelude::HashMap;
+
+pub fn other() {}
+
+pub fn take(it: &HashMap<u8, u8>) -> usize {
+    it.len()
+}
+
+##### the item calls what the prelude shows
+put: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod prelude;
+=== src/prelude.rs
+pub use std::io::prelude::*;
+=== src/a.rs
+use crate::prelude::*;
+
+pub fn put(w: &mut Vec<u8>) {
+    #[cfg(feature = "fast")]
+    w.write_all(b"b").unwrap();
+    w.push(1);
+}
+
+pub fn stay(w: &mut Vec<u8>) {
+    w.write_all(b"b").unwrap();
+}
+=== src/b.rs
+pub fn other() {}
++++ src/b.rs: a part of `put` is for `#[cfg(feature = "fast")]`, and the check has seen that only if the build of the node has it
+>>> src/a.rs
+use crate::prelude::*;
+
+pub fn stay(w: &mut Vec<u8>) {
+    w.write_all(b"b").unwrap();
+}
+>>> src/b.rs
+#[cfg(feature = "fast")]
+use crate::prelude::*;
+
+pub fn other() {}
+
+pub fn put(w: &mut Vec<u8>) {
+    #[cfg(feature = "fast")]
+    w.write_all(b"b").unwrap();
+    w.push(1);
+}
+
+##### a trait that no build of the item needs
+digits: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+kit = "1"
+
+[features]
+default = ["std"]
+std = []
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+use kit::{Num, ToPrimitive};
+
+pub fn digits(it: u64) -> u64 {
+    #[cfg(feature = "std")]
+    let it = it.to_f64() as u64;
+    #[cfg(not(feature = "std"))]
+    let it = it.to_u64();
+    it
+}
+
+pub fn stay(it: u64) -> u64 {
+    it.pow(2)
+}
+=== src/b.rs
+pub fn other() {}
+??? src/b.rs | Num | unused_imports | unused import: `Num` | src/b.rs! Num, ToPrimitive
+>>> src/a.rs
+use kit::{Num, ToPrimitive};
+
+pub fn stay(it: u64) -> u64 {
+    it.pow(2)
+}
+>>> src/b.rs
+use kit::ToPrimitive;
+#[cfg(not(feature = "std"))]
+use kit::Num;
+
+pub fn other() {}
+
+pub fn digits(it: u64) -> u64 {
+    #[cfg(feature = "std")]
+    let it = it.to_f64() as u64;
+    #[cfg(not(feature = "std"))]
+    let it = it.to_u64();
+    it
+}
+
+##### the compiler leaves `as _` out, or it does not
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+use std::{collections::BTreeMap, io::{self, Read as _}};
+
+pub fn take(it: &mut dyn io::Read) -> io::Result<usize> {
+    it.read(&mut [])
+}
+
+pub fn stay(it: &BTreeMap<u8, u8>) -> usize {
+    it.len()
+}
+=== src/b.rs
+pub fn other() {}
+??? src/b.rs | io::Read as | unused_imports | unused import: `io::Read`
+??? src/a.rs | Read as | unused_imports | unused imports: `Read as _` and `self`
+??? src/a.rs | self, | unused_imports | unused imports: `Read as _` and `self`
+>>> src/a.rs
+use std::collections::BTreeMap;
+
+pub fn stay(it: &BTreeMap<u8, u8>) -> usize {
+    it.len()
+}
+>>> src/b.rs
+use std::io;
+
+pub fn other() {}
+
+pub fn take(it: &mut dyn io::Read) -> io::Result<usize> {
+    it.read(&mut [])
+}
+
+##### the old module allows code without a use
+take: src/a.rs -> src/new.rs
+=== src/lib.rs
+#[allow(non_snake_case)]
+mod a;
+=== src/a.rs
+#![allow(unused)]
+
+/// Its size.
+fn take(it: &str) -> usize {
+    let X = it.len();
+    X
+}
+
+fn other() {}
+??? src/new.rs | take | dead_code | function `take` is never used | src/new.rs: #[allow(
+??? src/new.rs | X = | non_snake_case | variable `X` should have a snake case name | src/new.rs: #[allow(
+??? src/new.rs | it: | deprecated | something else
++++ src/new.rs: `take` has `#[allow(dead_code, non_snake_case)]`, as its old module allows that for all of its code
+>>> src/a.rs
+#![allow(unused)]
+
+fn other() {}
+>>> src/lib.rs
+#[allow(non_snake_case)]
+mod a;
+mod new;
+>>> src/new.rs
+/// Its size.
+#[allow(dead_code, non_snake_case)]
+fn take(it: &str) -> usize {
+    let X = it.len();
+    X
+}
+
+##### an import has its lint level when the compiler asks for that
+make: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod old;
+=== src/old.rs
+#[deprecated]
+pub struct Old;
+pub struct New;
+=== src/a.rs
+#[allow(deprecated)]
+use crate::old::{New, Old};
+
+pub fn make(it: &Old) {}
+
+pub fn both(it: &Old, _: &New) {}
+=== src/b.rs
+pub fn other() {}
+??? src/b.rs | crate::old::Old | deprecated | use of deprecated unit struct `old::Old` | src/b.rs: #[allow(deprecated)]
+>>> src/a.rs
+#[allow(deprecated)]
+use crate::old::{New, Old};
+
+pub fn both(it: &Old, _: &New) {}
+>>> src/b.rs
+#[allow(deprecated)]
+use crate::old::Old;
+
+pub fn other() {}
+
+pub fn make(it: &Old) {}
+
+##### and none when it does not
+make: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod old;
+=== src/old.rs
+#[deprecated]
+pub struct Old;
+pub struct New;
+=== src/a.rs
+#[allow(deprecated)]
+use crate::old::{New, Old};
+
+pub fn make(it: &New) {}
+
+pub fn both(it: &Old, _: &New) {}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[allow(deprecated)]
+use crate::old::{New, Old};
+
+pub fn both(it: &Old, _: &New) {}
+>>> src/b.rs
+use crate::old::New;
+
+pub fn other() {}
+
+pub fn make(it: &New) {}
+
+##### an import that led nowhere before the move
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+use gone::Thing;
+
+pub fn take(it: Thing) {}
+
+pub fn stay(it: Thing) {}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | gone::Thing | E0432 | unresolved import `gone`: use of unresolved module or unlinked crate `gone`
+??? src/b.rs | gone::Thing | E0432 | unresolved import `gone`: use of unresolved module or unlinked crate `gone`
++++ src/a.rs:1: the item had this error before: unresolved import `gone`
+>>> src/a.rs
+use gone::Thing;
+
+pub fn stay(it: Thing) {}
+>>> src/b.rs
+use gone::Thing;
+
+pub fn other() {}
+
+pub fn take(it: Thing) {}

@@ -106,8 +106,8 @@ async fn move_position_encoding_table() {
         assert_eq!(
             ws.read("src/quote_feed.rs"),
             uses.replacen(
-                "pub struct Holder",
-                "use crate::quote_feed_types::QuoteFeedState;\npub struct Holder",
+                "\npub struct Holder",
+                "use crate::quote_feed_types::QuoteFeedState;\n\npub struct Holder",
                 1,
             )
             .replace('\n', ending),

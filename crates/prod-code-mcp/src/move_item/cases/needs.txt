@@ -1,0 +1,3177 @@
+What an item needs of its old module, and how it has that in the new one.
+
+##### a constant in a pattern comes along, or it would match everything
+kind: src/parse.rs -> src/names.rs
+=== src/lib.rs
+pub mod names;
+pub mod parse;
+pub mod tags;
+=== src/tags.rs
+pub const TAG_TEXT: u8 = 1;
+pub const TAG_NUMBER: u8 = 2;
+=== src/names.rs
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+=== src/parse.rs
+use crate::tags::{TAG_NUMBER, TAG_TEXT};
+
+pub fn kind(tag: u8) -> &'static str {
+    match tag {
+        TAG_TEXT => "text",
+        TAG_NUMBER => "number",
+        _ => "unknown",
+    }
+}
+
+pub fn sum() -> u8 {
+    TAG_TEXT + TAG_NUMBER
+}
+=== src/main.rs
+fn main() {
+    println!("{} {} {}", shop::parse::kind(1), shop::parse::kind(2), shop::parse::kind(3));
+}
+>>> src/main.rs
+fn main() {
+    println!("{} {} {}", shop::names::kind(1), shop::names::kind(2), shop::names::kind(3));
+}
+>>> src/names.rs
+use crate::tags::{TAG_NUMBER, TAG_TEXT};
+
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+
+pub fn kind(tag: u8) -> &'static str {
+    match tag {
+        TAG_TEXT => "text",
+        TAG_NUMBER => "number",
+        _ => "unknown",
+    }
+}
+>>> src/parse.rs
+use crate::tags::{TAG_NUMBER, TAG_TEXT};
+
+pub fn sum() -> u8 {
+    TAG_TEXT + TAG_NUMBER
+}
+
+##### a constant that a star brings to the old file
+kind: src/parse.rs -> src/names.rs
+=== src/lib.rs
+pub mod names;
+pub mod parse;
+pub mod tags;
+=== src/tags.rs
+pub const TAG_TEXT: u8 = 1;
+pub const TAG_NUMBER: u8 = 2;
+=== src/names.rs
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+=== src/parse.rs
+use crate::tags::*;
+
+pub fn kind(tag: u8) -> &'static str {
+    match tag {
+        TAG_TEXT => "text",
+        TAG_NUMBER => "number",
+        _ => "unknown",
+    }
+}
+
+pub fn sum() -> u8 {
+    TAG_TEXT + TAG_NUMBER
+}
+=== src/main.rs
+fn main() {
+    println!("{} {} {}", shop::parse::kind(1), shop::parse::kind(2), shop::parse::kind(3));
+}
+>>> src/main.rs
+fn main() {
+    println!("{} {} {}", shop::names::kind(1), shop::names::kind(2), shop::names::kind(3));
+}
+>>> src/names.rs
+use crate::tags::{TAG_NUMBER, TAG_TEXT};
+
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+
+pub fn kind(tag: u8) -> &'static str {
+    match tag {
+        TAG_TEXT => "text",
+        TAG_NUMBER => "number",
+        _ => "unknown",
+    }
+}
+>>> src/parse.rs
+use crate::tags::*;
+
+pub fn sum() -> u8 {
+    TAG_TEXT + TAG_NUMBER
+}
+
+##### the variants of an enum by a star
+kind: src/tags.rs -> src/names.rs
+=== src/lib.rs
+pub mod names;
+pub mod tags;
+=== src/names.rs
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+=== src/tags.rs
+use Tag::*;
+
+#[derive(Clone, Copy)]
+pub enum Tag {
+    Text,
+    Number,
+}
+
+pub fn kind(tag: Tag) -> &'static str {
+    match tag {
+        Text => "text",
+        Number => "number",
+    }
+}
+
+pub fn first() -> Tag {
+    Text
+}
+=== src/main.rs
+use shop::tags::{kind, Tag};
+
+fn main() {
+    println!("{} {}", kind(Tag::Text), kind(Tag::Number));
+}
+>>> src/main.rs
+use shop::tags::Tag;
+use shop::names::kind;
+
+fn main() {
+    println!("{} {}", kind(Tag::Text), kind(Tag::Number));
+}
+>>> src/names.rs
+use crate::tags::Tag::{Number, Text};
+use crate::tags::Tag;
+
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+
+pub fn kind(tag: Tag) -> &'static str {
+    match tag {
+        Text => "text",
+        Number => "number",
+    }
+}
+>>> src/tags.rs
+use Tag::*;
+
+#[derive(Clone, Copy)]
+pub enum Tag {
+    Text,
+    Number,
+}
+
+pub fn first() -> Tag {
+    Text
+}
+
+##### a child module has the constants of its parent
+kind: src/tags/mod.rs -> src/tags/names.rs
+=== src/lib.rs
+pub mod tags;
+=== src/tags/mod.rs
+pub mod names;
+
+pub const TAG_TEXT: u8 = 1;
+pub const TAG_NUMBER: u8 = 2;
+pub(crate) const TAG_LIST: u8 = 3;
+
+/// How the tag is called.
+pub fn kind(tag: u8) -> &'static str {
+    match tag {
+        TAG_TEXT => "text",
+        TAG_NUMBER => "number",
+        TAG_LIST => "list",
+        _ => "unknown",
+    }
+}
+
+pub fn sum() -> u8 {
+    TAG_TEXT + TAG_NUMBER + TAG_LIST
+}
+=== src/tags/names.rs
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+=== src/main.rs
+fn main() {
+    println!("{} {} {} {}", shop::tags::kind(1), shop::tags::kind(2), shop::tags::kind(3), shop::tags::kind(9));
+}
+>>> src/main.rs
+fn main() {
+    println!("{} {} {} {}", shop::tags::names::kind(1), shop::tags::names::kind(2), shop::tags::names::kind(3), shop::tags::names::kind(9));
+}
+>>> src/tags/mod.rs
+pub mod names;
+
+pub const TAG_TEXT: u8 = 1;
+pub const TAG_NUMBER: u8 = 2;
+pub(crate) const TAG_LIST: u8 = 3;
+
+pub fn sum() -> u8 {
+    TAG_TEXT + TAG_NUMBER + TAG_LIST
+}
+>>> src/tags/names.rs
+use super::{TAG_LIST, TAG_NUMBER, TAG_TEXT};
+
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+
+/// How the tag is called.
+pub fn kind(tag: u8) -> &'static str {
+    match tag {
+        TAG_TEXT => "text",
+        TAG_NUMBER => "number",
+        TAG_LIST => "list",
+        _ => "unknown",
+    }
+}
+
+##### private constants of the old file
+kind: src/tags.rs -> src/names.rs
+=== src/lib.rs
+pub mod names;
+pub mod tags;
+=== src/names.rs
+//! Names for people.
+
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+=== src/tags.rs
+const TAG_TEXT: u8 = 1;
+const TAG_NUMBER: u8 = 2;
+const TAG_LIST: u8 = 3;
+
+/// How the tag is called.
+pub fn kind(tag: u8) -> &'static str {
+    match tag {
+        TAG_TEXT => "text",
+        TAG_NUMBER => "number",
+        TAG_LIST => "list",
+        _ => "unknown",
+    }
+}
+
+pub fn sum() -> u8 {
+    TAG_TEXT + TAG_NUMBER + TAG_LIST
+}
+=== src/main.rs
+fn main() {
+    println!("{} {} {} {}", shop::tags::kind(1), shop::tags::kind(2), shop::tags::kind(3), shop::tags::kind(9));
+}
+>>> src/main.rs
+fn main() {
+    println!("{} {} {} {}", shop::names::kind(1), shop::names::kind(2), shop::names::kind(3), shop::names::kind(9));
+}
+>>> src/names.rs
+//! Names for people.
+
+use crate::tags::{TAG_LIST, TAG_NUMBER, TAG_TEXT};
+
+pub fn of_shop() -> &'static str {
+    "shop"
+}
+
+/// How the tag is called.
+pub fn kind(tag: u8) -> &'static str {
+    match tag {
+        TAG_TEXT => "text",
+        TAG_NUMBER => "number",
+        TAG_LIST => "list",
+        _ => "unknown",
+    }
+}
+>>> src/tags.rs
+pub(crate) const TAG_TEXT: u8 = 1;
+pub(crate) const TAG_NUMBER: u8 = 2;
+pub(crate) const TAG_LIST: u8 = 3;
+
+pub fn sum() -> u8 {
+    TAG_TEXT + TAG_NUMBER + TAG_LIST
+}
+
+##### the new file has another constant of the name
+wait_for_store: src/store.rs -> src/mail.rs
+=== src/lib.rs
+pub mod mail;
+pub mod store;
+=== src/store.rs
+use std::time::Duration;
+
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+pub fn wait_for_store() -> Duration {
+    TIMEOUT
+}
+
+pub fn twice() -> Duration {
+    TIMEOUT * 2
+}
+=== src/mail.rs
+use std::time::Duration;
+
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+pub fn wait_for_mail() -> Duration {
+    TIMEOUT
+}
+=== src/main.rs
+fn main() {
+    println!("{:?}", shop::store::wait_for_store());
+}
+>>> src/mail.rs
+use std::time::Duration;
+
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+pub fn wait_for_mail() -> Duration {
+    TIMEOUT
+}
+
+pub fn wait_for_store() -> Duration {
+    crate::store::TIMEOUT
+}
+>>> src/main.rs
+fn main() {
+    println!("{:?}", shop::mail::wait_for_store());
+}
+>>> src/store.rs
+use std::time::Duration;
+
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(5);
+
+pub fn twice() -> Duration {
+    TIMEOUT * 2
+}
+
+##### a path by `super` in the item
+pages: src/store/rows.rs -> src/store/cells.rs
+=== src/lib.rs
+pub mod store;
+=== src/store/mod.rs
+pub mod cells;
+pub mod rows;
+
+pub(crate) const PAGE: usize = 10;
+=== src/store/cells.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/store/rows.rs
+use super::PAGE;
+
+pub fn pages(rows: usize) -> usize {
+    rows / PAGE
+}
+
+pub fn rest(rows: usize) -> usize {
+    rows % PAGE
+}
+>>> src/store/cells.rs
+use super::PAGE;
+
+pub fn other() -> u8 {
+    2
+}
+
+pub fn pages(rows: usize) -> usize {
+    rows / PAGE
+}
+>>> src/store/rows.rs
+use super::PAGE;
+
+pub fn rest(rows: usize) -> usize {
+    rows % PAGE
+}
+
+##### an import by `super` in a function that moves up
+pages: src/store/rows.rs -> src/store/mod.rs
+=== src/lib.rs
+pub mod store;
+=== src/store/mod.rs
+pub mod rows;
+
+pub(crate) const PAGE: usize = 10;
+=== src/store/rows.rs
+use super::PAGE;
+
+pub fn pages(rows: usize) -> usize {
+    rows / PAGE
+}
+
+pub fn rest(rows: usize) -> usize {
+    rows % PAGE
+}
+>>> src/store/mod.rs
+pub mod rows;
+
+pub(crate) const PAGE: usize = 10;
+
+pub fn pages(rows: usize) -> usize {
+    rows / PAGE
+}
+>>> src/store/rows.rs
+use super::PAGE;
+
+pub fn rest(rows: usize) -> usize {
+    rows % PAGE
+}
+
+##### an import for a feature comes with its condition
+rate: src/tax.rs -> src/price.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["std"]
+std = []
+=== src/lib.rs
+pub mod price;
+pub mod tax;
+=== src/tax.rs
+/// In percent.
+pub fn rate() -> u32 {
+    19
+}
+
+pub fn low_rate() -> u32 {
+    7
+}
+=== src/price.rs
+#[cfg(feature = "std")]
+use crate::tax::rate;
+
+/// Without the tax.
+pub fn net(gross: u32) -> u32 {
+    gross * 100 / 119
+}
+
+#[cfg(feature = "std")]
+pub fn gross(net: u32) -> u32 {
+    net * (100 + rate()) / 100
+}
+
+pub fn both() -> u32 {
+    net(119)
+}
+>>> src/price.rs
+/// Without the tax.
+pub fn net(gross: u32) -> u32 {
+    gross * 100 / 119
+}
+
+#[cfg(feature = "std")]
+pub fn gross(net: u32) -> u32 {
+    net * (100 + rate()) / 100
+}
+
+pub fn both() -> u32 {
+    net(119)
+}
+
+/// In percent.
+pub fn rate() -> u32 {
+    19
+}
+>>> src/tax.rs
+pub fn low_rate() -> u32 {
+    7
+}
+
+##### the names of one group
+rate: src/tax.rs -> src/price.rs
+=== src/lib.rs
+pub mod price;
+pub mod tax;
+=== src/tax.rs
+/// In percent.
+pub fn rate() -> u32 {
+    19
+}
+
+pub fn low_rate() -> u32 {
+    7
+}
+=== src/price.rs
+#[cfg(test)]
+use crate::tax::{low_rate, rate};
+
+/// Without the tax.
+pub fn net(gross: u32) -> u32 {
+    gross * 100 / 119
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        assert_eq!(net(119) + rate() + low_rate() - 7, 119);
+    }
+}
+>>> src/price.rs
+#[cfg(test)]
+use crate::tax::low_rate;
+
+/// Without the tax.
+pub fn net(gross: u32) -> u32 {
+    gross * 100 / 119
+}
+
+/// In percent.
+pub fn rate() -> u32 {
+    19
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        assert_eq!(net(119) + rate() + low_rate() - 7, 119);
+    }
+}
+>>> src/tax.rs
+pub fn low_rate() -> u32 {
+    7
+}
+
+##### the example in its documentation has the new path
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+=== src/files.rs
+/// How long the path is.
+///
+/// ```
+/// use shop::files::open;
+///
+/// assert_eq!(open("ab"), 2);
+/// ```
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+/// How long the path is.
+///
+/// ```
+/// use shop::disk::open;
+///
+/// assert_eq!(open("ab"), 2);
+/// ```
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+
+##### a link to a neighbour
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+=== src/files.rs
+/// The opposite of [`close`].
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+/// The opposite of [`close`](crate::files::close).
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+
+##### a constant in the text of a format
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+mod disk;
+mod files;
+
+pub use disk::other;
+pub use files::*;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== examples/demo.rs
+fn main() {
+    println!("{}", shop::open("ab"));
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/lib.rs
+mod disk;
+mod files;
+
+pub use disk::other;
+pub use files::*;
+pub use crate::disk::open;
+
+##### names in what a macro gets
+Fault: src/fault.rs -> src/label.rs
+=== src/lib.rs
+mod fault;
+mod label;
+
+pub use fault::*;
+pub use label::Label;
+=== src/fault.rs
+#[derive(Debug)]
+pub enum Fault {
+    Empty,
+    Long,
+}
+
+pub fn check(text: &str) -> Option<crate::Fault> {
+    text.is_empty().then_some(crate::Fault::Empty)
+}
+=== src/label.rs
+pub struct Label;
+=== tests/api.rs
+#[test]
+fn t() {
+    assert!(matches!(shop::check(""), Some(shop::Fault::Empty)));
+}
+>>> src/fault.rs
+pub fn check(text: &str) -> Option<crate::Fault> {
+    text.is_empty().then_some(crate::Fault::Empty)
+}
+>>> src/label.rs
+pub struct Label;
+
+#[derive(Debug)]
+pub enum Fault {
+    Empty,
+    Long,
+}
+>>> src/lib.rs
+mod fault;
+mod label;
+
+pub use fault::*;
+pub use crate::label::Fault;
+pub use label::Label;
+
+##### the names of a prelude
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+mod disk;
+mod files;
+pub mod user;
+
+pub mod prelude {
+    pub use crate::disk::*;
+    pub use crate::files::*;
+}
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+use crate::prelude::*;
+
+pub fn size() -> usize {
+    open("ab")
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+
+##### a name of the old module that the new one has by a star
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn twice(path: &str) -> usize {
+    open(path) * 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open;
+
+    #[test]
+    fn t() {
+        assert_eq!(open("ab"), 2);
+    }
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+use crate::disk::open;
+
+pub fn twice(path: &str) -> usize {
+    open(path) * 2
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::disk::open;
+
+    #[test]
+    fn t() {
+        assert_eq!(open("ab"), 2);
+    }
+}
+
+##### a type of the old module in a new file
+hello: src/client.rs -> src/greet.rs
+=== src/lib.rs
+pub mod client;
+=== src/client.rs
+pub struct Client {
+    pub name: String,
+}
+
+pub fn hello(client: &Client) -> String {
+    format!("hello {}", client.name)
+}
+
+pub fn bye(client: &Client) -> String {
+    format!("bye {}", client.name)
+}
+>>> src/client.rs
+pub struct Client {
+    pub name: String,
+}
+
+pub fn bye(client: &Client) -> String {
+    format!("bye {}", client.name)
+}
+>>> src/greet.rs
+use crate::client::Client;
+
+pub fn hello(client: &Client) -> String {
+    format!("hello {}", client.name)
+}
+>>> src/lib.rs
+pub mod client;
+pub mod greet;
+
+##### a module of the program by its name
+serve: src/main.rs -> src/server.rs
+=== src/settings.rs
+pub struct Settings {
+    pub port: u16,
+}
+=== src/main.rs
+mod settings;
+
+use settings::Settings;
+
+fn main() {
+    let all = Settings { port: 80 };
+    println!("{}", serve(&all));
+}
+
+fn serve(all: &Settings) -> u16 {
+    all.port + 1
+}
+>>> src/main.rs
+mod settings;
+mod server;
+
+use settings::Settings;
+use crate::server::serve;
+
+fn main() {
+    let all = Settings { port: 80 };
+    println!("{}", serve(&all));
+}
+>>> src/server.rs
+use crate::settings::Settings;
+
+pub(super) fn serve(all: &Settings) -> u16 {
+    all.port + 1
+}
+
+##### an import by `self`
+serve: src/web/mod.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod web;
+=== src/web/mod.rs
+pub mod settings;
+
+use self::settings::Settings;
+
+pub fn serve(all: &Settings) -> u16 {
+    all.port + 1
+}
+
+pub fn port(all: &Settings) -> u16 {
+    all.port
+}
+=== src/web/settings.rs
+pub struct Settings {
+    pub port: u16,
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+use crate::web::settings::Settings;
+
+pub fn other() -> u8 {
+    2
+}
+
+pub fn serve(all: &Settings) -> u16 {
+    all.port + 1
+}
+>>> src/web/mod.rs
+pub mod settings;
+
+use self::settings::Settings;
+
+pub fn port(all: &Settings) -> u16 {
+    all.port
+}
+
+##### a trait that only a call shows
+read: src/report.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod report;
+=== src/report.rs
+use std::io::Read;
+use std::fs::File;
+
+pub fn read(path: &str) -> std::io::Result<String> {
+    let mut out = String::new();
+    File::open(path)?.read_to_string(&mut out)?;
+    Ok(out)
+}
+
+pub fn size(path: &str) -> std::io::Result<usize> {
+    let mut out = Vec::new();
+    File::open(path)?.read_to_end(&mut out)
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+use std::io::Read;
+use std::fs::File;
+
+pub fn other() -> u8 {
+    2
+}
+
+pub fn read(path: &str) -> std::io::Result<String> {
+    let mut out = String::new();
+    File::open(path)?.read_to_string(&mut out)?;
+    Ok(out)
+}
+>>> src/report.rs
+use std::io::Read;
+use std::fs::File;
+
+pub fn size(path: &str) -> std::io::Result<usize> {
+    let mut out = Vec::new();
+    File::open(path)?.read_to_end(&mut out)
+}
+
+##### a trait without a name
+read: src/report.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod report;
+=== src/report.rs
+use std::io::Read as _;
+use std::fs::File;
+
+pub fn read(path: &str) -> std::io::Result<String> {
+    let mut out = String::new();
+    File::open(path)?.read_to_string(&mut out)?;
+    Ok(out)
+}
+
+pub fn size(path: &str) -> std::io::Result<usize> {
+    let mut out = Vec::new();
+    File::open(path)?.read_to_end(&mut out)
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+use std::io::Read as _;
+use std::fs::File;
+
+pub fn other() -> u8 {
+    2
+}
+
+pub fn read(path: &str) -> std::io::Result<String> {
+    let mut out = String::new();
+    File::open(path)?.read_to_string(&mut out)?;
+    Ok(out)
+}
+>>> src/report.rs
+use std::io::Read as _;
+use std::fs::File;
+
+pub fn size(path: &str) -> std::io::Result<usize> {
+    let mut out = Vec::new();
+    File::open(path)?.read_to_end(&mut out)
+}
+
+##### the same type by another path
+first: src/store/mod.rs -> src/store/types.rs
+=== src/lib.rs
+pub mod store;
+pub mod types;
+=== src/types.rs
+#[derive(Debug)]
+pub struct Id(pub u8);
+=== src/store/mod.rs
+pub mod types;
+
+use crate::types::*;
+
+pub fn first() -> Id {
+    Id(1)
+}
+
+pub fn last() -> Id {
+    Id(9)
+}
+=== src/store/types.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/store/mod.rs
+pub mod types;
+
+use crate::types::*;
+
+pub fn last() -> Id {
+    Id(9)
+}
+>>> src/store/types.rs
+use crate::types::Id;
+
+pub fn other() -> u8 {
+    2
+}
+
+pub fn first() -> Id {
+    Id(1)
+}
+
+##### the parent has another constant of the name
+pages: src/store/rows.rs -> src/store/mod.rs
+=== src/lib.rs
+pub mod store;
+=== src/store/mod.rs
+pub mod rows;
+
+const PAGE: usize = 50;
+
+pub fn first() -> usize {
+    PAGE
+}
+=== src/store/rows.rs
+const PAGE: usize = 10;
+
+pub fn pages(rows: usize) -> usize {
+    rows / PAGE
+}
+
+pub fn rest(rows: usize) -> usize {
+    rows % PAGE
+}
+=== src/main.rs
+fn main() {
+    println!("{}", shop::store::rows::pages(100));
+}
+>>> src/main.rs
+fn main() {
+    println!("{}", shop::store::pages(100));
+}
+>>> src/store/mod.rs
+pub mod rows;
+
+const PAGE: usize = 50;
+
+pub fn first() -> usize {
+    PAGE
+}
+
+pub fn pages(rows: usize) -> usize {
+    rows / crate::store::rows::PAGE
+}
+>>> src/store/rows.rs
+pub(super) const PAGE: usize = 10;
+
+pub fn rest(rows: usize) -> usize {
+    rows % PAGE
+}
+
+##### `super` in the body of the item
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+mod disk;
+mod files;
+mod user;
+
+pub use disk::other;
+pub use files::*;
+pub use user::size;
+=== src/files.rs
+pub(super) fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+use crate::open;
+
+pub fn size() -> usize {
+    open("ab") + 1
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub(super) fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/user.rs
+use crate::disk::open;
+
+pub fn size() -> usize {
+    open("ab") + 1
+}
+
+##### a name that the new file has for something else is written with its path
+send: src/store.rs -> src/mail.rs
+=== src/lib.rs
+pub mod mail;
+pub mod store;
+=== src/store.rs
+pub const LIMIT: usize = 10;
+
+pub struct Text {
+    pub limit: usize,
+}
+
+pub fn send(text: &str) -> Result<usize, String> {
+    println!("{} of {}", text.len(), LIMIT);
+    match text.len() {
+        LIMIT => Err(format!("{}", LIMIT + 1)),
+        other => Ok(other),
+    }
+}
+=== src/mail.rs
+use std::fmt::Result;
+
+pub const LIMIT: usize = 3;
+
+pub fn told(f: &mut std::fmt::Formatter) -> Result {
+    write!(f, "{LIMIT}")
+}
+>>> src/mail.rs
+use std::fmt::Result;
+
+pub const LIMIT: usize = 3;
+
+pub fn told(f: &mut std::fmt::Formatter) -> Result {
+    write!(f, "{LIMIT}")
+}
+
+pub fn send(text: &str) -> std::result::Result<usize, String> {
+    println!("{} of {}", text.len(), crate::store::LIMIT);
+    match text.len() {
+        crate::store::LIMIT => Err(format!("{}", crate::store::LIMIT + 1)),
+        other => Ok(other),
+    }
+}
+>>> src/store.rs
+pub const LIMIT: usize = 10;
+
+pub struct Text {
+    pub limit: usize,
+}
+
+##### an import would change what the others in the new file mean
+read: src/store.rs -> src/mail.rs
+=== src/lib.rs
+pub mod mail;
+pub mod store;
+=== src/store.rs
+use std::io::Result;
+
+pub fn read(path: &str) -> Result<String> {
+    std::fs::read_to_string(path)
+}
+=== src/mail.rs
+pub fn parse(text: &str) -> Result<u8, String> {
+    text.parse().map_err(|_| text.to_string())
+}
+>>> src/mail.rs
+pub fn parse(text: &str) -> Result<u8, String> {
+    text.parse().map_err(|_| text.to_string())
+}
+
+pub fn read(path: &str) -> std::io::Result<String> {
+    std::fs::read_to_string(path)
+}
+>>> src/store.rs
+use std::io::Result;
+
+##### a name that stands for a field as well
+new: src/store.rs -> src/mail.rs
+=== src/lib.rs
+pub mod mail;
+pub mod store;
+=== src/store.rs
+#[allow(non_upper_case_globals)]
+pub static size: usize = 10;
+
+pub struct Text {
+    pub size: usize,
+}
+
+pub fn new() -> Text {
+    Text { size }
+}
+=== src/mail.rs
+#[allow(non_upper_case_globals)]
+pub static size: usize = 3;
+>>> src/mail.rs
+use crate::store::Text;
+
+#[allow(non_upper_case_globals)]
+pub static size: usize = 3;
+
+pub fn new() -> Text {
+    Text { size: crate::store::size }
+}
+>>> src/store.rs
+#[allow(non_upper_case_globals)]
+pub static size: usize = 10;
+
+pub struct Text {
+    pub size: usize,
+}
+
+##### one import for a trait and its derive
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+derive = []
+
+[dependencies]
+other = { version = "1", optional = true }
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub trait Zero {}
+#[cfg(feature = "derive")]
+pub use other::Zero;
+=== src/a.rs
+use super::Zero;
+
+pub fn take<T: Zero>(_: T) {}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use super::Zero;
+>>> src/b.rs
+use super::Zero;
+
+pub fn other() {}
+
+pub fn take<T: Zero>(_: T) {}
+
+##### a type of the language beside the module of its name
+first: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::str;
+
+pub fn first(text: &str) -> &str {
+    &text[..1]
+}
+
+pub fn read(text: &[u8]) -> &str {
+    str::from_utf8(text).unwrap()
+}
+=== src/b.rs
+pub fn other(text: &str) -> usize {
+    text.len()
+}
+>>> src/a.rs
+use std::str;
+
+pub fn read(text: &[u8]) -> &str {
+    str::from_utf8(text).unwrap()
+}
+>>> src/b.rs
+pub fn other(text: &str) -> usize {
+    text.len()
+}
+
+pub fn first(text: &str) -> &str {
+    &text[..1]
+}
+
+##### the module that is called like a type comes along
+read: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::str;
+
+pub fn first(text: &str) -> &str {
+    &text[..1]
+}
+
+pub fn read(text: &[u8]) -> &str {
+    str::from_utf8(text).unwrap()
+}
+=== src/b.rs
+pub fn other(text: &str) -> usize {
+    text.len()
+}
+>>> src/a.rs
+use std::str;
+
+pub fn first(text: &str) -> &str {
+    &text[..1]
+}
+>>> src/b.rs
+use std::str;
+
+pub fn other(text: &str) -> usize {
+    text.len()
+}
+
+pub fn read(text: &[u8]) -> &str {
+    str::from_utf8(text).unwrap()
+}
+
+##### two names of nested braces over several lines
+snapshot: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod p2p;
+=== src/p2p.rs
+pub mod risk {
+    pub struct Account(pub u8);
+    pub struct Tier(pub u8);
+}
+pub mod spot {
+    pub struct Account(pub u8);
+    pub struct Balance(pub u8);
+}
+=== src/a.rs
+use crate::p2p::{
+    risk::{
+        Account, Tier,
+    },
+    spot::{Account as SpotAccount, Balance},
+};
+
+pub fn snapshot(it: Account, other: Balance) -> u8 {
+    it.0 + other.0
+}
+
+pub fn others(it: Tier, other: SpotAccount) -> u8 {
+    it.0 + other.0
+}
+=== src/b.rs
+//! Snapshots.
+>>> src/a.rs
+use crate::p2p::{
+    risk::{
+        Account, Tier,
+    },
+    spot::{Account as SpotAccount, Balance},
+};
+
+pub fn others(it: Tier, other: SpotAccount) -> u8 {
+    it.0 + other.0
+}
+>>> src/b.rs
+//! Snapshots.
+
+use crate::p2p::{risk::Account, spot::Balance};
+
+pub fn snapshot(it: Account, other: Balance) -> u8 {
+    it.0 + other.0
+}
+
+##### the new file has what the old one imports from it
+ends: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use crate::b::opens;
+
+pub fn ends(text: &str) -> bool {
+    opens(text)
+}
+=== src/b.rs
+//! Boundaries.
+
+pub(crate) fn opens(text: &str) -> bool {
+    text.starts_with("::<")
+}
+>>> src/a.rs
+use crate::b::opens;
+>>> src/b.rs
+//! Boundaries.
+
+pub(crate) fn opens(text: &str) -> bool {
+    text.starts_with("::<")
+}
+
+pub fn ends(text: &str) -> bool {
+    opens(text)
+}
+
+##### a type as an argument of another one
+read: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::io::Error;
+use std::time::Duration;
+
+pub struct Unit;
+
+const SIZE: usize = 2;
+
+pub(crate) const MOST: usize = 4;
+
+pub struct Buf<const N: usize>(pub [u8; N]);
+
+pub fn read(it: &[Duration], one: Buf<{ i32::MAX as usize }>, two: Buf<MOST>) -> Result<Vec<Unit>, Error> {
+    Ok(Vec::new())
+}
+
+pub fn stay() -> usize {
+    SIZE
+}
+=== src/b.rs
+use std::fmt::Error;
+
+pub struct Duration;
+pub struct Unit;
+pub struct Buf;
+pub const MOST: Error = Error;
+
+pub fn other(_: Duration, _: Unit, _: Buf) -> Error {
+    MOST
+}
+>>> src/a.rs
+use std::io::Error;
+use std::time::Duration;
+
+pub struct Unit;
+
+const SIZE: usize = 2;
+
+pub(crate) const MOST: usize = 4;
+
+pub struct Buf<const N: usize>(pub [u8; N]);
+
+pub fn stay() -> usize {
+    SIZE
+}
+>>> src/b.rs
+use std::fmt::Error;
+
+pub struct Duration;
+pub struct Unit;
+pub struct Buf;
+pub const MOST: Error = Error;
+
+pub fn other(_: Duration, _: Unit, _: Buf) -> Error {
+    MOST
+}
+
+pub fn read(it: &[std::time::Duration], one: crate::a::Buf<{ i32::MAX as usize }>, two: crate::a::Buf<{ crate::a::MOST }>) -> Result<Vec<crate::a::Unit>, std::io::Error> {
+    Ok(Vec::new())
+}
+
+##### another crate takes the name of std in some builds
+row: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+std = []
+=== src/lib.rs
+#![no_std]
+#[cfg(not(feature = "std"))]
+extern crate core as std;
+#[cfg(feature = "std")]
+extern crate std;
+
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::fmt;
+
+pub fn row(f: &mut fmt::Formatter) -> fmt::Result {
+    f.write_str("row")
+}
+
+pub fn stay(f: &mut fmt::Formatter) -> fmt::Result {
+    f.write_str("stay")
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use std::fmt;
+
+pub fn stay(f: &mut fmt::Formatter) -> fmt::Result {
+    f.write_str("stay")
+}
+>>> src/b.rs
+use std::fmt;
+
+pub fn other() {}
+
+pub fn row(f: &mut fmt::Formatter) -> fmt::Result {
+    f.write_str("row")
+}
+
+##### a name that the prelude of this edition lacks
+make: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::future::*;
+
+pub fn make() -> impl Future<Output = u8> {
+    async { 1 }
+}
+
+pub fn stay() -> impl Future<Output = u8> {
+    ready(1)
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use std::future::*;
+
+pub fn stay() -> impl Future<Output = u8> {
+    ready(1)
+}
+>>> src/b.rs
+use std::future::*;
+
+pub fn other() {}
+
+pub fn make() -> impl Future<Output = u8> {
+    async { 1 }
+}
+
+##### an optional trait that the item cannot need
+size: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", optional = true }
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+#[cfg(feature = "serde")]
+use serde::{Serialize, Serializer};
+
+pub struct Shop;
+
+#[cfg(feature = "serde")]
+impl Serialize for Shop {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_u8(1)
+    }
+}
+
+pub fn size(text: &str) -> usize {
+    text.trim().len()
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[cfg(feature = "serde")]
+use serde::{Serialize, Serializer};
+
+pub struct Shop;
+
+#[cfg(feature = "serde")]
+impl Serialize for Shop {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_u8(1)
+    }
+}
+>>> src/b.rs
+pub fn other() {}
+
+pub fn size(text: &str) -> usize {
+    text.trim().len()
+}
+
+##### the new file has a trait for some builds
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::io::Write;
+
+pub fn take(out: &mut Vec<u8>) {
+    out.write_all(b"a").unwrap();
+}
+
+pub fn stay(out: &mut Vec<u8>) {
+    out.write_all(b"b").unwrap();
+}
+=== src/b.rs
+#[cfg(feature = "fast")]
+use std::io::Write;
+
+#[cfg(feature = "fast")]
+pub fn x(out: &mut Vec<u8>) {
+    out.write_all(b"c").unwrap();
+}
+>>> src/a.rs
+use std::io::Write;
+
+pub fn stay(out: &mut Vec<u8>) {
+    out.write_all(b"b").unwrap();
+}
+>>> src/b.rs
+use std::io::Write;
+
+#[cfg(feature = "fast")]
+pub fn x(out: &mut Vec<u8>) {
+    out.write_all(b"c").unwrap();
+}
+
+pub fn take(out: &mut Vec<u8>) {
+    out.write_all(b"a").unwrap();
+}
+
+##### what a macro needs that the item calls
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== src/lib.rs
+#[macro_use]
+mod mac;
+pub mod a;
+pub mod b;
+pub mod ext;
+=== src/mac.rs
+macro_rules! two {
+    ($it:expr) => {
+        $it.twice() + HashMap::<u8, u8>::new().len() as u32
+    };
+}
+=== src/ext.rs
+pub trait Ext {
+    fn twice(&self) -> u32;
+}
+=== src/a.rs
+use crate::ext::Ext;
+use std::collections::HashMap;
+
+#[cfg(feature = "fast")]
+pub fn take() -> u32 {
+    two!(3u32)
+}
+
+pub fn stay() -> u32 {
+    two!(4u32)
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use crate::ext::Ext;
+use std::collections::HashMap;
+
+pub fn stay() -> u32 {
+    two!(4u32)
+}
+>>> src/b.rs
+#[cfg(feature = "fast")]
+use crate::ext::Ext;
+#[cfg(feature = "fast")]
+use std::collections::HashMap;
+
+pub fn other() {}
+
+#[cfg(feature = "fast")]
+pub fn take() -> u32 {
+    two!(3u32)
+}
+
+##### the new file calls a function of that name
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod ext;
+=== src/ext.rs
+pub trait One {
+    fn size(&self) -> u32;
+}
+
+pub trait Two {
+    fn size(self) -> u32;
+}
+=== src/a.rs
+use crate::ext::Two;
+
+pub fn take() -> u32 {
+    3u32.size()
+}
+=== src/b.rs
+use crate::ext::One;
+
+pub fn other() -> u32 {
+    3u32.size()
+}
++++ `Two` is new there and has `size`, which src/b.rs calls too
+>>> src/a.rs
+use crate::ext::Two;
+>>> src/b.rs
+use crate::ext::One;
+use crate::ext::Two;
+
+pub fn other() -> u32 {
+    3u32.size()
+}
+
+pub fn take() -> u32 {
+    3u32.size()
+}
+
+##### conditions that others say already
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+small = []
+=== src/lib.rs
+#[cfg(any(feature = "fast", feature = "small"))]
+pub mod a;
+pub mod b;
+=== src/a.rs
+#[cfg(any(unix, windows))]
+use std::collections::HashMap;
+
+#[cfg(all(unix, feature = "fast"))]
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+
+#[cfg(feature = "small")]
+pub fn stay() {}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[cfg(feature = "small")]
+pub fn stay() {}
+>>> src/b.rs
+#[cfg(all(unix, feature = "fast"))]
+use std::collections::HashMap;
+
+pub fn other() {}
+
+#[cfg(all(unix, feature = "fast"))]
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+
+##### the item makes structs with private fields
+set_hook: src/panic.rs -> src/hook.rs
+=== src/lib.rs
+#[cfg(feature = "fancy")]
+mod panic;
+=== src/panic.rs
+pub fn set_hook() -> String {
+    let shelf = Shelf { size: 1, more: 2 };
+    let Pair(one, _) = Pair(1, 2);
+    format!("{}{}{one}", Panic("a".to_string()).0, shelf.told()) + &Shelf::empty()
+}
+
+struct Panic(String);
+
+struct Pair(u8, pub(super) u8);
+
+struct Shelf {
+    size: u8,
+    more: u8,
+    other: u8,
+}
+
+impl Shelf {
+    fn told(&self) -> String {
+        String::new()
+    }
+
+    fn empty() -> String {
+        String::new()
+    }
+}
+>>> src/hook.rs
+use crate::panic::{Pair, Panic, Shelf};
+
+pub fn set_hook() -> String {
+    let shelf = Shelf { size: 1, more: 2 };
+    let Pair(one, _) = Pair(1, 2);
+    format!("{}{}{one}", Panic("a".to_string()).0, shelf.told()) + &Shelf::empty()
+}
+>>> src/lib.rs
+#[cfg(feature = "fancy")]
+mod panic;
+#[cfg(feature = "fancy")]
+mod hook;
+>>> src/panic.rs
+pub(crate) struct Panic(pub(crate) String);
+
+pub(crate) struct Pair(pub(crate) u8, pub(super) u8);
+
+pub(crate) struct Shelf {
+    pub(crate) size: u8,
+    pub(crate) more: u8,
+    other: u8,
+}
+
+impl Shelf {
+    pub(crate) fn told(&self) -> String {
+        String::new()
+    }
+
+    pub(crate) fn empty() -> String {
+        String::new()
+    }
+}
+
+##### it needs something of a private module in the old one
+AsRaw: src/raw.rs -> src/lib.rs
+=== src/lib.rs
+mod raw;
+
+pub use crate::raw::AsRaw;
+=== src/raw.rs
+mod sealed {
+    pub trait Sealed {}
+}
+use self::sealed::Sealed;
+
+pub trait AsRaw: Sealed {}
+
+impl Sealed for u8 {}
+>>> src/lib.rs
+use crate::raw::sealed::Sealed;
+
+mod raw;
+
+pub trait AsRaw: Sealed {}
+>>> src/raw.rs
+pub(crate) mod sealed {
+    pub trait Sealed {}
+}
+use self::sealed::Sealed;
+
+impl Sealed for u8 {}
+
+##### the item goes to a module that all builds have
+size: src/unix.rs -> src/other.rs
+=== src/lib.rs
+#[cfg(unix)]
+mod unix;
+mod other;
+=== src/unix.rs
+use std::os::fd::RawFd;
+
+struct File {
+    fd: RawFd,
+    name: String,
+}
+
+impl File {
+    fn path(&self) -> &str {
+        &self.name
+    }
+}
+
+pub fn size(it: &File) -> usize {
+    it.fd as usize + it.path().len()
+}
+=== src/other.rs
+pub fn other() {}
+>>> src/other.rs
+#[cfg(unix)]
+use crate::unix::File;
+
+pub fn other() {}
+
+#[cfg(unix)]
+pub fn size(it: &File) -> usize {
+    it.fd as usize + it.path().len()
+}
+>>> src/unix.rs
+use std::os::fd::RawFd;
+
+pub(crate) struct File {
+    pub(crate) fd: RawFd,
+    name: String,
+}
+
+impl File {
+    pub(crate) fn path(&self) -> &str {
+        &self.name
+    }
+}
+
+##### it calls private functions of types in other files
+all: src/shop.rs -> src/list.rs
+=== src/lib.rs
+mod shop;
+mod list;
+=== src/shop.rs
+mod map;
+
+use self::map::Map;
+
+pub fn all() -> usize {
+    Map::<u8>::new(1).len() + Map::<u8>::most()
+}
+=== src/shop/map.rs
+pub struct Map<T> {
+    it: T,
+}
+
+pub struct Other;
+
+impl Other {
+    pub(super) fn new() {}
+}
+
+impl<T> Map<T> {
+    pub(super) fn new(it: T) -> Self {
+        Self { it }
+    }
+
+    pub(crate) fn most() -> usize {
+        1
+    }
+
+    pub(in crate::shop) fn len(&self) -> usize {
+        1
+    }
+}
+=== src/list.rs
+pub fn other() {}
+??? src/list.rs | len | E0624 | method `len` is private: private method | src/shop/map.rs: pub(crate) fn len
+>>> src/list.rs
+use crate::shop::map::Map;
+
+pub fn other() {}
+
+pub fn all() -> usize {
+    Map::<u8>::new(1).len() + Map::<u8>::most()
+}
+>>> src/shop.rs
+pub(crate) mod map;
+
+use self::map::Map;
+>>> src/shop/map.rs
+pub struct Map<T> {
+    it: T,
+}
+
+pub struct Other;
+
+impl Other {
+    pub(super) fn new() {}
+}
+
+impl<T> Map<T> {
+    pub(crate) fn new(it: T) -> Self {
+        Self { it }
+    }
+
+    pub(crate) fn most() -> usize {
+        1
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        1
+    }
+}
+
+##### the item leaves an inline module for some builds
+one: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+#[cfg(feature = "fast")]
+fn quick() -> u8 {
+    1
+}
+
+#[cfg(feature = "fast")]
+pub mod fast {
+    use super::quick;
+
+    pub fn one() -> u8 {
+        quick()
+    }
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[cfg(feature = "fast")]
+pub(crate) fn quick() -> u8 {
+    1
+}
+
+#[cfg(feature = "fast")]
+pub mod fast {
+}
+>>> src/b.rs
+#[cfg(feature = "fast")]
+use crate::a::quick;
+
+pub fn other() {}
+
+#[cfg(feature = "fast")]
+pub fn one() -> u8 {
+    quick()
+}
+
+##### the module has an inline twin for the other builds
+one: src/a.rs -> src/b.rs
+=== src/lib.rs
+#[cfg(feature = "fast")]
+mod a;
+#[cfg(not(feature = "fast"))]
+mod a {
+    pub fn one() -> u8 {
+        3
+    }
+}
+#[cfg(feature = "slow")]
+mod c;
+#[cfg(feature = "late")]
+mod c;
+mod b;
+#[cfg(feature = "fast")]
+fn quick() -> u8 {
+    1
+}
+=== src/a.rs
+pub fn one() -> u8 {
+    crate::quick()
+}
+=== src/b.rs
+pub fn other() {}
+=== src/c.rs
+pub fn two() {}
+>>> src/a.rs
+pub use crate::b::one;
+>>> src/b.rs
+pub fn other() {}
+
+#[cfg(feature = "fast")]
+pub fn one() -> u8 {
+    crate::quick()
+}
+
+##### the module is declared twice
+two: src/c.rs -> src/b.rs
+=== src/lib.rs
+#[cfg(feature = "slow")]
+mod c;
+#[cfg(all(not(feature = "slow"), feature = "late"))]
+mod c;
+mod b;
+=== src/c.rs
+pub fn two() {}
+=== src/b.rs
+pub fn other() {}
+>>> src/b.rs
+pub fn other() {}
+
+#[cfg(any(feature = "slow", all(not(feature = "slow"), feature = "late")))]
+pub fn two() {}
+>>> src/c.rs
+
+##### a trait of one name for each kind of build
+raw: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+use std::ffi::OsStr;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
+#[cfg(windows)]
+use std::os::windows::ffi::OsStrExt;
+
+pub fn raw(text: &OsStr) -> usize {
+    #[cfg(unix)]
+    return text.as_bytes().len();
+    #[cfg(windows)]
+    return text.encode_wide().count();
+}
+=== src/b.rs
+pub fn other() {}
+??? src/a.rs | std::os::unix::ffi::OsStrExt | unused_imports | unused import: `std::os::unix::ffi::OsStrExt`
+>>> src/a.rs
+use std::ffi::OsStr;
+>>> src/b.rs
+use std::ffi::OsStr;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
+#[cfg(windows)]
+use std::os::windows::ffi::OsStrExt;
+
+pub fn other() {}
+
+pub fn raw(text: &OsStr) -> usize {
+    #[cfg(unix)]
+    return text.as_bytes().len();
+    #[cfg(windows)]
+    return text.encode_wide().count();
+}
+
+##### the item has an import of the other builds beside its own
+put: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+#[cfg(feature = "std")]
+use std::io::Write;
+#[cfg(not(feature = "std"))]
+use core::fmt::Write;
+
+#[cfg(feature = "std")]
+pub fn put(to: &mut Vec<u8>) {
+    to.write_all(b"a").unwrap();
+}
+
+#[cfg(not(feature = "std"))]
+pub fn put(to: &mut dyn Write) {
+    to.write_str("a").unwrap();
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[cfg(not(feature = "std"))]
+use core::fmt::Write;
+#[cfg(feature = "std")]
+pub use crate::b::put;
+
+#[cfg(not(feature = "std"))]
+pub fn put(to: &mut dyn Write) {
+    to.write_str("a").unwrap();
+}
+>>> src/b.rs
+#[cfg(feature = "std")]
+use std::io::Write;
+
+pub fn other() {}
+
+#[cfg(feature = "std")]
+pub fn put(to: &mut Vec<u8>) {
+    to.write_all(b"a").unwrap();
+}
+
+##### the new module has the item of the other builds too
+now: src/lib.rs -> src/new.rs
+=== src/lib.rs
+mod new;
+
+#[cfg(feature = "std")]
+pub fn now() -> u8 {
+    1
+}
+
+#[cfg(not(feature = "std"))]
+pub fn now() -> u8 {
+    2
+}
+=== src/new.rs
+use crate::now;
+
+pub fn later() -> u8 {
+    now() + 1
+}
+>>> src/lib.rs
+#[cfg(feature = "std")]
+pub use crate::new::now;
+
+mod new;
+
+#[cfg(not(feature = "std"))]
+pub fn now() -> u8 {
+    2
+}
+>>> src/new.rs
+#[cfg(not(feature = "std"))]
+use crate::now;
+
+pub fn later() -> u8 {
+    now() + 1
+}
+
+#[cfg(feature = "std")]
+pub fn now() -> u8 {
+    1
+}
+
+##### the import is there for some builds
+max: src/lib.rs -> src/new.rs
+=== src/lib.rs
+mod new;
+
+static MAX: Filter = Filter;
+
+pub struct Filter;
+
+pub fn max() -> &'static Filter {
+    &MAX
+}
+=== src/new.rs
+#[cfg(feature = "std")]
+use super::{Filter, MAX};
+#[cfg(feature = "late")]
+use super::other;
+
+#[cfg(feature = "std")]
+pub fn set() -> &'static Filter {
+    &MAX
+}
+>>> src/lib.rs
+pub use crate::new::max;
+
+mod new;
+
+static MAX: Filter = Filter;
+
+pub struct Filter;
+>>> src/new.rs
+use super::{Filter, MAX};
+#[cfg(feature = "late")]
+use super::other;
+
+#[cfg(feature = "std")]
+pub fn set() -> &'static Filter {
+    &MAX
+}
+
+pub fn max() -> &'static Filter {
+    &MAX
+}
+
+##### the item names private things in texts and tokens
+told: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+const LIMIT: u8 = 3;
+static NAMES: [&str; 1] = ["a"];
+
+fn port() -> u16 {
+    80
+}
+
+fn twice(it: u8) -> u8 {
+    it * 2
+}
+
+#[derive(Conf)]
+pub struct Told {
+    #[conf(default = "port")]
+    pub at: u16,
+}
+
+pub fn told() -> String {
+    let count = 1;
+    call!(twice(count), NAMES);
+    format!("{LIMIT} {count}")
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+pub(crate) const LIMIT: u8 = 3;
+pub(crate) static NAMES: [&str; 1] = ["a"];
+
+fn port() -> u16 {
+    80
+}
+
+pub(crate) fn twice(it: u8) -> u8 {
+    it * 2
+}
+
+#[derive(Conf)]
+pub struct Told {
+    #[conf(default = "port")]
+    pub at: u16,
+}
+>>> src/b.rs
+use crate::a::{LIMIT, NAMES, twice};
+
+pub fn other() {}
+
+pub fn told() -> String {
+    let count = 1;
+    call!(twice(count), NAMES);
+    format!("{LIMIT} {count}")
+}
+
+##### a text of an attribute names a private function
+Told: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+fn port() -> u16 {
+    80
+}
+
+#[derive(Conf)]
+pub struct Told {
+    #[cfg_attr(feature = "fast", conf(default = "port"))]
+    pub at: u16,
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+pub(crate) fn port() -> u16 {
+    80
+}
+>>> src/b.rs
+#[cfg(feature = "fast")]
+use crate::a::port;
+
+pub fn other() {}
+
+#[derive(Conf)]
+pub struct Told {
+    #[cfg_attr(feature = "fast", conf(default = "port"))]
+    pub at: u16,
+}
+
+##### the item goes by paths that are closed
+run: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+#[cfg(unix)]
+mod imp {
+    pub(super) fn open() -> u8 {
+        1
+    }
+}
+#[cfg(not(unix))]
+mod imp {
+    pub(super) fn open() -> u8 {
+        2
+    }
+}
+mod sys;
+
+fn hide() -> u8 {
+    3
+}
+
+const N: u8 = 1;
+
+pub fn run() -> u8 {
+    imp::open() + sys::close() + sys::read() + self::hide() + crate::a::N
+}
+=== src/a/sys.rs
+mod raw;
+
+pub(super) use raw::close;
+
+pub(crate) fn read() -> u8 {
+    4
+}
+=== src/a/sys/raw.rs
+pub(in crate::a) fn close() -> u8 {
+    5
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[cfg(unix)]
+pub(crate) mod imp {
+    pub(crate) fn open() -> u8 {
+        1
+    }
+}
+#[cfg(not(unix))]
+pub(crate) mod imp {
+    pub(crate) fn open() -> u8 {
+        2
+    }
+}
+pub(crate) mod sys;
+
+pub(crate) fn hide() -> u8 {
+    3
+}
+
+pub(crate) const N: u8 = 1;
+>>> src/a/sys.rs
+mod raw;
+
+pub(crate) use raw::close;
+
+pub(crate) fn read() -> u8 {
+    4
+}
+>>> src/a/sys/raw.rs
+pub(crate) fn close() -> u8 {
+    5
+}
+>>> src/b.rs
+use crate::a::{imp, sys};
+
+pub fn other() {}
+
+pub fn run() -> u8 {
+    imp::open() + sys::close() + sys::read() + crate::a::hide() + crate::a::N
+}
+
+##### a module goes along that names what is around it
+inner: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+fn secret() -> u8 {
+    1
+}
+
+pub mod inner {
+    use super::secret;
+
+    pub fn one() -> u8 {
+        secret()
+    }
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+pub(crate) fn secret() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn other() {}
+
+pub mod inner {
+    use crate::a::secret;
+
+    pub fn one() -> u8 {
+        secret()
+    }
+}
+
+##### a constructor goes to a function
+make: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+pub struct Id(u8);
+
+pub fn make(it: Option<u8>) -> Option<Id> {
+    it.map(Id)
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+pub struct Id(pub(crate) u8);
+>>> src/b.rs
+use crate::a::Id;
+
+pub fn other() {}
+
+pub fn make(it: Option<u8>) -> Option<Id> {
+    it.map(Id)
+}
+
+##### a crate beside what a macro makes
+Key: src/event.rs -> src/key.rs
+=== src/lib.rs
+mod event;
+mod key;
+=== src/event.rs
+bitflags::bitflags! {
+    #[cfg_attr(feature = "serde", derive(serde::Serialize))]
+    pub struct Mods: u8 {
+        const ONE = libc::O_RDONLY as u8;
+    }
+}
+
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub enum Key {
+    One(Mods),
+}
+
+impl Key {
+    pub fn flags() -> i32 {
+        libc::O_RDWR
+    }
+}
+=== src/key.rs
+pub fn other() {}
+>>> src/event.rs
+use crate::key::Key;
+
+bitflags::bitflags! {
+    #[cfg_attr(feature = "serde", derive(serde::Serialize))]
+    pub struct Mods: u8 {
+        const ONE = libc::O_RDONLY as u8;
+    }
+}
+
+impl Key {
+    pub fn flags() -> i32 {
+        libc::O_RDWR
+    }
+}
+>>> src/key.rs
+use crate::event::Mods;
+
+pub fn other() {}
+
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub enum Key {
+    One(Mods),
+}
+
+##### a module and a function of one name
+build: src/lib.rs -> src/new.rs
+=== src/lib.rs
+mod compile;
+mod new;
+
+use crate::compile::{compile, Options};
+
+pub fn build(it: &str) -> usize {
+    let options = Options;
+    compile(it, &options) + compile::least()
+}
+=== src/compile.rs
+pub struct Options;
+
+pub fn compile(it: &str, _: &Options) -> usize {
+    it.len()
+}
+
+pub fn least() -> usize {
+    1
+}
+=== src/new.rs
+pub fn other() {}
+>>> src/lib.rs
+mod compile;
+mod new;
+
+use crate::compile::{compile, Options};
+pub use crate::new::build;
+>>> src/new.rs
+use crate::compile::Options;
+use super::compile;
+
+pub fn other() {}
+
+pub fn build(it: &str) -> usize {
+    let options = Options;
+    compile(it, &options) + compile::least()
+}
+
+##### a macro of the file makes a type
+check: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+macro_rules! errors {
+    ($($name:ident,)*) => {
+        #[derive(Debug)]
+        pub enum ParseError {
+            $($name,)*
+        }
+    };
+}
+
+errors! {
+    Empty,
+    Long,
+}
+
+pub fn check(it: &str) -> Result<(), ParseError> {
+    match it.len() {
+        0 => Err(ParseError::Empty),
+        _ => Ok(()),
+    }
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+macro_rules! errors {
+    ($($name:ident,)*) => {
+        #[derive(Debug)]
+        pub enum ParseError {
+            $($name,)*
+        }
+    };
+}
+
+errors! {
+    Empty,
+    Long,
+}
+>>> src/b.rs
+use crate::a::ParseError;
+
+pub fn other() {}
+
+pub fn check(it: &str) -> Result<(), ParseError> {
+    match it.len() {
+        0 => Err(ParseError::Empty),
+        _ => Ok(()),
+    }
+}
+
+##### what gets open would take the place of others
+run: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod c;
+mod d;
+mod e;
+=== src/a.rs
+type Result<T> = std::result::Result<T, String>;
+const N: u8 = 1;
+
+pub fn run() -> Result<u8> {
+    Ok(N)
+}
+
+pub fn two() {}
+=== src/b.rs
+pub fn other() {}
+=== src/c.rs
+use crate::a::*;
+
+pub fn go() -> Result<u8, u8> {
+    two();
+    Ok(1)
+}
+=== src/d.rs
+pub const N: u8 = 2;
+=== src/e.rs
+use crate::a::*;
+use crate::d::*;
+
+pub fn go() -> u8 {
+    two();
+    N
+}
+!!! `N` in src/e.rs is another one, and that of src/a.rs, which has to be `pub(crate)` now, would take its place
+
+##### a macro of the item gets a private name
+run: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+fn helper(it: u8) -> u8 {
+    it
+}
+
+fn count() -> u8 {
+    1
+}
+
+macro_rules! call {
+    ($f:ident, $it:expr) => { $f($it) };
+}
+pub(crate) use call;
+
+pub fn run() -> u8 {
+    call!(helper, 1) + json!({ count })
+}
+=== src/b.rs
+pub fn other() {}
+??? src/b.rs | helper | E0425 | cannot find function `helper` in this scope: not found in this scope | src/b.rs: use crate::a::helper
+>>> src/a.rs
+pub(crate) fn helper(it: u8) -> u8 {
+    it
+}
+
+fn count() -> u8 {
+    1
+}
+
+macro_rules! call {
+    ($f:ident, $it:expr) => { $f($it) };
+}
+pub(crate) use call;
+>>> src/b.rs
+use crate::a::call;
+use crate::a::helper;
+
+pub fn other() {}
+
+pub fn run() -> u8 {
+    call!(helper, 1) + json!({ count })
+}
+
+##### a trait that the first editions have no prelude for
+take: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2018"
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+use std::collections::HashMap;
+use std::iter::FromIterator;
+
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::from_iter(vec![(1, 2)])
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use std::collections::HashMap;
+use std::iter::FromIterator;
+>>> src/b.rs
+use std::collections::HashMap;
+use std::iter::FromIterator;
+
+pub fn other() {}
+
+pub fn take() -> HashMap<u8, u8> {
+    HashMap::from_iter(vec![(1, 2)])
+}
+
+##### the rest needs an import for some builds alone
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+use std::borrow::Cow;
+#[cfg(feature = "fast")]
+use std::collections::HashMap;
+
+#[cfg(feature = "fast")]
+pub fn take(it: &HashMap<u8, Cow<str>>) -> usize {
+    it.len()
+}
+
+pub fn plain(it: Cow<str>) -> usize {
+    it.len()
+}
+
+#[cfg(all(test, feature = "fast"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        assert_eq!(HashMap::<u8, u8>::new().len(), 0);
+    }
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use std::borrow::Cow;
+
+pub fn plain(it: Cow<str>) -> usize {
+    it.len()
+}
+
+#[cfg(all(test, feature = "fast"))]
+mod tests {
+    #[cfg(feature = "fast")]
+    use std::collections::HashMap;
+
+    #[test]
+    fn t() {
+        assert_eq!(HashMap::<u8, u8>::new().len(), 0);
+    }
+}
+>>> src/b.rs
+#[cfg(feature = "fast")]
+use std::borrow::Cow;
+#[cfg(feature = "fast")]
+use std::collections::HashMap;
+
+pub fn other() {}
+
+#[cfg(feature = "fast")]
+pub fn take(it: &HashMap<u8, Cow<str>>) -> usize {
+    it.len()
+}
+
+##### a private twin for a feature
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+#[cfg(feature = "fast")]
+pub fn take(it: u8) -> u8 {
+    it + limit()
+}
+
+#[cfg(feature = "fast")]
+fn limit() -> u8 {
+    1
+}
+
+#[cfg(not(feature = "fast"))]
+pub fn limit() -> u8 {
+    2
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[cfg(feature = "fast")]
+pub(crate) fn limit() -> u8 {
+    1
+}
+
+#[cfg(not(feature = "fast"))]
+pub fn limit() -> u8 {
+    2
+}
+>>> src/b.rs
+#[cfg(feature = "fast")]
+use crate::a::limit;
+
+pub fn other() {}
+
+#[cfg(feature = "fast")]
+pub fn take(it: u8) -> u8 {
+    it + limit()
+}
+
+##### an import in one line with the code
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+mod c;
+=== src/a.rs
+pub const fn take(it: u8) -> u8 {
+    it + 1
+}
+=== src/c.rs
+pub const X: u8 = { use crate::a; a::take(1) + 1 };
+=== src/b.rs
+pub fn other() {}
+??? src/c.rs | crate::a; | unused_imports | unused import: `crate::a`
+>>> src/a.rs
+>>> src/b.rs
+pub fn other() {}
+
+pub const fn take(it: u8) -> u8 {
+    it + 1
+}
+>>> src/c.rs
+pub const X: u8 = { crate::b::take(1) + 1 };
+
+##### a type for each branch of the builds
+core: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+cfg_if! {
+    if #[cfg(soft)] {
+        type Tokens = u8;
+    } else if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
+        cfg_if! {
+            if #[cfg(all(wide, back = "wide"))] {
+                type Tokens = u16;
+            } else {
+                type Tokens = u32;
+            }
+        }
+    } else {
+        type Tokens = u64;
+    }
+}
+
+pub fn core(it: Tokens) -> Tokens {
+    it
+}
+
+pub fn stay(it: Tokens) {}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+cfg_if! {
+    if #[cfg(soft)] {
+        pub(crate) type Tokens = u8;
+    } else if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
+        cfg_if! {
+            if #[cfg(all(wide, back = "wide"))] {
+                pub(crate) type Tokens = u16;
+            } else {
+                pub(crate) type Tokens = u32;
+            }
+        }
+    } else {
+        pub(crate) type Tokens = u64;
+    }
+}
+
+pub fn stay(it: Tokens) {}
+>>> src/b.rs
+use crate::a::Tokens;
+
+pub fn other() {}
+
+pub fn core(it: Tokens) -> Tokens {
+    it
+}
+
+##### the new file has the import too, and the rest needs it for some builds
+size: src/a.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["std"]
+std = []
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+use core::str;
+use std::collections::HashMap;
+
+pub fn size(it: &'static str, all: &HashMap<u8, u8>) -> usize {
+    it.len() + all.len()
+}
+
+#[cfg(feature = "std")]
+pub fn told(it: &str) -> Result<&str, str::Utf8Error> {
+    Ok(it)
+}
+
+#[cfg(feature = "std")]
+pub fn map() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+=== src/b.rs
+use core::str;
+use std::collections::HashMap;
+
+pub fn other(it: str::Utf8Error, _: &HashMap<u8, u8>) {}
+>>> src/a.rs
+#[cfg(feature = "std")]
+use core::str;
+#[cfg(feature = "std")]
+use std::collections::HashMap;
+
+#[cfg(feature = "std")]
+pub fn told(it: &str) -> Result<&str, str::Utf8Error> {
+    Ok(it)
+}
+
+#[cfg(feature = "std")]
+pub fn map() -> HashMap<u8, u8> {
+    HashMap::new()
+}
+>>> src/b.rs
+use core::str;
+use std::collections::HashMap;
+
+pub fn other(it: str::Utf8Error, _: &HashMap<u8, u8>) {}
+
+pub fn size(it: &'static str, all: &HashMap<u8, u8>) -> usize {
+    it.len() + all.len()
+}
+
+##### something that a macro makes for the old module alone
+clean: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+use lazy_static::lazy_static;
+
+lazy_static! {
+    /// Blanks.
+    static ref BLANK: Vec<u8> = vec![b' '];
+    pub static ref ALL: Vec<u8> = vec![];
+}
+
+thread_local!(static DEPTH: u8 = const { 0 });
+
+pub fn clean(it: &u8) -> bool {
+    BLANK.contains(it) || ALL.contains(it) || DEPTH.with(|it| *it > 0)
+}
+
+pub fn stay() -> usize {
+    BLANK.len()
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use lazy_static::lazy_static;
+
+lazy_static! {
+    /// Blanks.
+    pub(crate) static ref BLANK: Vec<u8> = vec![b' '];
+    pub static ref ALL: Vec<u8> = vec![];
+}
+
+thread_local!(pub(crate) static DEPTH: u8 = const { 0 });
+
+pub fn stay() -> usize {
+    BLANK.len()
+}
+>>> src/b.rs
+use crate::a::{ALL, BLANK, DEPTH};
+
+pub fn other() {}
+
+pub fn clean(it: &u8) -> bool {
+    BLANK.contains(it) || ALL.contains(it) || DEPTH.with(|it| *it > 0)
+}
+
+##### modules beside each other below another one
+exe: src/sys/linux.rs -> src/sys/exe.rs
+=== src/lib.rs
+mod sys;
+=== src/sys.rs
+mod linux;
+mod maps;
+=== src/sys/maps.rs
+pub(super) struct Entry;
+=== src/sys/linux.rs
+use super::maps::Entry;
+
+struct Name {
+    at: u8,
+}
+
+fn kind() -> u8 {
+    1
+}
+
+fn exe(it: &Entry, name: &Name) -> u8 {
+    name.at + kind()
+}
+
+pub(super) fn all(it: &Entry) -> u8 {
+    exe(it, &Name { at: kind() })
+}
+@@@ src/sys/linux.rs | name.at | src/sys/linux.rs | at
+>>> src/sys.rs
+mod linux;
+mod maps;
+mod exe;
+>>> src/sys/exe.rs
+use super::maps::Entry;
+use crate::sys::linux::{Name, kind};
+
+pub(super) fn exe(it: &Entry, name: &Name) -> u8 {
+    name.at + kind()
+}
+>>> src/sys/linux.rs
+use super::maps::Entry;
+use crate::sys::exe::exe;
+
+pub(super) struct Name {
+    pub(super) at: u8,
+}
+
+pub(super) fn kind() -> u8 {
+    1
+}
+
+pub(super) fn all(it: &Entry) -> u8 {
+    exe(it, &Name { at: kind() })
+}

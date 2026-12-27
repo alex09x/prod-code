@@ -19,6 +19,7 @@ pub mod modifiers;
 mod other_names;
 pub mod parse;
 pub mod plan;
+pub(crate) mod programs;
 pub mod references;
 pub mod render;
 pub mod rewrite;

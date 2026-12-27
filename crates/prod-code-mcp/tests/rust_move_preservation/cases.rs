@@ -138,7 +138,7 @@ async fn item_docs_split_visibility_and_nested_imports() {
     std::fs::create_dir_all(ws.path("tests")).unwrap();
     std::fs::write(
         ws.path("tests/consumer.rs"),
-        "#[test] fn api() { assert_eq!(move_audit::util::api(), \"literal\\nsuper::text\"); }\n",
+        "#[test] fn api() { assert_eq!(move_audit::api(), \"literal\\nsuper::text\"); }\n",
     )
     .unwrap();
     assert!(ws.read("src/util.rs").starts_with("/** A block doc."));
@@ -193,7 +193,13 @@ async fn exact_path_owner_and_nested_filename_decoys() {
             assert_eq!(ws.read("src/lib.rs").matches("mod actual;").count(), 1);
             assert!(!ws.read("src/lib.rs").contains("mod util;"));
         } else {
-            assert!(ws.read("src/lib.rs").contains("pub mod util;"));
+            // Others go on having the item from where it was.
+            let lib = ws.read("src/lib.rs");
+            assert!(
+                lib.contains("mod util;") && !lib.contains("pub mod"),
+                "{lib}"
+            );
+            assert!(lib.contains("pub use crate::util::api;"), "{lib}");
         }
         finish(id, &ws, record);
     }
@@ -212,12 +218,16 @@ async fn actual_custom_cargo_roots_and_unknown_force() {
     let mut record = item(&ws, "source/library.rs", "source/util.rs", "api", 1, 1).await;
     record["custom_root_after"] =
         json!({"library": ws.read("source/library.rs"), "binary": ws.read("source/program.rs")});
-    assert!(ws.read("source/library.rs").contains("pub mod util;"));
+    assert!(ws.read("source/library.rs").starts_with("mod util;"));
+    assert!(
+        ws.read("source/library.rs")
+            .contains("pub use crate::util::api;")
+    );
     assert_eq!(ws.read("source/program.rs"), "fn main() {}\n");
     std::fs::create_dir_all(ws.path("tests")).unwrap();
     std::fs::write(
         ws.path("tests/consumer.rs"),
-        "#[test] fn api() { assert_eq!(library_name::util::api(), 7); }\n",
+        "#[test] fn api() { assert_eq!(library_name::api(), 7); }\n",
     )
     .unwrap();
     finish("custom-cargo-roots", &ws, record);

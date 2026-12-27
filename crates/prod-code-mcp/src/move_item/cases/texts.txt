@@ -1,0 +1,1446 @@
+Comments, blank lines and the ends of imports.
+
+##### a text of several lines keeps its blanks
+tests: src/parse.rs -> src/parse/tests.rs
+=== src/lib.rs
+pub mod parse;
+=== src/parse.rs
+pub fn indent(text: &str) -> usize {
+    let depth = |line: &str| line.len() - line.trim_start().len();
+    text.lines().map(depth).max().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXT: &str = "
+list:
+    - one
+        - two
+";
+
+    #[test]
+    fn finds_the_indent() {
+        assert_eq!(indent(TEXT), 8);
+    }
+
+    #[test]
+    fn raw() {
+        let text = r#"
+    {
+        "a": 1
+    }
+"#;
+        assert_eq!(indent(text), 8);
+    }
+}
+>>> src/parse.rs
+pub fn indent(text: &str) -> usize {
+    let depth = |line: &str| line.len() - line.trim_start().len();
+    text.lines().map(depth).max().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests;
+>>> src/parse/tests.rs
+use super::*;
+
+const TEXT: &str = "
+list:
+    - one
+        - two
+";
+
+#[test]
+fn finds_the_indent() {
+    assert_eq!(indent(TEXT), 8);
+}
+
+#[test]
+fn raw() {
+    let text = r#"
+    {
+        "a": 1
+    }
+"#;
+    assert_eq!(indent(text), 8);
+}
+
+##### a comment in the group of the new file
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+=== src/disk.rs
+use crate::files::{
+    close, // forgets it
+    open,
+    rename, // seldom
+};
+
+pub fn all() -> usize {
+    open("a") + close() + rename()
+}
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+
+pub fn rename() -> usize {
+    3
+}
+>>> src/disk.rs
+use crate::files::{
+    close, // forgets it
+    rename, // seldom
+};
+
+pub fn all() -> usize {
+    open("a") + close() + rename()
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+
+pub fn rename() -> usize {
+    3
+}
+
+##### the comment of the name goes with it
+open: src/files.rs -> src/lib.rs
+=== src/lib.rs
+mod files;
+
+pub use files::{
+    // Forgets it.
+    close,
+    // The first one to call.
+    open,
+    rename, // seldom
+};
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+
+pub fn rename() -> usize {
+    3
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+
+pub fn rename() -> usize {
+    3
+}
+>>> src/lib.rs
+mod files;
+
+pub use files::{
+    // Forgets it.
+    close,
+    rename, // seldom
+};
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+##### a comment behind the import above
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+pub mod user;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+use crate::files::*; // all of it
+
+pub fn user() -> usize {
+    open("a") + close()
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/user.rs
+use crate::files::*; // all of it
+use crate::disk::open;
+
+pub fn user() -> usize {
+    open("a") + close()
+}
+
+##### a comment behind the star that showed it
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+mod files;
+pub use files::*; // all of it
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/lib.rs
+pub mod disk;
+mod files;
+pub use files::*; // all of it
+pub use crate::disk::open;
+
+##### a comment behind the last `mod`
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod files; // what is on the disk
+
+pub fn one() -> u8 {
+    1
+}
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+>>> src/disk.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/lib.rs
+pub mod files; // what is on the disk
+pub mod disk;
+
+pub fn one() -> u8 {
+    1
+}
+
+##### a comment that touches the first item
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+=== src/files.rs
+// Closes all of them. The order matters to `Drop`.
+pub fn close() -> usize {
+    open("") + 1
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+use crate::disk::open;
+
+// Closes all of them. The order matters to `Drop`.
+pub fn close() -> usize {
+    open("") + 1
+}
+
+##### the head of the file and the comment of the first item
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+=== src/files.rs
+// Copyright 2026 The Shop Authors.
+
+// Closes all of them. The order matters to `Drop`.
+pub fn close() -> usize {
+    open("") + 1
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+// Copyright 2026 The Shop Authors.
+
+use crate::disk::open;
+
+// Closes all of them. The order matters to `Drop`.
+pub fn close() -> usize {
+    open("") + 1
+}
+
+##### the comment behind a name goes along
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+pub mod user;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+
+pub fn rename() -> usize {
+    3
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+use crate::files::{
+    close, // forgets it
+    open, // the first one to call
+    rename, // seldom
+};
+
+pub fn user() -> usize {
+    open("a") + close() + rename()
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+
+pub fn rename() -> usize {
+    3
+}
+>>> src/user.rs
+use crate::files::{
+    close, // forgets it
+    rename, // seldom
+};
+use crate::disk::open; // the first one to call
+
+pub fn user() -> usize {
+    open("a") + close() + rename()
+}
+
+##### the comment above a name goes along
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+pub mod user;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+
+pub fn rename() -> usize {
+    3
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+use crate::files::{
+    // Forgets it.
+    close,
+    // The first one to call.
+    open,
+    // Seldom.
+    rename,
+};
+
+pub fn user() -> usize {
+    open("a") + close() + rename()
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+
+pub fn rename() -> usize {
+    3
+}
+>>> src/user.rs
+use crate::files::{
+    // Forgets it.
+    close,
+    // Seldom.
+    rename,
+};
+// The first one to call.
+use crate::disk::open;
+
+pub fn user() -> usize {
+    open("a") + close() + rename()
+}
+
+##### the license above an import is written once
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+pub mod user;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/user.rs
+// Copyright 2026 The Shop Authors. All rights reserved.
+// Use of this source code is governed by the MIT license.
+use crate::files::{close, open};
+
+pub fn user() -> usize {
+    open("a") + close()
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/user.rs
+// Copyright 2026 The Shop Authors. All rights reserved.
+// Use of this source code is governed by the MIT license.
+use crate::files::close;
+use crate::disk::open;
+
+pub fn user() -> usize {
+    open("a") + close()
+}
+
+##### the license of the new file stays on top
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/disk.rs
+// Copyright 2026 The Shop Authors.
+// SPDX-License-Identifier: MIT
+use crate::files::open;
+
+pub fn all() -> usize {
+    open("ab")
+}
+>>> src/disk.rs
+// Copyright 2026 The Shop Authors.
+// SPDX-License-Identifier: MIT
+
+pub fn all() -> usize {
+    open("ab")
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+
+##### two examples in the documentation
+open: src/files.rs -> src/disk.rs
+=== src/lib.rs
+pub mod disk;
+pub mod files;
+=== src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/files.rs
+/// How long it is.
+///
+/// In bytes.
+fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close(path: &str) -> usize {
+    open(path) + 1
+}
+>>> src/disk.rs
+pub fn other() -> u8 {
+    2
+}
+
+/// How long it is.
+///
+/// In bytes.
+pub(crate) fn open(path: &str) -> usize {
+    path.len()
+}
+>>> src/files.rs
+use crate::disk::open;
+
+pub fn close(path: &str) -> usize {
+    open(path) + 1
+}
+
+##### a module that is called like a word of the language
+open: src/files.rs -> src/type.rs
+=== src/lib.rs
+pub mod files;
+pub mod r#type;
+=== src/files.rs
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+pub fn close() -> usize {
+    0
+}
+=== src/type.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/files.rs
+pub fn close() -> usize {
+    0
+}
+>>> src/type.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn open(path: &str) -> usize {
+    path.len()
+}
+
+##### the line above has a comment
+GONE: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::time::Duration; // for the waits
+pub const OK: u16 = 200; // fine
+pub const LOST: u16 = 404; // is not there
+pub const GONE: u16 = 410; // was there
+=== src/b.rs
+pub const WAIT: u8 = 1; // a second
+>>> src/a.rs
+use std::time::Duration; // for the waits
+pub const OK: u16 = 200; // fine
+pub const LOST: u16 = 404; // is not there
+>>> src/b.rs
+pub const WAIT: u8 = 1; // a second
+
+pub const GONE: u16 = 410; // was there
+
+##### what stands above a blank line stays
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+// Copyright 2026 The Shop Authors.
+// SPDX-License-Identifier: MIT
+
+/// Takes.
+
+// Really.
+#[inline]
+pub fn take() -> u8 {
+    1
+}
+
+// ---- helpers ----
+
+pub fn stay() -> u8 {
+    2
+}
+=== src/b.rs
+pub const ONE: u8 = 1; // the first
+
+// ---- tests ----
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn it_is_one() {
+        assert_eq!(super::ONE, 1);
+    }
+}
+>>> src/a.rs
+// Copyright 2026 The Shop Authors.
+// SPDX-License-Identifier: MIT
+
+// ---- helpers ----
+
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+pub const ONE: u8 = 1; // the first
+
+/// Takes.
+
+// Really.
+#[inline]
+pub fn take() -> u8 {
+    1
+}
+
+// ---- tests ----
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn it_is_one() {
+        assert_eq!(super::ONE, 1);
+    }
+}
+
+##### the heading of the helpers stays
+help: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub fn stay() -> u8 {
+    2
+}
+
+// ---- helpers ----
+
+pub fn help() -> u8 {
+    1
+}
+
+pub fn more() -> u8 {
+    3
+}
+=== src/b.rs
+#[cfg(test)]
+mod tests {}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    2
+}
+
+// ---- helpers ----
+
+pub fn more() -> u8 {
+    3
+}
+>>> src/b.rs
+pub fn help() -> u8 {
+    1
+}
+
+#[cfg(test)]
+mod tests {}
+
+##### the comment of an import goes with it
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+=== src/b.rs
+// The head of the file.
+
+// To take one.
+use crate::a::take; // the best one
+// For the errors.
+use std::fmt;
+
+pub fn other() -> Result<u8, fmt::Error> {
+    Ok(take())
+}
+>>> src/a.rs
+>>> src/b.rs
+// The head of the file.
+
+// For the errors.
+use std::fmt;
+
+pub fn other() -> Result<u8, fmt::Error> {
+    Ok(take())
+}
+
+pub fn take() -> u8 {
+    1
+}
+
+##### the heading of the imports stays
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+=== src/b.rs
+use std::fs;
+// Of the crate.
+use crate::a::take;
+use std::fmt;
+
+pub fn other() -> Result<u8, fmt::Error> {
+    fs::remove_file("a").ok();
+    Ok(take())
+}
+>>> src/a.rs
+>>> src/b.rs
+use std::fs;
+// Of the crate.
+use std::fmt;
+
+pub fn other() -> Result<u8, fmt::Error> {
+    fs::remove_file("a").ok();
+    Ok(take())
+}
+
+pub fn take() -> u8 {
+    1
+}
+
+##### a test beside the code
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+#[test]
+fn it_takes() {
+    assert_eq!(take(), 1);
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/a.rs
+#[cfg(test)]
+use crate::b::take;
+
+#[test]
+fn it_takes() {
+    assert_eq!(take(), 1);
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub fn take() -> u8 {
+    1
+}
+
+##### a trait on one line
+Take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub trait Take { fn take(&self) -> u8; }
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+pub trait Take { fn take(&self) -> u8; }
+
+##### files that the item takes in
+LOGO: src/a.rs -> src/sub/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod sub;
+=== src/logo.txt
+one
+=== src/a.rs
+#[doc = include_str!("logo.txt")]
+pub static LOGO: &str = include_str!("logo.txt");
+=== src/sub/mod.rs
+pub mod b;
+=== src/sub/b.rs
+pub fn other() -> u8 {
+    2
+}
+>>> src/a.rs
+>>> src/sub/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+#[doc = include_str!("../logo.txt")]
+pub static LOGO: &str = include_str!("../logo.txt");
+
+##### tests with a file get a file of their own
+tests: src/a.rs -> src/a/tests.rs
+=== src/lib.rs
+pub mod a;
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    const DATA: &str = include_str!("../tests/data.txt");
+
+    #[test]
+    fn it_takes() {
+        assert_eq!(DATA.len(), 4);
+    }
+}
+=== tests/data.txt
+one
+>>> src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+#[cfg(test)]
+mod tests;
+>>> src/a/tests.rs
+const DATA: &str = include_str!("../../tests/data.txt");
+
+#[test]
+fn it_takes() {
+    assert_eq!(DATA.len(), 4);
+}
+
+##### examples in the documentation
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+//! A shop. See [the one][take] and [`take`][] of [`a`].
+//!
+//! ```
+//! use shop::{
+//!     a::{stay, take, Point},
+//!     b::other,
+//! };
+//! let all: &[Point] = &[Point(take() + stay() + other())];
+//! ```
+//!
+//! ```text
+//! shop::a::take() is take()
+//! ```
+//!
+//! [take]: crate::a::take
+#![doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"))]
+
+pub mod a;
+pub mod b;
+=== README.md
+# Shop 好好
+
+```
+use shop::a::{stay, take};
+assert_eq!(take(), stay()); // 好
+```
+
+Then `take` again: [take](shop::a::take). 好好好好好好好好
+=== src/a.rs
+pub struct Point(pub u8);
+
+/// The one.
+///
+/// ```
+/// use shop::a::*;
+///
+/// assert_eq!(take(), 2);
+/// ```
+///
+/// ```
+/// # use shop::a;
+/// # fn main() {
+/// assert_eq!(a::take(), a::stay());
+/// # }
+/// ```
+///
+/// Not like [`take`], nor [the taker][take].
+pub fn stay() -> u8 {
+    2
+}
+
+pub fn take() -> u8 {
+    2
+}
+
+/// ```
+/// # use shop::a::*;
+/// let first = take();
+/// let point = Point(first);
+/// ```
+pub const TEXT: &str = "
+/// See [`take`] and shop::a::take.
+use shop::a::take;
+";
+=== src/b.rs
+pub fn other() -> u8 {
+    1
+}
+>>> README.md
+# Shop 好好
+
+```
+use shop::a::stay;
+use shop::b::take;
+assert_eq!(take(), stay()); // 好
+```
+
+Then `take` again: [take](shop::b::take). 好好好好好好好好
+>>> src/a.rs
+pub struct Point(pub u8);
+
+/// The one.
+///
+/// ```
+/// use shop::a::*;
+/// use shop::b::take;
+///
+/// assert_eq!(take(), 2);
+/// ```
+///
+/// ```
+/// # use shop::a;
+/// # fn main() {
+/// assert_eq!(shop::b::take(), a::stay());
+/// # }
+/// ```
+///
+/// Not like [`take`](crate::b::take), nor [the taker](crate::b::take).
+pub fn stay() -> u8 {
+    2
+}
+
+/// ```
+/// # use shop::a::*;
+/// # use shop::b::take;
+/// let first = take();
+/// let point = Point(first);
+/// ```
+pub const TEXT: &str = "
+/// See [`take`] and shop::a::take.
+use shop::a::take;
+";
+>>> src/b.rs
+pub fn other() -> u8 {
+    1
+}
+
+pub fn take() -> u8 {
+    2
+}
+>>> src/lib.rs
+//! A shop. See [the one][take] and [`take`][] of [`a`].
+//!
+//! ```
+//! use shop::{
+//!     a::{stay, Point},
+//!     b::other,
+//! };
+//! use shop::b::take;
+//! let all: &[Point] = &[Point(take() + stay() + other())];
+//! ```
+//!
+//! ```text
+//! shop::b::take() is take()
+//! ```
+//!
+//! [take]: crate::b::take
+#![doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"))]
+
+pub mod a;
+pub mod b;
+
+##### the methods of a trait in an example
+Take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub trait Take {
+    /// ```
+    /// use shop::a::*;
+    /// assert_eq!(5u8.take_it() + stay(), 7);
+    /// ```
+    fn take_it(&self) -> u8;
+}
+
+impl Take for u8 {
+    fn take_it(&self) -> u8 {
+        *self
+    }
+}
+
+pub fn stay() -> u8 {
+    2
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    1
+}
+>>> src/a.rs
+use crate::b::Take;
+
+impl Take for u8 {
+    fn take_it(&self) -> u8 {
+        *self
+    }
+}
+
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    1
+}
+
+pub trait Take {
+    /// ```
+    /// use shop::a::*;
+    /// use shop::b::Take;
+    /// assert_eq!(5u8.take_it() + stay(), 7);
+    /// ```
+    fn take_it(&self) -> u8;
+}
+
+##### an example goes on by the old path
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+mod b;
+=== src/a.rs
+/// ```
+/// assert_eq!(shop::a::take() + shop::a::stay(), 4);
+/// ```
+pub fn stay() -> u8 {
+    2
+}
+
+pub fn take() -> u8 {
+    2
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    1
+}
+>>> src/a.rs
+pub use crate::b::take;
+
+/// ```
+/// assert_eq!(shop::a::take() + shop::a::stay(), 4);
+/// ```
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    1
+}
+
+pub fn take() -> u8 {
+    2
+}
+
+##### links with their own labels, and one that the name is enough for
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub fn take() -> u8 {
+    1
+}
+
+/// Stays, see [`take`], [the taker][take], [take] and [`take()`], and [it](take).
+///
+/// [`take`]: crate::a::take
+/// [take]: self::take
+pub fn stay() -> u8 {
+    2
+}
+=== src/b.rs
+//! Has [`other`], and wants [`take`](crate::a::take), or [the one](crate::a::take) there.
+
+pub fn other() {}
+>>> src/a.rs
+/// Stays, see [`take`], [the taker][take], [take] and [`take()`](crate::b::take()), and [it](crate::b::take).
+///
+/// [`take`]: crate::b::take
+/// [take]: crate::b::take
+pub fn stay() -> u8 {
+    2
+}
+>>> src/b.rs
+//! Has [`other`], and wants [`take`], or [the one](crate::b::take) there.
+
+pub fn other() {}
+
+pub fn take() -> u8 {
+    1
+}
+
+##### a new file with nothing but blank lines
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::collections::HashMap;
+
+pub fn take(all: &HashMap<u8, u8>) -> usize {
+    all.len()
+}
+=== src/b.rs
+
+
+>>> src/a.rs
+use std::collections::HashMap;
+>>> src/b.rs
+use std::collections::HashMap;
+
+pub fn take(all: &HashMap<u8, u8>) -> usize {
+    all.len()
+}
+
+##### a new file stands under the notice of the old one
+take: src/a.rs -> src/a/rest.rs
+=== src/lib.rs
+pub mod a;
+=== src/a.rs
+/*
+ * The shop
+ * Copyright (c) 2026 The Authors
+ */
+
+//! Numbers.
+
+use std::fmt::Debug;
+
+fn take(it: impl Debug) -> String {
+    format!("{it:?}")
+}
+
+pub fn stay() -> String {
+    take(1)
+}
+>>> src/a.rs
+/*
+ * The shop
+ * Copyright (c) 2026 The Authors
+ */
+
+//! Numbers.
+
+mod rest;
+
+use std::fmt::Debug;
+use crate::a::rest::take;
+
+pub fn stay() -> String {
+    take(1)
+}
+>>> src/a/rest.rs
+/*
+ * The shop
+ * Copyright (c) 2026 The Authors
+ */
+
+use std::fmt::Debug;
+
+pub(super) fn take(it: impl Debug) -> String {
+    format!("{it:?}")
+}
+
+##### so does an inline module
+tests: src/a.rs -> src/a/tests.rs
+=== src/lib.rs
+pub mod a;
+=== src/a.rs
+// Copyright 2026 The Authors
+// SPDX-License-Identifier: MIT
+
+pub fn stay() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t() {
+        stay();
+    }
+}
+>>> src/a.rs
+// Copyright 2026 The Authors
+// SPDX-License-Identifier: MIT
+
+pub fn stay() {}
+
+#[cfg(test)]
+mod tests;
+>>> src/a/tests.rs
+// Copyright 2026 The Authors
+// SPDX-License-Identifier: MIT
+
+use super::*;
+
+#[test]
+fn t() {
+    stay();
+}
+
+##### links to what is behind the item
+Kind: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod u;
+=== src/a.rs
+//! See [`Kind::One`], [`fn@Kind::open`], [it](Kind::open()) and [the kind][Kind].
+//! [`Kind`]: one of them, [Kind::Two][kind] of `a::Kind`.
+//!
+//! [kind]: Kind::Two
+
+pub enum Kind {
+    One,
+    Two,
+}
+
+impl Kind {
+    pub fn open() {}
+}
+
+/// Goes by [`Kind`].
+///
+/// [`Kind`]: struct.Kind.html
+pub fn other() {}
+=== src/b.rs
+pub fn more() {}
+=== src/u.rs
+use crate::a::*;
+
+/// Call [`Kind::open`] first, or [`Kind::open()`].
+pub fn go() {}
+>>> src/a.rs
+//! See [`Kind::One`], [`fn@Kind::open`], [it](Kind::open()) and [the kind][Kind].
+//! [`Kind`]: one of them, [Kind::Two][kind] of `a::Kind`.
+//!
+//! [kind]: Kind::Two
+
+use crate::b::Kind;
+
+impl Kind {
+    pub fn open() {}
+}
+
+/// Goes by [`Kind`].
+///
+/// [`Kind`]: struct.Kind.html
+pub fn other() {}
+>>> src/b.rs
+pub fn more() {}
+
+pub enum Kind {
+    One,
+    Two,
+}
+>>> src/u.rs
+use crate::a::*;
+
+/// Call [`Kind::open`](crate::b::Kind::open) first, or [`Kind::open()`](crate::b::Kind::open()).
+pub fn go() {}
+
+##### links of the item that go by its old module
+new: src/lib.rs -> src/new.rs
+=== src/lib.rs
+pub mod new_file {}
+mod slice;
+mod new;
+
+pub struct Filter;
+
+pub enum Kind {
+    One,
+}
+
+impl Filter {
+    pub const OFF: Filter = Filter;
+
+    pub fn level(&self) {}
+}
+
+pub struct Table;
+
+/// Like [`Filter::OFF`], [`Filter::level()`], [none](Filter::OFF), [sub-tables][Table] and
+/// [`slice::binary_search`]. [`Kind::One`] is one, and [`level`] another.
+///
+/// [`level`]: struct.Filter.html#method.level
+pub fn new() {}
+
+pub fn level() {}
+=== src/slice.rs
+pub fn sort() {}
+=== src/new.rs
+pub fn other() {}
+>>> src/lib.rs
+pub use crate::new::new;
+
+pub mod new_file {}
+mod slice;
+mod new;
+
+pub struct Filter;
+
+pub enum Kind {
+    One,
+}
+
+impl Filter {
+    pub const OFF: Filter = Filter;
+
+    pub fn level(&self) {}
+}
+
+pub struct Table;
+
+pub fn level() {}
+>>> src/new.rs
+pub fn other() {}
+
+/// Like [`Filter::OFF`](super::Filter::OFF), [`Filter::level()`](fn@super::Filter::level), [none](super::Filter::OFF), [sub-tables](super::Table) and
+/// [`slice::binary_search`]. [`Kind::One`](crate::Kind::One) is one, and [`level`] another.
+///
+/// [`level`]: struct.Filter.html#method.level
+pub fn new() {}

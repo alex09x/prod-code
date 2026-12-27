@@ -189,7 +189,7 @@ pub async fn dispatch_query(cmd: Commands, cx: &DispatchContext<'_>) -> Result<(
             max_bytes,
             max_items,
         } => {
-            let is_dir = file.is_dir();
+            let is_dir = crate::workspace::typed_path(&file).is_dir();
             let options = prod_code_mcp::tools::OutlineOptions {
                 max_depth: usize::MAX,
                 include_locals: locals,

@@ -23,6 +23,6 @@ pub mod types;
 mod tests;
 
 pub use execute::move_module;
-pub(crate) use imports::{is_self, rewrite_reference, without_self_of};
+pub(crate) use imports::{branch_to_cut, is_self, rewrite_reference, without_self_of};
 pub use syntax::{Spelling, declaration, declare_block, is_ident, resolve_super, spelling};
 pub use types::ModuleMove;

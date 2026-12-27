@@ -244,10 +244,10 @@ async fn sequence(stale: bool) {
     assert!(!a.contains("fn helper") && a.contains("fn bump"), "{a}");
     mv(&ws, &remote, "src/a.rs", "pub fn bump", "bump", "src/b.rs").await;
     let (a, b) = (ws.read("src/a.rs"), ws.read("src/b.rs"));
-    assert_eq!(a, "\nuse crate::b::Counter;\n\n", "{a}");
+    assert_eq!(a, "use crate::b::Counter;\n", "{a}");
     assert_eq!(
         b,
-        "pub fn existing() {}\n\npub struct Counter {\n    pub n: u32,\n}\n\npub fn helper() -> u32 {\n    1\n}\n\nimpl crate::b::Counter {\n    pub fn bump(&mut self) {\n        self.n += 1;\n    }\n}\n"
+        "pub fn existing() {}\n\npub struct Counter {\n    pub n: u32,\n}\n\npub fn helper() -> u32 {\n    1\n}\n\nimpl Counter {\n    pub fn bump(&mut self) {\n        self.n += 1;\n    }\n}\n"
     );
 }
 
@@ -285,7 +285,7 @@ async fn a_method_follows_its_type_after_the_type_moved_even_when_the_analyzer_c
     mv(&ws, &remote, "src/a.rs", "pub fn bump", "bump", "src/b.rs").await;
     let b = ws.read("src/b.rs");
     assert!(
-        b.contains("impl crate::b::Counter {\n    pub fn bump(&mut self) {"),
+        b.contains("impl Counter {\n    pub fn bump(&mut self) {"),
         "{b}"
     );
     assert!(!ws.read("src/a.rs").contains("fn bump"));

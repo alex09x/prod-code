@@ -96,7 +96,7 @@ async fn moving_a_function_to_a_new_child_module_keeps_parent_scope_dependencies
     assert!(
         workspace
             .read("src/parent/selected.rs")
-            .contains("use super::*;"),
+            .contains("use super::helper;"),
         "{}",
         workspace.read("src/parent/selected.rs")
     );

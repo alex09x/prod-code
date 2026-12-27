@@ -181,7 +181,14 @@ impl GenericLspEngine {
             }),
             wait,
         );
-        let answer = match request.await {
+        // Nothing is said of a target that a broken crate keeps from the compiler, ever (#2411).
+        let answer = tokio::select! {
+            answer = request => answer,
+            why = self.why_nothing_comes(uri) => anyhow::bail!(
+                "ridx has no diagnostics for version {version} of {uri}: {why}"
+            ),
+        };
+        let answer = match answer {
             Ok(answer) if answer.pointer("/error/data/reason") == Some(&"timeout".into()) => {
                 let error = anyhow!("ridx had none after {:.0} s", wait.as_secs_f64());
                 return Err(self.no_diagnostics_in_time(error, version).await);

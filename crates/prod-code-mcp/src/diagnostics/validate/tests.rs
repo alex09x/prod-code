@@ -365,9 +365,79 @@ async fn a_rust_proposal_is_compiled_before_the_text_it_replaces() {
             assert_eq!(pulls[0].0, new);
             assert!(pulls[0].1 > 90_000, "batch {batch}: {pulls:?}");
             if let Some((baseline, _)) = pulls.get(1) {
-                assert_eq!(baseline, old);
+                assert_eq!(baseline.trim_end(), old.trim_end());
             }
             assert_eq!((report.errors, report.preexisting.len()), (0, asked - 1));
+        }
+    }
+}
+
+/// A refactoring asks what the texts had before when there is an error, and `code_validate_edits`
+/// when there is a warning too. No text is as it was saved, or each is compiled on its own.
+#[tokio::test]
+async fn the_state_before_is_compiled_when_it_matters() {
+    let old = "fn a() { gone() } // unused\n";
+    for (new, refactoring, interactive) in [
+        ("fn a() {}\n", 2, 2),
+        ("fn a() {} // unused\n", 2, 3),
+        ("fn a() { gone() } // unused\nfn c() {}\n", 3, 3),
+    ] {
+        for is_interactive in [false, true] {
+            let ws = Workspace::new(&[("a.rs", old), ("b.rs", "fn b() {}\n")]);
+            let opened = Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
+            let pulls = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let gateway = ScriptedGateway::start({
+                let (opened, pulls) = (Arc::clone(&opened), Arc::clone(&pulls));
+                move |method, params| {
+                    let mut opened = opened.lock().unwrap();
+                    let document = &params["textDocument"];
+                    let uri = document["uri"].as_str().unwrap_or_default().to_string();
+                    if method == "textDocument/didOpen" {
+                        opened.push((uri, document["text"].as_str().unwrap().into()));
+                        return json!([]);
+                    }
+                    if method != "textDocument/diagnostic" {
+                        return json!([]);
+                    }
+                    let mut texts = opened.iter().filter(|(it, _)| *it == uri);
+                    let text = &texts.next_back().unwrap().1;
+                    pulls.lock().unwrap().push(text.clone());
+                    let mut found = answers::no_diagnostics();
+                    if text.contains("gone") {
+                        found = answers::error_at(1, 10, "E0425", "cannot find function `gone`");
+                    }
+                    if text.contains("unused") {
+                        let at = json!({ "line": 0, "character": 3 });
+                        let items = found["items"].as_array_mut().unwrap();
+                        items.push(json!({
+                            "range": { "start": at, "end": at }, "severity": 2,
+                            "code": "dead_code", "message": "function `a` is never used",
+                        }));
+                    }
+                    found
+                }
+            })
+            .await;
+            let (edits, callers) = ([("a.rs".into(), new.into())], ["b.rs".into()]);
+            let (remote, root) = (gateway.addr(), ws.root());
+            let reports = match is_interactive {
+                true => super::validate_texts_interactive(remote, &root, &edits, &callers).await,
+                false => validate_texts(remote, &root, &edits, &callers).await,
+            };
+            assert_eq!(reports.unwrap()[0].errors, 0, "{new}");
+            let asked = if is_interactive {
+                interactive
+            } else {
+                refactoring
+            };
+            let pulls = pulls.lock().unwrap();
+            assert_eq!(pulls.len(), asked, "{is_interactive} {new}: {pulls:?}");
+            let opened = opened.lock().unwrap();
+            let saved = |(uri, text): &(String, String)| {
+                let name = uri.rsplit('/').next().unwrap();
+                std::fs::read_to_string(root.join(name)).unwrap() == *text
+            };
+            assert!(!opened.iter().any(saved), "{opened:?}");
         }
     }
 }

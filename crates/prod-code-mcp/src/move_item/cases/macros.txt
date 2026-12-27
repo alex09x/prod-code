@@ -1,0 +1,2052 @@
+##### constants that a macro makes
+word: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+macro_rules! tags {
+    ($($name:ident = $value:expr,)*) => { $(pub const $name: u8 = $value;)* };
+}
+
+tags! {
+    TEXT = 1,
+    NUMBER = 2,
+}
+
+pub fn word(tag: u8) -> &'static str {
+    match tag {
+        TEXT => "text",
+        NUMBER => "number",
+        _ => "other",
+    }
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+macro_rules! tags {
+    ($($name:ident = $value:expr,)*) => { $(pub const $name: u8 = $value;)* };
+}
+
+tags! {
+    TEXT = 1,
+    NUMBER = 2,
+}
+>>> src/b.rs
+use crate::a::{NUMBER, TEXT};
+
+pub fn other() -> u8 {
+    3
+}
+
+pub fn word(tag: u8) -> &'static str {
+    match tag {
+        TEXT => "text",
+        NUMBER => "number",
+        _ => "other",
+    }
+}
+
+##### constants of another crate by a star
+word: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::f64::consts::*;
+
+pub fn word(size: f64) -> &'static str {
+    match size {
+        PI => "pi",
+        E => "e",
+        _ => "other",
+    }
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+use std::f64::consts::*;
+>>> src/b.rs
+use std::f64::consts::*;
+
+pub fn other() -> u8 {
+    3
+}
+
+pub fn word(size: f64) -> &'static str {
+    match size {
+        PI => "pi",
+        E => "e",
+        _ => "other",
+    }
+}
+
+##### a trait for the code of a feature
+word: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+#[cfg(feature = "add")]
+use std::ops::Add;
+use std::io::Read;
+
+#[cfg(feature = "add")]
+pub fn word(size: u8) -> u8 {
+    size.add(1)
+}
+
+pub fn stay(mut file: std::fs::File) -> String {
+    let mut text = String::new();
+    file.read_to_string(&mut text).unwrap();
+    text
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+use std::io::Read;
+
+pub fn stay(mut file: std::fs::File) -> String {
+    let mut text = String::new();
+    file.read_to_string(&mut text).unwrap();
+    text
+}
+>>> src/b.rs
+#[cfg(feature = "add")]
+use std::ops::Add;
+
+pub fn other() -> u8 {
+    3
+}
+
+#[cfg(feature = "add")]
+pub fn word(size: u8) -> u8 {
+    size.add(1)
+}
+
+##### a macro in the function
+word: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub const LIMIT: u8 = 8;
+
+pub fn helper() -> u8 {
+    1
+}
+
+pub fn word(size: u8) -> u8 {
+    macro_rules! add {
+        ($x:expr) => {
+            $x + LIMIT + helper()
+        };
+    }
+    add!(size)
+}
+=== src/b.rs
+pub const LIMIT: u8 = 3;
+>>> src/a.rs
+pub const LIMIT: u8 = 8;
+
+pub fn helper() -> u8 {
+    1
+}
+>>> src/b.rs
+use crate::a::helper;
+
+pub const LIMIT: u8 = 3;
+
+pub fn word(size: u8) -> u8 {
+    macro_rules! add {
+        ($x:expr) => {
+            $x + crate::a::LIMIT + helper()
+        };
+    }
+    add!(size)
+}
+
+##### a constant for a type and for the width of a text
+make: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub const SIZE: usize = 8;
+pub const WIDTH: usize = 9;
+
+pub struct Buf<const N: usize>(pub [u8; N]);
+
+pub fn make() -> Buf<SIZE> {
+    println!("{:>WIDTH$}|", 1);
+    Buf::<SIZE>([0; SIZE])
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+pub const SIZE: usize = 8;
+pub const WIDTH: usize = 9;
+
+pub struct Buf<const N: usize>(pub [u8; N]);
+>>> src/b.rs
+use crate::a::{Buf, SIZE, WIDTH};
+
+pub fn other() -> u8 {
+    3
+}
+
+pub fn make() -> Buf<SIZE> {
+    println!("{:>WIDTH$}|", 1);
+    Buf::<SIZE>([0; SIZE])
+}
+
+##### the new file has another constant for the type
+make: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub const SIZE: usize = 8;
+
+pub struct Buf<const N: usize>(pub [u8; N]);
+
+pub fn make() -> Buf<SIZE> {
+    Buf::<SIZE>([0; SIZE])
+}
+=== src/b.rs
+pub const SIZE: usize = 3;
+>>> src/a.rs
+pub const SIZE: usize = 8;
+
+pub struct Buf<const N: usize>(pub [u8; N]);
+>>> src/b.rs
+use crate::a::Buf;
+
+pub const SIZE: usize = 3;
+
+pub fn make() -> Buf<{ crate::a::SIZE }> {
+    Buf::<{ crate::a::SIZE }>([0; crate::a::SIZE])
+}
+
+##### a name that an attribute gets
+word: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub const LIMIT: u8 = 8;
+
+#[rstest::rstest]
+#[case(LIMIT)]
+pub fn word(#[case] size: u8) {
+    assert!(size > 1);
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+pub const LIMIT: u8 = 8;
+>>> src/b.rs
+use crate::a::LIMIT;
+
+pub fn other() -> u8 {
+    3
+}
+
+#[rstest::rstest]
+#[case(LIMIT)]
+pub fn word(#[case] size: u8) {
+    assert!(size > 1);
+}
+
+##### a trait by a path
+port: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::str::FromStr;
+
+pub trait Twice {
+    const NAME: &'static str;
+    fn twice(self) -> Self;
+}
+
+impl Twice for u16 {
+    const NAME: &'static str = "u16";
+    fn twice(self) -> u16 {
+        self * 2
+    }
+}
+
+pub fn port(text: &str) -> u16 {
+    println!("{}", u16::NAME);
+    u16::from_str(text).map(u16::twice).unwrap_or(0)
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+use std::str::FromStr;
+
+pub trait Twice {
+    const NAME: &'static str;
+    fn twice(self) -> Self;
+}
+
+impl Twice for u16 {
+    const NAME: &'static str = "u16";
+    fn twice(self) -> u16 {
+        self * 2
+    }
+}
+>>> src/b.rs
+use std::str::FromStr;
+use crate::a::Twice;
+
+pub fn other() -> u8 {
+    3
+}
+
+pub fn port(text: &str) -> u16 {
+    println!("{}", u16::NAME);
+    u16::from_str(text).map(u16::twice).unwrap_or(0)
+}
+
+##### a macro by its import
+word: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod macros;
+pub mod a;
+pub mod b;
+=== src/macros.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+
+#[macro_export]
+macro_rules! six {
+    () => {
+        6
+    };
+}
+=== src/a.rs
+use crate::macros::five;
+use crate::six;
+
+pub fn word() -> u8 {
+    five!() + six!()
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+use crate::macros::five;
+use crate::six;
+>>> src/b.rs
+use crate::macros::five;
+use crate::six;
+
+pub fn other() -> u8 {
+    3
+}
+
+pub fn word() -> u8 {
+    five!() + six!()
+}
+
+##### names in a macro that are no items
+big: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+pub struct Row {
+    pub size: usize,
+}
+
+fn size(text: &str) -> usize {
+    text.len()
+}
+
+pub fn big(all: Option<usize>, rows: &[&str]) -> Vec<Row> {
+    assert!(matches!(all, Some(size) if size > 3));
+    println!("{:?} {size}", rows.iter().map(|size| size.len()).max(), size = 3);
+    vec![Row { size: 1 }]
+}
+
+pub fn stay() -> usize {
+    size("a")
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> src/a.rs
+pub struct Row {
+    pub size: usize,
+}
+
+fn size(text: &str) -> usize {
+    text.len()
+}
+
+pub fn stay() -> usize {
+    size("a")
+}
+>>> src/b.rs
+use crate::a::Row;
+
+pub fn other() -> u8 {
+    3
+}
+
+pub fn big(all: Option<usize>, rows: &[&str]) -> Vec<Row> {
+    assert!(matches!(all, Some(size) if size > 3));
+    println!("{:?} {size}", rows.iter().map(|size| size.len()).max(), size = 3);
+    vec![Row { size: 1 }]
+}
+
+##### a derive of a crate beside it
+Row: shop/src/a.rs -> shop/src/b.rs
+=== Cargo.toml
+[workspace]
+members = ["shop", "pm"]
+=== pm/Cargo.toml
+[package]
+name = "pm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+=== pm/src/lib.rs
+use proc_macro::TokenStream;
+
+#[proc_macro_derive(Tell, attributes(tell))]
+pub fn tell(_: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
+
+#[proc_macro_attribute]
+pub fn case(_: TokenStream, item: TokenStream) -> TokenStream {
+    item
+}
+=== shop/Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pm = { path = "../pm" }
+=== shop/src/lib.rs
+pub mod a;
+pub mod b;
+=== shop/src/a.rs
+use pm::{Tell, case};
+
+#[derive(Tell)]
+#[tell(1)]
+#[case(2)]
+pub struct Row;
+=== shop/src/b.rs
+pub fn other() -> u8 {
+    3
+}
+>>> shop/src/a.rs
+use pm::{Tell, case};
+>>> shop/src/b.rs
+use pm::{Tell, case};
+
+pub fn other() -> u8 {
+    3
+}
+
+#[derive(Tell)]
+#[tell(1)]
+#[case(2)]
+pub struct Row;
+
+##### two traits of one name
+save: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+use std::io::Write;
+
+pub fn save(out: &mut Vec<u8>) {
+    out.write_all(b"a").unwrap();
+    write!(out, "{}", 1).unwrap();
+}
+=== src/b.rs
+use std::fmt::Write;
+
+pub fn told() -> String {
+    let mut text = String::new();
+    write!(text, "a").unwrap();
+    text
+}
+>>> src/a.rs
+use std::io::Write;
+>>> src/b.rs
+use std::fmt::Write;
+use std::io::Write as _;
+
+pub fn told() -> String {
+    let mut text = String::new();
+    write!(text, "a").unwrap();
+    text
+}
+
+pub fn save(out: &mut Vec<u8>) {
+    out.write_all(b"a").unwrap();
+    write!(out, "{}", 1).unwrap();
+}
+
+##### a macro goes with the import that others have it by
+five: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+use crate::a::five;
+
+pub fn go() -> u8 {
+    five!()
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+>>> src/c.rs
+use crate::b::five;
+
+pub fn go() -> u8 {
+    five!()
+}
+
+##### a macro whose import has a remark and an attribute
+five: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+// For `c`.
+#[allow(unused_imports)]
+pub(crate) use five;
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+pub fn go() -> u8 {
+    crate::a::five!()
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+// For `c`.
+#[allow(unused_imports)]
+pub(crate) use five;
+>>> src/c.rs
+pub fn go() -> u8 {
+    crate::b::five!()
+}
+
+##### a macro whose import has another name
+five: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five as cinq;
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+use crate::a::cinq;
+
+pub fn go() -> u8 {
+    cinq!()
+}
+>>> src/a.rs
+pub(crate) use crate::b::five as cinq;
+
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+
+##### a macro whose import has another macro too
+five: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+macro_rules! six {
+    () => {
+        6
+    };
+}
+pub(crate) use {five, six};
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+use crate::a::{five, six};
+
+pub fn go() -> u8 {
+    five!() + six!()
+}
+>>> src/a.rs
+macro_rules! six {
+    () => {
+        6
+    };
+}
+pub(crate) use six;
+
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+>>> src/c.rs
+use crate::a::six;
+use crate::b::five;
+
+pub fn go() -> u8 {
+    five!() + six!()
+}
+
+##### a macro that is used below it gets an import
+five: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+
+pub fn stay() -> u8 {
+    five!()
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+pub fn go() -> u8 {
+    crate::a::stay()
+}
+>>> src/a.rs
+use crate::b::five;
+
+pub fn stay() -> u8 {
+    five!()
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+
+##### a macro that is used by its place gets an import
+five: src/a.rs -> src/b.rs
+=== src/lib.rs
+#[macro_use]
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+
+pub fn stay() -> u8 {
+    five!()
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+pub fn go() -> u8 {
+    five!()
+}
+>>> src/a.rs
+use crate::b::five;
+
+pub fn stay() -> u8 {
+    five!()
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+>>> src/c.rs
+use crate::b::five;
+
+pub fn go() -> u8 {
+    five!()
+}
+
+##### another macro of the name stands before the new module
+word: src/a.rs -> src/b.rs
+=== src/lib.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub mod a;
+macro_rules! five {
+    () => {
+        9
+    };
+}
+pub mod b;
+=== src/a.rs
+pub fn word() -> u8 {
+    five!()
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    3
+}
+!!! the move does not compile (1 error(s)); nothing was written. Fix the request, or pass `force: true` to write it anyway:
+  `five` is another one in src/b.rs than in src/a.rs, and the item uses it
+
+##### a macro for some builds that others have by its place
+trace: src/a.rs -> src/b.rs
+=== src/lib.rs
+#[macro_use]
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+#[cfg(debug_assertions)]
+macro_rules! trace {
+    ($it:expr) => {
+        println!("{}", $it)
+    };
+}
+
+#[cfg(not(debug_assertions))]
+macro_rules! trace {
+    ($it:expr) => {};
+}
+
+pub fn stay() {
+    trace!(1);
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+pub fn go() {
+    trace!(2);
+}
+>>> src/a.rs
+#[cfg(debug_assertions)]
+use crate::b::trace;
+
+#[cfg(not(debug_assertions))]
+macro_rules! trace {
+    ($it:expr) => {};
+}
+
+pub fn stay() {
+    trace!(1);
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+#[cfg(debug_assertions)]
+macro_rules! trace {
+    ($it:expr) => {
+        println!("{}", $it)
+    };
+}
+#[cfg(debug_assertions)]
+pub(crate) use trace;
+>>> src/c.rs
+#[cfg(debug_assertions)]
+use crate::b::trace;
+
+pub fn go() {
+    trace!(2);
+}
+
+##### a macro for some builds that others have by an import
+trace: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+#[cfg(debug_assertions)]
+macro_rules! trace {
+    ($it:expr) => {
+        println!("{}", $it)
+    };
+}
+
+#[cfg(not(debug_assertions))]
+macro_rules! trace {
+    ($it:expr) => {};
+}
+pub(crate) use trace;
+
+pub fn stay() {
+    trace!(1);
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+use crate::a::trace;
+
+pub fn go() {
+    trace!(2);
+    crate::a::trace!(3);
+}
+>>> src/a.rs
+#[cfg(not(debug_assertions))]
+macro_rules! trace {
+    ($it:expr) => {};
+}
+#[cfg(not(debug_assertions))]
+pub(crate) use trace;
+#[cfg(debug_assertions)]
+pub(crate) use crate::b::trace;
+
+pub fn stay() {
+    trace!(1);
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+#[cfg(debug_assertions)]
+macro_rules! trace {
+    ($it:expr) => {
+        println!("{}", $it)
+    };
+}
+#[cfg(debug_assertions)]
+pub(crate) use trace;
+
+##### a macro of a module for some builds
+trace: src/a.rs -> src/b.rs
+=== src/lib.rs
+#[cfg(feature = "fast")]
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! trace {
+    ($it:expr) => {
+        $it
+    };
+}
+pub(crate) use trace;
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+#[cfg(feature = "fast")]
+use crate::a::trace;
+
+#[cfg(feature = "fast")]
+pub fn go() -> u8 {
+    trace!(2)
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+#[cfg(feature = "fast")]
+macro_rules! trace {
+    ($it:expr) => {
+        $it
+    };
+}
+#[cfg(feature = "fast")]
+pub(crate) use trace;
+>>> src/c.rs
+#[cfg(feature = "fast")]
+use crate::b::trace;
+
+#[cfg(feature = "fast")]
+pub fn go() -> u8 {
+    trace!(2)
+}
+
+##### a macro for the tests
+trace: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+#[cfg(test)]
+macro_rules! trace {
+    ($it:expr) => {
+        $it
+    };
+}
+
+pub fn stay() -> u8 {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        assert_eq!(trace!(1), super::stay());
+    }
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+pub fn go() {}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::b::trace;
+
+    #[test]
+    fn t() {
+        assert_eq!(trace!(1), super::stay());
+    }
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+#[cfg(test)]
+macro_rules! trace {
+    ($it:expr) => {
+        $it
+    };
+}
+#[cfg(test)]
+pub(crate) use trace;
+
+##### a macro that another macro calls
+five: src/a.rs -> src/b.rs
+=== src/lib.rs
+#[macro_use]
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+
+macro_rules! six {
+    () => {
+        1 + five!()
+    };
+}
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+pub fn go() -> u8 {
+    six!()
+}
+>>> src/a.rs
+macro_rules! six {
+    () => {
+        1 + $crate::b::five!()
+    };
+}
+
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+
+##### a macro that another macro calls, and that goes on standing before all
+five: src/a.rs -> src/b.rs
+=== src/lib.rs
+#[macro_use]
+mod b;
+#[macro_use]
+mod a;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+
+macro_rules! six {
+    () => {
+        1 + five!()
+    };
+}
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    2
+}
+=== src/c.rs
+pub fn go() -> u8 {
+    six!()
+}
+>>> src/a.rs
+macro_rules! six {
+    () => {
+        1 + five!()
+    };
+}
+
+pub fn stay() -> u8 {
+    1
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    2
+}
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+
+##### a macro with the name of one of the language
+vec: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+pub mod c;
+=== src/a.rs
+macro_rules! vec {
+    ($it:expr) => {
+        $it
+    };
+}
+
+pub fn stay() -> u8 {
+    vec!(1)
+}
+=== src/b.rs
+pub fn other() -> Vec<u8> {
+    vec![2]
+}
+=== src/c.rs
+pub fn go() -> u8 {
+    1
+}
+!!! the move does not compile (1 error(s)); nothing was written. Fix the request, or pass `force: true` to write it anyway:
+  `vec` in src/b.rs is that of the language, and the item would take its place
+
+##### a function that uses a macro of its file goes to a module below
+take: src/a.rs -> src/a/rest.rs
+=== src/lib.rs
+pub mod a;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+
+pub fn take() -> u8 {
+    five!()
+}
+
+pub fn stay() -> u8 {
+    five!()
+}
+=== src/c.rs
+use crate::a::take;
+
+pub fn go() -> u8 {
+    take()
+}
+>>> src/a.rs
+pub use crate::a::rest::take;
+
+macro_rules! five {
+    () => {
+        5
+    };
+}
+
+mod rest;
+
+pub fn stay() -> u8 {
+    five!()
+}
+>>> src/a/rest.rs
+pub fn take() -> u8 {
+    five!()
+}
+
+##### a macro that only its own module has goes to a new file
+five: src/a.rs -> src/a/rest.rs
+=== src/lib.rs
+pub mod a;
+pub mod c;
+=== src/a.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+
+pub fn stay() -> u8 {
+    five!()
+}
+=== src/c.rs
+pub fn go() -> u8 {
+    1
+}
+>>> src/a.rs
+mod rest;
+
+use crate::a::rest::five;
+
+pub fn stay() -> u8 {
+    five!()
+}
+>>> src/a/rest.rs
+macro_rules! five {
+    () => {
+        5
+    };
+}
+pub(crate) use five;
+
+##### a macro of others with an import of its own
+take: src/a.rs -> src/c.rs
+=== src/lib.rs
+#[macro_use]
+mod mac;
+pub mod a;
+pub mod c;
+=== src/a.rs
+pub fn take() -> u8 {
+    7
+}
+
+pub fn stay() -> u8 {
+    1
+}
+=== src/c.rs
+pub fn other() -> u8 {
+    3
+}
+=== src/mac.rs
+#[macro_export]
+macro_rules! seven {
+    () => {{
+        use $crate::a;
+        a::take()
+    }};
+}
+
+#[macro_export]
+macro_rules! eight {
+    () => {{
+        use $crate::a::{self, stay};
+        a::take() + stay()
+    }};
+}
+
+#[macro_export]
+macro_rules! nine {
+    () => {{
+        use $crate::a as nums;
+        nums::take() + nums::stay()
+    }};
+}
+>>> src/a.rs
+pub fn stay() -> u8 {
+    1
+}
+>>> src/c.rs
+pub fn other() -> u8 {
+    3
+}
+
+pub fn take() -> u8 {
+    7
+}
+>>> src/mac.rs
+#[macro_export]
+macro_rules! seven {
+    () => {{
+        $crate::c::take()
+    }};
+}
+
+#[macro_export]
+macro_rules! eight {
+    () => {{
+        use $crate::a::stay;
+        $crate::c::take() + stay()
+    }};
+}
+
+#[macro_export]
+macro_rules! nine {
+    () => {{
+        use $crate::a as nums;
+        $crate::c::take() + nums::stay()
+    }};
+}
+
+##### a build script takes the file in
+build_cli: src/cli.rs -> src/util.rs
+=== src/main.rs
+mod cli;
+mod util;
+
+fn main() {
+    cli::build_cli(1);
+}
+=== src/cli.rs
+pub fn build_cli(n: u8) -> u8 {
+    n + 1
+}
+
+pub fn stay() {}
+=== src/util.rs
+pub fn extra() {}
+=== build.rs
+include!("src/cli.rs");
+
+fn main() {
+    build_cli(1);
+}
+!!! the move does not compile (1 error(s)); nothing was written. Fix the request, or pass `force: true` to write it anyway:
+  build.rs takes src/cli.rs in with `include!`, and build.rs uses `build_cli`: it cannot have that from src/util.rs
+
+##### a module shows its old one what it has
+inner: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+mod inner {
+    pub(super) fn f() -> S {
+        S { n: 1 }
+    }
+
+    pub struct S {
+        pub(super) n: u8,
+    }
+}
+
+pub fn n() -> u8 {
+    inner::f().n
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+use crate::b::inner;
+
+pub fn n() -> u8 {
+    inner::f().n
+}
+>>> src/b.rs
+pub fn other() {}
+
+pub(crate) mod inner {
+    pub(crate) fn f() -> S {
+        S { n: 1 }
+    }
+
+    pub struct S {
+        pub(crate) n: u8,
+    }
+}
+
+##### a module that a macro makes for some builds
+begin: src/a.rs -> src/a/start.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+cfg-if = "1"
+=== src/lib.rs
+pub mod a;
+=== src/a.rs
+use cfg_if::cfg_if;
+
+macro_rules! detect {
+    ($name:ident) => {
+        mod $name {
+            pub fn init() -> u8 {
+                1
+            }
+        }
+    };
+}
+
+cfg_if! {
+    if #[cfg(target_arch = "x86_64")] {
+        detect!(avx2);
+    }
+}
+
+pub fn begin() -> u8 {
+    cfg_if! {
+        if #[cfg(target_arch = "x86_64")] {
+            let all = avx2::init();
+        } else {
+            let all = 0;
+        }
+    }
+    all
+}
+
+pub fn stay() {}
+=== src/none.rs
+>>> src/a.rs
+mod start;
+
+use cfg_if::cfg_if;
+pub use crate::a::start::begin;
+
+macro_rules! detect {
+    ($name:ident) => {
+        mod $name {
+            pub fn init() -> u8 {
+                1
+            }
+        }
+    };
+}
+
+cfg_if! {
+    if #[cfg(target_arch = "x86_64")] {
+        detect!(avx2);
+    }
+}
+
+pub fn stay() {}
+>>> src/a/start.rs
+use cfg_if::cfg_if;
+#[cfg(target_arch = "x86_64")]
+use crate::a::avx2;
+
+pub fn begin() -> u8 {
+    cfg_if! {
+        if #[cfg(target_arch = "x86_64")] {
+            let all = avx2::init();
+        } else {
+            let all = 0;
+        }
+    }
+    all
+}
+
+##### the module stands before the macro
+reap: src/lib.rs -> src/lock.rs
+=== src/lib.rs
+mod child;
+/// All about locks.
+#[allow(dead_code)]
+mod lock;
+
+/// Waits.
+macro_rules! wait {
+    ($($it:tt)*) => { $($it)* };
+}
+
+pub fn reap() -> u8 {
+    wait! { child::one() + lock::two() }
+}
+=== src/child.rs
+pub fn one() -> u8 {
+    1
+}
+=== src/lock.rs
+pub fn two() -> u8 {
+    2
+}
+>>> src/lib.rs
+pub use crate::lock::reap;
+
+mod child;
+
+/// Waits.
+macro_rules! wait {
+    ($($it:tt)*) => { $($it)* };
+}
+
+/// All about locks.
+#[allow(dead_code)]
+mod lock;
+>>> src/lock.rs
+use super::{child, lock};
+
+pub fn two() -> u8 {
+    2
+}
+
+pub fn reap() -> u8 {
+    wait! { child::one() + lock::two() }
+}
+
+##### the module above stands before the macro
+reap: src/lib.rs -> src/net/lock.rs
+=== src/lib.rs
+mod net;
+
+macro_rules! wait {
+    ($($it:tt)*) => { $($it)* };
+}
+
+pub fn reap() -> u8 {
+    wait! { 1 + 2 }
+}
+=== src/net.rs
+pub fn two() -> u8 {
+    2
+}
+>>> src/lib.rs
+pub use crate::net::lock::reap;
+
+macro_rules! wait {
+    ($($it:tt)*) => { $($it)* };
+}
+
+mod net;
+>>> src/net.rs
+pub mod lock;
+
+pub fn two() -> u8 {
+    2
+}
+>>> src/net/lock.rs
+pub fn reap() -> u8 {
+    wait! { 1 + 2 }
+}
+
+##### the module stands before the one of the macros
+reap: src/lib.rs -> src/lock.rs
+=== src/lib.rs
+mod lock;
+#[macro_use]
+mod macros;
+mod child;
+
+pub fn reap() -> u8 {
+    wait! { child::one() }
+}
+=== src/macros.rs
+macro_rules! wait {
+    ($($it:tt)*) => { $($it)* };
+}
+=== src/child.rs
+pub fn one() -> u8 {
+    1
+}
+=== src/lock.rs
+pub fn two() -> u8 {
+    2
+}
+>>> src/lib.rs
+pub use crate::lock::reap;
+
+#[macro_use]
+mod macros;
+mod child;
+mod lock;
+>>> src/lock.rs
+use super::child;
+
+pub fn two() -> u8 {
+    2
+}
+
+pub fn reap() -> u8 {
+    wait! { child::one() }
+}
+
+##### the item has the macro by an import
+reap: src/lock.rs -> src/lock/reap.rs
+=== src/lib.rs
+#[cfg(unix)]
+pub mod lock;
+#[cfg(not(unix))]
+mod lock;
+
+macro_rules! wait {
+    ($($it:tt)*) => { $($it)* };
+}
+pub(crate) use wait;
+=== src/lock.rs
+use crate::wait;
+
+pub fn reap() -> u8 {
+    wait! { two() }
+}
+
+pub fn two() -> u8 {
+    wait! { 2 }
+}
+>>> src/lock.rs
+mod reap;
+
+use crate::wait;
+pub use crate::lock::reap::reap;
+
+pub fn two() -> u8 {
+    wait! { 2 }
+}
+>>> src/lock/reap.rs
+use crate::wait;
+use super::two;
+
+pub fn reap() -> u8 {
+    wait! { two() }
+}
+
+##### the item calls a macro of its old file
+rate: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+const MOST: u8 = 3;
+
+fn count() -> u8 {
+    1
+}
+
+fn least(it: u8) -> u8 {
+    it
+}
+
+/// Twice.
+macro_rules! twice {
+    ($it:expr) => {{
+        let count = $it * 2;
+        least(count).min(MOST)
+    }};
+} // for all
+
+pub fn rate(it: u8) -> u8 {
+    twice!(it)
+}
+
+pub fn other(it: u8) -> u8 {
+    twice!(it + 1)
+}
+=== src/b.rs
+pub fn more() {}
+>>> src/a.rs
+pub(crate) const MOST: u8 = 3;
+
+fn count() -> u8 {
+    1
+}
+
+pub(crate) fn least(it: u8) -> u8 {
+    it
+}
+
+/// Twice.
+macro_rules! twice {
+    ($it:expr) => {{
+        let count = $it * 2;
+        least(count).min(MOST)
+    }};
+} // for all
+pub(crate) use twice;
+
+pub fn other(it: u8) -> u8 {
+    twice!(it + 1)
+}
+>>> src/b.rs
+use crate::a::{least, MOST, twice};
+
+pub fn more() {}
+
+pub fn rate(it: u8) -> u8 {
+    twice!(it)
+}
+
+##### the call of a macro brings the star
+take: src/a.rs -> src/b.rs
+=== src/lib.rs
+#[macro_use]
+mod mac;
+mod a;
+mod b;
+mod u;
+mod v;
+=== src/mac.rs
+macro_rules! std_prelude {
+    () => {
+        use $crate::a::*;
+        use std::collections::HashMap;
+    };
+}
+macro_rules! small_prelude {
+    () => {
+        use $crate::a::{more, take};
+        mod inner {
+            use super::*;
+        }
+    };
+}
+=== src/a.rs
+pub fn take(it: u8) -> u8 {
+    it
+}
+
+pub fn more() {}
+=== src/b.rs
+pub fn other() {}
+=== src/u.rs
+std_prelude!();
+
+pub fn go() -> HashMap<u8, u8> {
+    HashMap::from([(take(2), 1)])
+}
+=== src/v.rs
+small_prelude!();
+
+pub fn go() -> u8 {
+    more();
+    take(3)
+}
+>>> src/a.rs
+pub use crate::b::take;
+
+pub fn more() {}
+>>> src/b.rs
+pub fn other() {}
+
+pub fn take(it: u8) -> u8 {
+    it
+}
+
+##### a macro writes tests that name the item
+parse_hex: src/parse.rs -> src/num.rs
+=== src/lib.rs
+mod num;
+mod parse;
+=== src/parse.rs
+pub fn parse_hex(it: &str) -> usize {
+    it.len()
+}
+
+pub fn more() {}
+
+macro_rules! cases {
+    ($($name:ident: $text:expr => $want:expr,)*) => {
+        $(
+            #[test]
+            fn $name() {
+                assert_eq!(parse_hex($text), $want);
+            }
+        )*
+    };
+}
+
+cases! {
+    one: "a" => 1,
+    two: "ab" => 2,
+}
+=== src/num.rs
+pub fn other() {}
+>>> src/num.rs
+pub fn other() {}
+
+pub fn parse_hex(it: &str) -> usize {
+    it.len()
+}
+>>> src/parse.rs
+#[cfg(test)]
+use crate::num::parse_hex;
+
+pub fn more() {}
+
+macro_rules! cases {
+    ($($name:ident: $text:expr => $want:expr,)*) => {
+        $(
+            #[test]
+            fn $name() {
+                assert_eq!(parse_hex($text), $want);
+            }
+        )*
+    };
+}
+
+cases! {
+    one: "a" => 1,
+    two: "ab" => 2,
+}
+
+##### a macro of tests gets the item
+least: src/parse.rs -> src/num.rs
+=== src/lib.rs
+mod num;
+mod parse;
+=== src/parse.rs
+pub fn least() -> usize {
+    1
+}
+
+pub fn more() {}
+
+macro_rules! cases {
+    ($($name:ident: $text:expr => $want:expr,)*) => {
+        $(
+            #[test]
+            fn $name() {
+                assert_eq!($text.len(), $want);
+            }
+        )*
+    };
+}
+
+cases! {
+    one: "a" => least(),
+}
+=== src/num.rs
+pub fn other() {}
+??? src/parse.rs | use crate::num::least | unused_imports | unused import: `crate::num::least` | src/parse.rs: #[cfg(test)]
+>>> src/num.rs
+pub fn other() {}
+
+pub fn least() -> usize {
+    1
+}
+>>> src/parse.rs
+#[cfg(test)]
+use crate::num::least;
+
+pub fn more() {}
+
+macro_rules! cases {
+    ($($name:ident: $text:expr => $want:expr,)*) => {
+        $(
+            #[test]
+            fn $name() {
+                assert_eq!($text.len(), $want);
+            }
+        )*
+    };
+}
+
+cases! {
+    one: "a" => least(),
+}
+
+##### what the code of a macro has stays private
+show: src/a.rs -> src/b.rs
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+macro_rules! show {
+    ($it:expr) => {
+        $it.format(1) + $it.size
+    };
+}
+
+pub struct Shelf {
+    size: u8,
+}
+
+impl Shelf {
+    fn format(&self, by: u8) -> u8 {
+        self.size * by
+    }
+}
+
+pub fn go(it: &Shelf) -> u8 {
+    show!(it)
+}
+=== src/b.rs
+pub fn other() {}
+@@@ src/a.rs | $it.format | src/a.rs | fn format
+@@@ src/a.rs | $it.size | src/a.rs | size
+>>> src/a.rs
+use crate::b::show;
+
+pub struct Shelf {
+    size: u8,
+}
+
+impl Shelf {
+    fn format(&self, by: u8) -> u8 {
+        self.size * by
+    }
+}
+
+pub fn go(it: &Shelf) -> u8 {
+    show!(it)
+}
+>>> src/b.rs
+pub fn other() {}
+
+macro_rules! show {
+    ($it:expr) => {
+        $it.format(1) + $it.size
+    };
+}
+pub(crate) use show;
+
+##### the code of a macro has the whole path, as others call it
+take: src/a.rs -> src/b.rs
+=== src/main.rs
+mod a;
+mod b;
+
+macro_rules! one {
+    () => {
+        a::take(1) + crate::a::take(2)
+    };
+}
+
+macro_rules! two {
+    ($it:expr) => {
+        $it
+    };
+}
+
+mod x;
+
+fn main() {
+    one!();
+    x::go();
+    two!(a::take(3));
+}
+=== src/x.rs
+use crate::a;
+
+pub fn go() -> u8 {
+    a::stay();
+    one!() + two!(a::take(4))
+}
+=== src/a.rs
+pub fn take(it: u8) -> u8 {
+    it
+}
+
+pub fn stay() {}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+pub fn stay() {}
+>>> src/b.rs
+pub fn other() {}
+
+pub fn take(it: u8) -> u8 {
+    it
+}
+>>> src/main.rs
+mod a;
+mod b;
+
+macro_rules! one {
+    () => {
+        crate::b::take(1) + crate::b::take(2)
+    };
+}
+
+macro_rules! two {
+    ($it:expr) => {
+        $it
+    };
+}
+
+mod x;
+
+fn main() {
+    one!();
+    x::go();
+    two!(b::take(3));
+}
+>>> src/x.rs
+use crate::a;
+
+pub fn go() -> u8 {
+    a::stay();
+    one!() + two!(crate::b::take(4))
+}

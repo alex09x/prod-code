@@ -30,6 +30,25 @@ fn nearest_manifest_is_fallback_but_git_root_wins() {
         assert_eq!(find_workspace_root(&file), Some(root));
     }
 }
+
+#[test]
+fn a_typed_path_starts_in_the_current_folder_or_at_the_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let cwd = root.join("crates/shop");
+    std::fs::create_dir_all(cwd.join("src")).unwrap();
+    std::fs::create_dir(root.join(".git")).unwrap();
+    std::fs::write(cwd.join("src/lib.rs"), "").unwrap();
+    for (typed, named) in [
+        ("src/lib.rs", "crates/shop/src/lib.rs"),
+        ("crates/shop/src/lib.rs", "crates/shop/src/lib.rs"),
+        ("no_such.rs", "no_such.rs"),
+    ] {
+        assert_eq!(typed_in(&cwd, Path::new(typed)), root.join(named));
+    }
+    assert_eq!(typed_in(&cwd, &root), root);
+}
+
 #[test]
 fn first_declaration_table() {
     for (source, expected) in [

@@ -11,16 +11,6 @@
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
-/// Collapse lexical components only after proving that traversal cannot cross a
-/// link. Untraversed linked declarations remain evidence for alias checks.
-pub(super) fn resolve(root: &Path, path: &Path) -> PathBuf {
-    if no_links(root, path).is_ok() {
-        super::normalize(path)
-    } else {
-        path.to_path_buf()
-    }
-}
-
 /// A directory link aliases its entire physical subtree, even when graph discovery
 /// stops at an entry file several levels above the file being edited. Inspect link
 /// components only; never enumerate their targets (which may contain cycles).

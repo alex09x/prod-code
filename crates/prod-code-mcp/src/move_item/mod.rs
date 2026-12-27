@@ -12,29 +12,43 @@
 //!
 //! The analyzer says where the symbol is declared and where it is used. This module decides
 //! what the text should become — the item cut from one file and pasted into another, the `use`
-//! statements rewritten, the qualified paths requalified, and for direct child-module struct moves
-//! any accessed private fields preserved at `pub(super)` — and the whole change is type-checked
-//! in one overlay before a byte is written, the same shape as [`crate::signature`] and
-//! [`crate::schema`].
+//! statements rewritten, the qualified paths requalified, and the private fields opened that the code
+//! left behind uses — and the whole change is type-checked in one overlay before a byte is written,
+//! the same shape as [`crate::signature`] and [`crate::schema`].
 
+mod arrive;
+mod block;
 mod budget;
+mod callers;
+mod check;
 mod child;
-mod child_fields;
+mod clean;
 mod execute;
-mod glob_help;
+mod fields;
 mod globs;
-mod import_bound;
 mod imports;
+mod inline;
 mod item;
+mod lints;
+mod macros;
+mod method;
 mod module;
+mod needs;
+mod notes;
+mod old_errors;
+mod opened;
+mod own_uses;
 pub(crate) mod ownership;
 mod plan;
 mod preamble;
+pub(crate) mod programs;
 pub(crate) mod rust_syntax;
-mod target_impl;
+mod spare;
 mod test_crate;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cases;
 #[cfg(test)]
 mod tests_report;
 #[cfg(test)]
@@ -42,11 +56,16 @@ mod tests_sequence;
 mod types;
 mod uses;
 mod visibility;
+mod whole;
+mod world;
 
 pub(crate) use budget::document_symbols;
+pub(crate) use execute::ensure_named;
 pub use execute::move_item;
-pub use imports::{add_import, carry_imports, drop_import};
+pub use imports::{add_import, drop_import};
 pub use item::{append_item, cut, span_at, with_doc_comment};
 pub(crate) use module::{CargoTargetModule, cargo_target_module, declare_module_in};
 pub use module::{declare_module, module_of, parent_module_file};
+pub(crate) use needs::without_braces;
 pub use types::{ModulePath, Move};
+pub(crate) use visibility::with_crate_visibility;

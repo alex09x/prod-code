@@ -9,24 +9,129 @@
  */
 
 use anyhow::{Context, Result};
-use ra_ap_syntax::AstNode;
-use std::collections::BTreeMap;
+use ra_ap_syntax::Edition;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use super::budget::{MoveBudget, document_symbols};
-use super::child::{move_to_child, requires_parent_scope};
-use super::globs::{Kept, Moved};
-use super::import_bound::{imports_name, super_import_reaches};
-use super::imports::{
-    add_import, carry_imports, defines, drop_import, drop_private_import, has_use_super_glob,
-    use_statements,
-};
-use super::item::{append_item, cut, display, move_inherent_method, offset_of, span_at};
-use super::module::extract_inline_module;
-use super::types::Move;
-use super::uses::{Position, requalify, uses_of_its_own};
+use super::item::{display, span_at};
+use super::needs::{Closed, Line};
+use super::types::{ModulePath, Move};
 use super::{plan::ItemPlan, rust_syntax};
+
+/// A move with all that is known about it before anything is written.
+pub(super) struct Job<'j> {
+    pub budget: &'j MoveBudget,
+    pub remote: SocketAddr,
+    pub root: &'j Path,
+    pub file: &'j Path,
+    pub target: &'j Path,
+    pub plan: &'j ItemPlan,
+    /// The text of the old file.
+    pub source: &'j str,
+    pub edition: Edition,
+    pub name: String,
+    /// The lines of the item, from its attributes and documentation on, and the one of its name.
+    pub start: u32,
+    pub line: u32,
+    pub end: u32,
+    /// Its uses, with the line and the column, as the analyzer lists them.
+    pub refs: Vec<(PathBuf, u32, u32)>,
+}
+
+impl Job<'_> {
+    pub fn called(&self, file: &Path) -> String {
+        display(self.root, file)
+    }
+
+    /// The uses outside of the item, by their files. A place in the old file is the one that it has
+    /// without the `gone` lines from the item on.
+    pub fn refs_by_file(
+        &self,
+        refs: Vec<(PathBuf, u32, u32)>,
+        gone: u32,
+    ) -> BTreeMap<PathBuf, Vec<(u32, u32)>> {
+        let mut by_file: BTreeMap<PathBuf, Vec<(u32, u32)>> = BTreeMap::new();
+        for (path, line, column) in refs {
+            let line = match line {
+                _ if path != self.file => line,
+                // A use inside of the item goes along with it.
+                line if (self.start..=self.end).contains(&line) => continue,
+                line if line > self.end => line - gone,
+                line => line,
+            };
+            by_file.entry(path).or_default().push((line, column));
+        }
+        by_file
+    }
+}
+
+/// What a move writes, before anybody has checked it.
+#[derive(Clone, Default)]
+pub(super) struct Written {
+    pub texts: BTreeMap<PathBuf, String>,
+    /// The item as it stands in its new place.
+    pub item: String,
+    pub notes: Vec<String>,
+    /// Why the result is wrong, as far as the move itself knows.
+    pub problems: Vec<String>,
+    /// The files that have to be checked although they do not change.
+    pub users: Vec<PathBuf>,
+    pub unmatched: Vec<String>,
+    /// The imports that can be of a trait which the item needs for its methods, and the paths of those
+    /// that it went by in the old file. That can be done with them.
+    pub traits: Vec<Line>,
+    pub went_by: Vec<String>,
+    /// The lint levels that carried imports had, by the paths of these.
+    pub levels: Vec<(String, Vec<String>)>,
+    /// The module that an inline one has become.
+    pub module: Option<ModulePath>,
+    pub created: Option<(String, String)>,
+    /// The path that other crates go on having.
+    pub others: Option<String>,
+    /// How others have it, when that is not by its module.
+    pub had_by: Option<String>,
+    /// The macros that have to stand before the new module.
+    pub macros: Vec<String>,
+    /// The names of what has become `pub(crate)`, with its module, and with its type for a function.
+    pub opened: BTreeSet<String>,
+    pub open_items: BTreeSet<Closed>,
+    pub open_functions: BTreeSet<(String, String)>,
+    pub open_fields: BTreeSet<(String, String)>,
+    /// Private things that the item can mean by a name, with the import for each.
+    pub guesses: Vec<(String, Line, Closed)>,
+}
+
+impl Written {
+    /// The lines of the item in its new place, from 1 on.
+    pub fn lines_of_item(&self, target: &Path) -> std::ops::Range<u32> {
+        let plain = |it: &str| it.replace('\r', "");
+        let text = self.texts.get(target).map_or(String::new(), |it| plain(it));
+        let item = plain(&self.item);
+        let Some(at) = text.find(&item).filter(|_| !item.is_empty()) else {
+            return 0..0;
+        };
+        let first = text[..at].matches('\n').count() as u32 + 1;
+        first..first + item.lines().count() as u32
+    }
+
+    /// Writes `item` in the place of the one that has moved. True when that has changed something.
+    pub fn change_item(&mut self, target: &Path, item: String) -> bool {
+        let Some(text) = self.texts.get(target) else {
+            return false;
+        };
+        let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let as_there = |it: &str| it.replace("\r\n", "\n").replace('\n', ending);
+        let changed = text.replacen(&as_there(&self.item), &as_there(&item), 1);
+        if item == self.item || *text == changed {
+            return false;
+        }
+        self.texts.insert(target.to_path_buf(), changed);
+        self.item = item;
+        true
+    }
+}
 
 /// Moves the declaration at `file:line:col` into `target`, rewriting the imports of every file
 /// that uses it. Nothing is written unless `apply`, and not then if it does not compile.
@@ -53,450 +158,212 @@ pub async fn move_item(
         )
         .await;
     }
-    let budget = MoveBudget::new();
+    let place = (file, line, col);
+    move_within(
+        MoveBudget::new(),
+        remote,
+        root,
+        place,
+        target,
+        (apply, force),
+    )
+    .await
+}
+
+/// The same for a Rust item, in the time that the budget has.
+pub(super) async fn move_within(
+    budget: MoveBudget,
+    remote: SocketAddr,
+    root: &Path,
+    (file, line, col): (&Path, u32, u32),
+    target: &Path,
+    (apply, force): (bool, bool),
+) -> Result<Move> {
     let source_text = ItemPlan::source(root, file, target)?;
     let plan = ItemPlan::new(root, file, target, line, col, &source_text)?;
-    let (graph, from_owners, to_owners) = (&plan.graph, &plan.from, &plan.to);
-    let from_module = from_owners[0].module.clone();
-    let mut to_module = to_owners[0].module.clone();
-    let mut new_module_parent = plan.new_module_parent.clone();
-    let mut target_text = plan.target_text.clone();
+    let from_module = plan.from[0].module.clone();
+    let to_module = plan.to[0].module.clone();
     anyhow::ensure!(
         from_module != to_module,
         "{} and {} are the same module",
         display(root, file),
         display(root, target)
     );
-
-    let symbols = budget
-        .run(
-            "reading document symbols",
-            document_symbols(remote, root, file),
-        )
-        .await?;
-    let child = from_module.krate == to_module.krate
-        && to_module.segments.len() == from_module.segments.len() + 1
-        && to_module.segments.starts_with(&from_module.segments);
-    let edition = rust_syntax::edition(&from_owners[0].root);
-    let analyzer_span = span_at(&symbols, line);
-    // The outline is the analyzer's view of the file; the text is read from disk just now. When
-    // the two disagree (an earlier move left the analyzer's positions behind) the syntax wins.
-    let (name, decl_start, decl_end) = match analyzer_span {
-        Some((name, start, end))
-            if rust_syntax::item_at(&source_text, start, edition).is_some_and(|node| {
-                node.children()
-                    .find_map(ra_ap_syntax::ast::Name::cast)
-                    .is_some_and(|n| n.text() == name)
-            }) =>
-        {
-            (name, start, end)
-        }
-        _ => rust_syntax::declaration_span_at(&source_text, line, col, edition)
-            .with_context(|| format!("no declaration at line {line}"))?,
-    };
-    // A method needs a verified inherent impl of the same owner (#196, #1084).
-    let decl_offset = crate::signature::offset_of(&source_text, decl_start, 1).unwrap_or(0);
-    let enclosing_impl = crate::extract_field::impl_blocks(&source_text)
-        .into_iter()
-        .find(|(_, _, open, close)| *open < decl_offset && decl_offset < *close);
-    let mut target_impl_idx = None;
-    let mut target_owner_binding = None;
-    if let Some((ref owner, impl_at, impl_open, _)) = enclosing_impl {
-        let is_inherent = !source_text[impl_at..impl_open].contains(" for ");
-        if is_inherent && from_module.krate == to_module.krate {
-            let plan = super::target_impl::prepare_target_impl(
-                &budget,
-                remote,
-                root,
-                file,
-                &source_text,
-                (impl_at, impl_open),
-                target,
-                &target_text,
-                owner,
-                new_module_parent.is_some(),
-                &graph,
-                &to_owners,
-                edition,
-            )
-            .await?;
-            target_text = plan.text;
-            target_impl_idx = Some(plan.index);
-            target_owner_binding = Some(plan.owner_binding);
-        }
-        if target_impl_idx.is_none() {
-            anyhow::bail!(
-                "`{name}` belongs to `impl {owner}`; move it to another type with \
-                 `code_move_method` (`prod-code move-method <file> <line> <col>` with `--to-param \
-                 <name>` for a method, `--to-type <Type>` for an associated function)"
-            );
-        }
-    }
-    // A `mod x;` line declares a module whose code is in its own file; cutting the line would
-    // move nothing of it (#188).
-    let module_declaration = format!("mod {name};");
-    if source_text
-        .lines()
-        .skip(decl_start.saturating_sub(1) as usize)
-        .take((decl_end + 1).saturating_sub(decl_start) as usize)
-        .any(|l| l.trim_end().ends_with(&module_declaration))
-    {
-        anyhow::bail!(
-            "`{name}` is a module with its own file; move the module with `code_move_module` \
-             (`prod-code move-module <its file> --to <new file>`)"
-        );
-    }
+    let edition = plan.from[0].edition;
+    let symbols = document_symbols(remote, root, file);
+    let symbols = budget.run("reading document symbols", symbols).await?;
+    let (name, decl_start, decl_end) = declaration(&symbols, &source_text, (line, col), edition)?;
+    ensure_no_module_line(&source_text, &name, decl_start, decl_end)?;
+    // A method goes to an `impl` of the same type (#196, #1084).
+    let method_of = super::block::Old::around(&source_text, decl_start, &name, edition);
     rust_syntax::ensure_whole_lines(&source_text, decl_start, &name, edition)?;
-    let start = rust_syntax::item_start(&source_text, decl_start, edition);
-    let mut created = None;
-    let inline_extraction = if enclosing_impl.is_none() && target_text.trim().is_empty() {
-        extract_inline_module(&source_text, start, decl_end, &name, file, target)
-    } else {
-        None
+    let mut job = Job {
+        budget: &budget,
+        remote,
+        root,
+        file,
+        target,
+        plan: &plan,
+        source: &source_text,
+        edition,
+        start: rust_syntax::item_start(&source_text, decl_start, Some(&name), edition),
+        line: decl_start,
+        end: decl_end,
+        name,
+        refs: Vec::new(),
     };
-    let extracted_inline_mod = inline_extraction.is_some();
-    // Ask before the text moves: afterwards the declaration is not where the analyzer left it.
-    let refs = if extracted_inline_mod {
-        Vec::new()
-    } else {
-        budget
-            .run(
-                "finding references",
-                crate::signature::references(remote, root, file, line, col),
-            )
-            .await
-            .with_context(|| format!("cannot find the uses of `{name}`; nothing was planned"))?
+    let is_new = plan.new_module_parent.is_some() || plan.target_text.trim().is_empty();
+    let inline = match method_of.is_none() && is_new {
+        true => super::inline::extracted(&job),
+        false => None,
     };
-    if enclosing_impl.is_none() {
-        let there = refs.iter().filter(|(path, ..)| path == target);
-        let there: Vec<(u32, u32)> = there.map(|(_, line, col)| (*line, *col)).collect();
-        if !there.is_empty() {
-            let module = graph.caller_spelling(to_owners, to_owners)?;
-            target_text = uses_of_its_own(&target_text, &there, &name, &module);
-        }
-    }
-    let (source_new, mut target_new, item, mut carried) =
-        if let Some((_, impl_at, impl_open, impl_close)) = enclosing_impl {
-            move_inherent_method(
-                &source_text,
-                &target_text,
-                target_impl_idx,
-                (impl_at, impl_open, impl_close),
-                start,
-                decl_start,
-                decl_end,
-            )
-        } else if let Some((source_new, target_new)) = inline_extraction {
-            new_module_parent = None;
-            let mut segs = from_module.segments.clone();
-            segs.push(name.clone());
-            to_module.segments = segs;
-            created = Some((display(root, target), display(root, file)));
-            let (_, raw_item) = cut(&source_text, start, decl_end);
-            (source_new, target_new, raw_item, Vec::new())
-        } else {
-            let (source_new, item) = cut(&source_text, start, decl_end);
-            let (target_with_imports, item, mut carried) = if child {
-                let inherit_parent = requires_parent_scope(
-                    &source_new,
-                    &item,
-                    &symbols,
-                    (decl_start, decl_end),
-                    from_owners[0].test_crate,
-                    to_module.segments.last().map_or("", String::as_str),
-                );
-                let (target_with_imports, item, carried) =
-                    move_to_child(&source_text, &item, &target_text, inherit_parent, edition)?;
-                let item = super::child_fields::widen_accessed_fields(
-                    &budget,
-                    remote,
-                    root,
-                    file,
-                    &source_text,
-                    (start, decl_start, decl_end),
-                    &name,
-                    target,
-                    &plan,
-                    &refs,
-                    &item,
-                    edition,
+    let mut written = match (inline, method_of) {
+        (Some(written), _) => written,
+        (None, method_of) => {
+            // Ask before the text moves: afterwards the declaration is not where the analyzer left it.
+            // It finds the other programs by the sources.
+            let ask = || crate::signature::references_told(remote, root, file, line, col);
+            let refs = budget.run_on_index("finding references", ask).await;
+            job.refs = refs.with_context(|| {
+                format!(
+                    "cannot find the uses of `{}`; nothing was planned",
+                    job.name
                 )
-                .await?;
-                (target_with_imports, item, carried)
-            } else if to_owners.iter().any(|owner| {
-                owner
-                    .declaration
-                    .as_ref()
-                    .is_some_and(|(parent, _)| parent == file)
-            }) && has_use_super_glob(&target_text)
-            {
-                (target_text.clone(), item, Vec::new())
-            } else {
-                let (text, carried) = carry_imports(&source_text, &item, &target_text);
-                (text, item, carried)
-            };
-            let has_external_reference = refs.iter().any(|(path, reference_line, _)| {
-                path != file || *reference_line < start || *reference_line > decl_end
-            });
-            let item = if has_external_reference {
-                let widened = super::visibility::widen_private_function(&item, &name, edition)?;
-                if widened != item {
-                    carried.push(format!(
-                        "`{name}` is now `pub(crate)`: other modules still use it"
-                    ));
-                }
-                widened
-            } else {
-                item
-            };
-            let target_new = if target_with_imports.trim().is_empty() {
-                let ending = source_text
-                    .split_inclusive('\n')
-                    .nth(decl_end.saturating_sub(1) as usize)
-                    .filter(|line| line.ends_with("\r\n"))
-                    .map_or("\n", |_| "\r\n");
-                format!("{item}{ending}")
-            } else {
-                append_item(&target_with_imports, &item)
-            };
-            (source_new, target_new, item, carried)
-        };
-    if let Some(binding) = target_owner_binding {
-        let (text, note) =
-            super::target_impl::ensure_owner_binding(&target_new, &item, &binding, edition)?;
-        target_new = text;
-        if let Some(note) = note {
-            carried.push(note);
-        }
-    }
-
-    // What a file calls by another name goes by the line that gives it, and that one is among the
-    // rest. The file is checked with the others.
-    let (refs, by_other_name) = crate::signature::split_other_names(refs, &name)?;
-
-    let mut rewritten: BTreeMap<PathBuf, String> = BTreeMap::new();
-    rewritten.insert(file.to_path_buf(), source_new);
-    rewritten.insert(target.to_path_buf(), target_new);
-    // The analyzer reported these against the file as it is now. In the file the item just
-    // left, everything below the hole has moved up by as many lines as the item was long, and
-    // a position that is not adjusted points at the wrong text.
-    let removed = decl_end - start + 1;
-    let mut by_file: BTreeMap<PathBuf, Vec<(u32, u32)>> = BTreeMap::new();
-    for (path, l, c) in refs {
-        let l = if path == file {
-            // A reference inside the item travelled with it.
-            if l >= start && l <= decl_end {
-                continue;
-            }
-            if l > decl_end { l - removed } else { l }
-        } else {
-            l
-        };
-        by_file.entry(path).or_default().push((l, c));
-    }
-
-    let mut imports: Vec<String> = carried
-        .into_iter()
-        .map(|note| format!("{}: {note}", display(root, target)))
-        .collect();
-    // A private function or type moved to a sibling module stays private there, while another
-    // module still names it; `pub(crate)` is the narrowest visibility that reaches a sibling
-    // (#1933). A move into a child keeps its own rules, and a method its `impl`'s.
-    if enclosing_impl.is_none()
-        && !extracted_inline_mod
-        && !child
-        && by_file.keys().any(|path| path != target)
-        && let Some(widened) = super::visibility::with_crate_visibility(&item, edition)
-        && let Some(text) = rewritten.get_mut(target)
-        && text.contains(&item)
-    {
-        *text = text.replacen(&item, &widened, 1);
-        imports.push(format!(
-            "{}: `{name}` is now `pub(crate)`: other modules still use it",
-            display(root, target)
-        ));
-    }
-    let ends = (from_owners.as_slice(), to_owners.as_slice());
-    let shown = Moved::new(graph, ends, &name, (&source_text, decl_start));
-    let shown = shown.filter(|_| enclosing_impl.is_none() && !extracted_inline_mod);
-    let shown_in = shown.as_ref().map(|it| it.sources(&BTreeMap::new()));
-    let mut by_old = false;
-    let left_alone = Vec::new();
-    let mut unmatched = Vec::new();
-    let mut callers: Vec<PathBuf> = Vec::new();
-    if enclosing_impl.is_some() {
-        for path in by_file.keys() {
-            if !rewritten.contains_key(path) {
-                callers.push(path.clone());
+            })?;
+            match method_of {
+                Some(of) => super::method::moved(&job, of).await?,
+                None => super::whole::moved(&job).await?,
             }
         }
-    } else {
-        for (path, positions) in &by_file {
-            if path == target {
-                // The declaration now lives here, but an import of its old path (notably a
-                // parent's re-export from the child) still points at the file it left (#1201).
-                let (text, dropped) = drop_import(&rewritten[target], &name);
-                for note in dropped {
-                    imports.push(format!("{}: {note}", display(root, path)));
-                }
-                rewritten.insert(target.to_path_buf(), text);
-                continue;
-            }
-            let callers = graph.owners(path, None)?;
-            let prefix = graph.caller_spelling(&callers, to_owners)?;
-            // Taken as empty, the file would be written back as only its new imports (#446).
-            let current = match rewritten.get(path) {
-                Some(text) => text.clone(),
-                None => std::fs::read_to_string(path).with_context(|| {
-                    format!(
-                        "cannot read {}, where the analyzer reports a use of `{name}`; nothing was \
-                         planned",
-                        path.display()
-                    )
-                })?,
-            };
-            // Who has it from a module that goes on showing it keeps that path. The new one can be
-            // closed to them.
-            let here = shown.as_ref().zip(shown_in.as_ref());
-            let here = here
-                .and_then(|(moved, all)| Some((moved, all, moved.source(path, current.clone())?)));
-            let by_others = |(l, c): &Position| {
-                let at = offset_of(&current, *l, *c);
-                let kept = here.as_ref().zip(at);
-                let kept = kept.and_then(|((moved, all, source), at)| moved.keeps(all, source, at));
-                by_old |= kept == Some(Kept::ByOld);
-                kept.is_some()
-            };
-            let positions = positions.iter().copied();
-            let (by_others, positions): (Vec<Position>, Vec<Position>) =
-                positions.partition(by_others);
-            // `requalify` passes over a position that does not name the item; such a use would
-            // still reach it where it was (#446). Its edits end at each position, so the text it
-            // sees there is this one.
-            for (l, c) in &positions {
-                // Diagnostics name the original on-disk position, not the line after cutting
-                // the declaration out of the proposed text.
-                let original_line = if path == file && *l >= start {
-                    *l + removed
-                } else {
-                    *l
-                };
-                let site = format!("{}:{original_line}:{c}", display(root, path));
-                match offset_of(&current, *l, *c) {
-                    None => unmatched.push(format!("{site} (the position is not in the file)")),
-                    Some(at)
-                        if !current[at..].starts_with(name.as_str())
-                            || current[at + name.len()..]
-                                .starts_with(|c: char| c.is_alphanumeric() || c == '_') =>
-                    {
-                        let why = crate::signature::not_the_name(&current, at, &name);
-                        unmatched.push(format!("{site} ({why})"))
-                    }
-                    Some(_) => {}
-                }
-            }
-            // A `use super::…::name` that already reaches the new module stays as it is.
-            let reaches = super_import_reaches(&current, &name, &callers[0].module, &to_module);
-            let kept: Vec<(u32, u32)> = if reaches {
-                let imports = use_statements(&current);
-                positions
-                    .iter()
-                    .copied()
-                    .filter(|(l, c)| {
-                        offset_of(&current, *l, *c)
-                            .is_none_or(|at| !imports.iter().any(|(s, e)| *s <= at && at < *e))
-                    })
-                    .collect()
-            } else {
-                positions.clone()
-            };
-            let changed = requalify(&current, (&kept, &by_others), &name, &prefix);
-            let mut text = changed.text;
-            let reaches = reaches || !by_others.is_empty();
-            if !reaches && !changed.is_imported {
-                let (left, dropped) = drop_private_import(&text, &name);
-                text = left;
-                for note in dropped {
-                    imports.push(format!("{}: {note}", display(root, path)));
-                }
-            }
-            // Only a file that still spells the name on its own needs to import it; one where
-            // every use was path-qualified now names the new module inline and needs nothing.
-            let has_name = imports_name(&text, &name) || defines(&text, &name);
-            if changed.bare > 0 && !has_name {
-                let use_line = format!("use {prefix}::{name};");
-                text = add_import(&text, &use_line);
-                imports.push(format!("{}: added `{use_line}`", display(root, path)));
-            }
-            rewritten.insert(path.clone(), text);
+    };
+    let checked = super::check::checked(&job, &mut written, apply).await?;
+    let mut diagnostics: Vec<String> = Vec::new();
+    for problem in written.problems {
+        if !diagnostics.contains(&problem) {
+            diagnostics.push(problem);
         }
     }
-
-    if let Some(moved) = &shown {
-        let followed = moved.follow(&mut rewritten, by_old);
-        for (path, line) in followed.added {
-            // The private import that the file has just got became this line.
-            let own = line.strip_prefix("pub ").unwrap_or(&line);
-            let text = rewritten.get(&path).map_or("", String::as_str);
-            if !text.lines().any(|it| it.trim() == own) {
-                let own = format!("{}: added `{own}`", display(root, &path));
-                imports.retain(|it| *it != own);
-            }
-            imports.push(format!("{}: added `{line}`", display(root, &path)));
-        }
-        for path in followed.lost {
-            imports.push(format!(
-                "{}: a star showed `{name}` to others and no longer does, as nothing can name it in {}",
-                display(root, &path),
-                display(root, target)
-            ));
-        }
+    // What the move itself knows tells more than what the compiler makes of it.
+    let most = if diagnostics.is_empty() { 20 } else { 3 };
+    let more = checked.errors.len().saturating_sub(most);
+    diagnostics.extend(checked.errors.into_iter().take(most));
+    if more > 0 {
+        diagnostics.push(format!("and {more} more error(s) of the compiler"));
     }
-
-    for path in by_other_name {
-        if !rewritten.contains_key(&path) && !callers.contains(&path) {
-            callers.push(path);
-        }
-    }
-
-    // Declare the module last to preserve import positions.
-    if let Some(parent) = &new_module_parent {
-        let public = rust_syntax::public(&source_text, decl_start, edition);
-        plan.declare(&mut rewritten, target, public)?;
-        created = Some((display(root, target), display(root, parent)));
-    }
-
-    let (diagnostics, unchecked) = plan
-        .check(&budget, remote, root, &rewritten, callers, apply)
-        .await?;
-
+    let new_path = match &written.module {
+        Some(module) => module.absolute(),
+        None if written.had_by.is_some() => String::new(),
+        None => format!("{}::{}", to_module.absolute(), job.name),
+    };
     let mut result = Move {
-        symbol: name.clone(),
+        symbol: job.name.clone(),
         root: root.to_path_buf(),
         from: display(root, file),
         from_module: from_module.absolute(),
         to: display(root, target),
-        to_module: to_module.absolute(),
-        new_path: if extracted_inline_mod {
-            to_module.absolute()
-        } else {
-            format!("{}::{name}", to_module.absolute())
-        },
-        moved_lines: item.lines().count(),
+        to_module: written.module.unwrap_or(to_module).absolute(),
+        new_path,
+        moved_lines: written.item.lines().count(),
         // A file that has the item from a module that still shows it was checked, and stays.
-        rewritten: rewritten
+        rewritten: written
+            .texts
             .into_iter()
             .filter(|(p, t)| !std::fs::read_to_string(p).is_ok_and(|it| it == *t))
             .map(|(p, t)| (p.to_string_lossy().into_owned(), t))
             .collect(),
-        imports,
-        left_alone,
-        unmatched,
+        imports: written.notes,
+        left_alone: Vec::new(),
+        unmatched: written.unmatched,
         diagnostics,
-        unchecked,
+        unchecked: checked.unchecked,
         applied: false,
-        created,
+        created: written.created,
+        others: written.others,
+        had_by: written.had_by,
     };
-    super::glob_help::finish(&source_text, &mut result, apply, force)?;
+    if apply {
+        result.write(force)?;
+    }
     Ok(result)
+}
+
+/// Refuses a place that is not the name of an item: the index can be behind the file, and what stands
+/// in the body or in the call of a macro is none.
+pub(crate) fn ensure_named(
+    root: &Path,
+    file: &Path,
+    (line, col): (u32, u32),
+    symbol: &str,
+) -> Result<()> {
+    let name = symbol.rsplit("::").next().unwrap_or(symbol);
+    let name = name.trim().trim_start_matches("r#");
+    let text = rust_syntax::read(file)?;
+    let edition = rust_syntax::edition(file);
+    let there = rust_syntax::declaration_span_at(&text, (line, col), edition);
+    let plain = |it: &str| it.trim_start_matches("r#") == name;
+    let called = display(root, file);
+    if matches!(&there, Some(((found, ..), true)) if plain(found)) {
+        return Ok(());
+    }
+    let at = crate::signature::offset_of(&text, line, col);
+    let at = at.filter(|at| crate::signature::names_at(&text, *at, name));
+    if let Some(call) = at.and_then(|at| rust_syntax::call_at(&text, at, edition)) {
+        anyhow::bail!(
+            "`{name}` at {called}:{line} is made by `{call}! {{ .. }}`, and is no item that can move on \
+             its own; nothing was written. Move the whole call by hand"
+        );
+    }
+    match there {
+        Some(((around, ..), false)) => {
+            anyhow::ensure!(
+                at.is_some(),
+                "`{name}` is not at {called}:{line}:{col} any more; nothing was written. The index is \
+                 behind the file, ask again in half a minute"
+            );
+            anyhow::bail!(
+                "`{name}` at {called}:{line} stands inside of `{around}`, and is no item that can \
+                 move on its own; nothing was written"
+            )
+        }
+        _ => anyhow::bail!(
+            "no item `{name}` is at {called}:{line}:{col}; nothing was written. The index can be behind \
+             the file, ask again in half a minute"
+        ),
+    }
+}
+
+/// The name of the declaration at `line:col`, with its first line, without its attributes, and its
+/// last one.
+fn declaration(
+    symbols: &serde_json::Value,
+    text: &str,
+    (line, col): (u32, u32),
+    edition: Edition,
+) -> Result<(String, u32, u32)> {
+    // The outline is the analyzer's view of the file; the text is read from disk just now. When
+    // the two disagree (an earlier move left the analyzer's positions behind) the syntax wins.
+    let there = rust_syntax::declaration_span_at(text, (line, col), edition);
+    let known = span_at(symbols, line).filter(|(name, start, _)| {
+        rust_syntax::item_at(text, *start, Some(name), edition).is_some()
+    });
+    match there {
+        Some((found, true)) => Ok(found),
+        there => known
+            .or_else(|| there.map(|(found, _)| found))
+            .with_context(|| format!("no declaration at line {line}")),
+    }
+}
+
+/// A `mod x;` line declares a module whose code is in its own file; cutting the line would move
+/// nothing of it (#188).
+fn ensure_no_module_line(text: &str, name: &str, start: u32, end: u32) -> Result<()> {
+    let declaration = format!("mod {name};");
+    let lines = text.lines().skip(start.saturating_sub(1) as usize);
+    let mut lines = lines.take((end + 1).saturating_sub(start) as usize);
+    anyhow::ensure!(
+        !lines.any(|it| it.trim_end().ends_with(&declaration)),
+        "`{name}` is a module with its own file; move the module with `code_move_module` \
+         (`prod-code move-module <its file> --to <new file>`)"
+    );
+    Ok(())
 }
