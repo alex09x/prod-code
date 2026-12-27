@@ -62,6 +62,10 @@ async fn simultaneous_new_engines_load_only_while_memory_lasts() {
         .await
         .expect("a loaded engine is used whatever the memory");
     assert_eq!(warm.active_sessions.load(Ordering::Relaxed), 1);
+
+    manager.unload_under(Path::new("/srv/ws")).await;
+    let reserved = manager.admission().reserved_bytes();
+    assert_eq!(reserved, 0, "an engine that is gone holds no memory");
 }
 
 /// A new engine that finds no room unloads the least recently used engine that has been

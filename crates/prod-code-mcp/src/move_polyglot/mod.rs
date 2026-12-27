@@ -17,13 +17,17 @@
 
 pub mod callers;
 pub mod decl;
+mod edits;
+mod entries;
 pub mod execute;
+mod finish;
 pub mod go_imports;
 pub mod go_refs;
 pub mod header;
 pub mod imports;
-mod python_dependencies;
-mod python_header;
+pub(crate) mod js;
+mod new_folder;
+pub(crate) mod py;
 pub mod specifiers;
 mod swift_extension;
 mod swift_member;

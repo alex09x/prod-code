@@ -127,8 +127,11 @@ impl<'a> EngineProjects<'a> {
         if existing_file || proposed_file {
             dir = dir.parent().map(Path::to_path_buf).unwrap_or(dir);
         }
-        let file_dir = dir.clone();
         let own_language = file.as_deref().and_then(engine_for_file);
+        let file_dir = match own_language {
+            Some("python") => outside_of_packages(&canonical_root, &dir),
+            _ => dir.clone(),
+        };
 
         while dir.starts_with(&canonical_root) && dir != canonical_root {
             if !is_in_dependency_dir(&dir)
@@ -172,7 +175,10 @@ impl<'a> EngineProjects<'a> {
         // Python script in a Rust repository), is served by its own language's engine rooted at
         // its directory, not by the root's analyzer, which has no answer for it (#247). A file at
         // the root itself stays with the root: its engine cannot be keyed apart from the root's.
+        // A checkout of Python without a project file is one project: `shop/a.py` names `shop.b`.
+        let is_whole = own_language == Some("python") && root_engine.is_none();
         if !is_in_dependency_dir(&file_dir)
+            && !is_whole
             && let Some(own) = file.as_deref().and_then(engine_for_file)
             && Some(own) != root_engine
             && !matches!(own, "markdown" | "yaml" | "toml" | "json" | "html" | "css")
@@ -191,6 +197,17 @@ impl<'a> EngineProjects<'a> {
         }
         (None, root_engine)
     }
+}
+
+/// The folder in which the names of the packages around `dir` start: `python` for
+/// `python/shop/util`. When that is the root of the checkout, which has a project of another
+/// language, the outermost package below it.
+fn outside_of_packages(root: &Path, dir: &Path) -> PathBuf {
+    let above = dir.ancestors().take_while(|it| *it != root);
+    let is_package = |it: &&Path| it.join("__init__.py").is_file();
+    let outermost = above.take_while(is_package).last();
+    let outside = outermost.and_then(Path::parent).filter(|it| *it != root);
+    outside.or(outermost).unwrap_or(dir).to_path_buf()
 }
 
 /// The checkout a local file outside `root` belongs to: the nearest ancestor that is a git

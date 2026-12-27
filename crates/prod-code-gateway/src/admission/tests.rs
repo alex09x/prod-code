@@ -191,6 +191,21 @@ fn a_refusal_says_capacity_and_how_to_go_on() {
     }
 }
 
+/// Thirty short projects held 30 GiB for two minutes each, and the node refused the next one with
+/// two thirds of its memory free.
+#[tokio::test]
+async fn a_reservation_ends_with_its_engine() {
+    let probe = scripted_probe(vec![host(10, 100)]);
+    let admission = Arc::new(Admission::with_probe(probe, 1024, LOAD_SETTLE));
+    let settling = admission.try_reserve("python").unwrap().settle();
+    let other = admission.try_reserve("rust").unwrap().settle();
+    assert_eq!(admission.reserved_bytes(), 2 * GIB);
+    drop(settling);
+    assert_eq!(admission.reserved_bytes(), GIB, "the other one still loads");
+    drop(other);
+    assert_eq!(admission.reserved_bytes(), 0);
+}
+
 /// A reservation outlives its load by the settle time, and is then returned by a timer,
 /// not by a poll.
 #[tokio::test]
@@ -200,10 +215,7 @@ async fn a_reservation_is_returned_after_its_load_settles() {
         1024,
         Duration::from_millis(100),
     ));
-    admission
-        .try_reserve("rust")
-        .unwrap()
-        .release_after_settling();
+    let settling = admission.try_reserve("rust").unwrap().settle();
     assert_eq!(
         admission.reserved_bytes(),
         GIB,
@@ -211,15 +223,10 @@ async fn a_reservation_is_returned_after_its_load_settles() {
     );
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(admission.reserved_bytes(), 0);
-    admission
-        .try_reserve("rust")
-        .unwrap()
-        .release_after_settling();
+    drop(settling);
+    assert_eq!(admission.reserved_bytes(), 0, "returned once");
     let unbounded = Arc::new(Admission::unbounded());
-    unbounded
-        .try_reserve("rust")
-        .unwrap()
-        .release_after_settling();
+    let _settling = unbounded.try_reserve("rust").unwrap().settle();
     assert_eq!(
         unbounded.reserved_bytes(),
         0,

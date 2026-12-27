@@ -11,47 +11,21 @@ use super::*;
 
 #[test]
 fn coverage_wrapper_names_and_serialization() {
-    for (text, wrapper, name, json, assist) in [
-        (
-            " OPTIONAL ",
-            Wrapper::Option,
-            "Option",
-            "\"option\"",
-            "wrap_return_type_in_option",
-        ),
-        (
-            "Expected",
-            Wrapper::Result,
-            "Result",
-            "\"result\"",
-            "wrap_return_type_in_result",
-        ),
-        (
-            "future",
-            Wrapper::Promise,
-            "Promise",
-            "\"promise\"",
-            "wrap_return_type_in_option",
-        ),
-        (
-            "PTR",
-            Wrapper::Pointer,
-            "Pointer",
-            "\"pointer\"",
-            "wrap_return_type_in_option",
-        ),
+    for (text, wrapper, name, json) in [
+        (" OPTIONAL ", Wrapper::Option, "Option", "\"option\""),
+        ("Expected", Wrapper::Result, "Result", "\"result\""),
+        ("future", Wrapper::Promise, "Promise", "\"promise\""),
+        ("PTR", Wrapper::Pointer, "Pointer", "\"pointer\""),
         (
             " Box<T> ",
             Wrapper::Custom("Box<T>".into()),
             "Box<T>",
             "\"Box<T>\"",
-            "wrap_return_type_in_option",
         ),
     ] {
         assert_eq!(Wrapper::parse(text).unwrap(), wrapper);
         assert_eq!(wrapper.name(), name);
         assert_eq!(serde_json::to_string(&wrapper).unwrap(), json);
-        assert_eq!(wrapper.assist_id(), assist);
     }
     assert_eq!(
         Wrapper::parse(" ").unwrap_err().to_string(),

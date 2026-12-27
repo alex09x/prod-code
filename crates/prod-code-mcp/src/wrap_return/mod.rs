@@ -10,11 +10,10 @@
 
 //! Wrapping what a function returns in `Option`, `Result`, `Promise`, or `Pointer`, with callers.
 //!
-//! rust-analyzer's `wrap_return_type_in_option` / `wrap_return_type_in_result` rewrite the
-//! signature and every value the function returns for Rust, touching no caller. Here, for Rust:
-//! a caller that itself returns an `Option` (or a `Result`) gets `?` after the call; any other
-//! caller cannot, and is reported with its line, because turning a `None` or an error into
-//! something else there is a decision, not a rewrite.
+//! For Rust the signature and every value that the function returns are rewritten by the syntax
+//! tree. A caller that itself returns an `Option` (or a `Result`) gets `?` after the call, and so
+//! does a call of the function in itself. Any other caller cannot, and is reported with its line:
+//! it has to decide what becomes of a `None` or an error.
 //!
 //! Across TypeScript/JavaScript, Python, C++, Swift, and Go:
 //! - TypeScript/JavaScript: supports `promise` (`Promise<T>`, adding `async` to declaration,

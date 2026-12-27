@@ -82,11 +82,11 @@ impl SharedWorkspace {
                 .await
                 .context("engine load semaphore closed")?;
             let started = prod_code_engine_generic::GenericLspEngine::spawn(&root, config).await;
-            reservation.release_after_settling();
             let started =
                 Arc::new(started.with_context(|| {
                     format!("private {engine} validation server failed to start")
                 })?);
+            this.validation_settles(reservation);
             if engine == "swift" {
                 wait_for_swift_build_settings(&started, &root).await;
             }
@@ -112,6 +112,7 @@ impl SharedWorkspace {
             backend: None,
             generic_validation: Mutex::new(None),
             generic_validation_loaded: AtomicBool::new(false),
+            settling: Default::default(),
             generic_validation_session: Arc::clone(&self.generic_validation_session),
             engine_load_semaphore: Arc::clone(&self.engine_load_semaphore),
             base_workspace: None,

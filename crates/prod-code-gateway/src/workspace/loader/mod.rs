@@ -91,7 +91,7 @@ pub(crate) async fn lead(
         .unwrap_or_else(|err| Err(anyhow::anyhow!("the workspace load panicked: {err}")));
     match loaded {
         Ok((ws, reservation)) => {
-            reservation.release_after_settling();
+            ws.settles(reservation);
             let mut guard = manager.workspaces.write().await;
             let can_install = match guard.get(&key) {
                 Some(LoadState::Loading(t)) => t.same_channel(&tx),

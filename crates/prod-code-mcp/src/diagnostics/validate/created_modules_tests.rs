@@ -87,11 +87,13 @@ async fn a_module_the_proposal_creates_is_found() {
     let wrong = json!([
         {"file": "/node/w/shop/cart.py", "severity": "error", "rule": "reportCallIssue",
          "message": "Argument missing for parameter \"c\"", "range": range(4, 11, 24)},
+        {"file": "/node/w/shop/cart.py", "severity": "warning", "message": "about the file"},
         {"file": "/node/w/shop/elsewhere.py", "severity": "error", "message": "not asked for",
          "range": range(0, 0, 1)},
     ]);
     let (reports, _) = validate("shop/prices.py", pyright(wrong)).await;
     assert_eq!((reports[0].errors, reports[1].errors), (1, 0));
+    assert_eq!((reports[0].items[1].line, reports[0].items[1].col), (1, 1));
     let item = &reports[0].items[0];
     assert_eq!(item.code.as_deref(), Some("reportCallIssue"));
     assert_eq!((item.line, item.col), (5, 12));
@@ -103,6 +105,8 @@ async fn an_import_that_cannot_be_checked_again_is_no_verdict() {
     for shadow in [
         json!({"error": "no overlay on this node"}),
         json!({"exit_code": 127, "output": "sh: pyright: not found"}),
+        // Only its end came back.
+        json!({"exit_code": 1, "output": "{\"file\": \"cart.py\"}]}", "output_len": 64 << 20}),
         json!({"exit_code": 0, "output": "{\"generalDiagnostics\": [], \"summary\": {\"filesAnalyzed\": 0}}"}),
     ] {
         let (reports, asked) = validate("shop/prices.py", shadow).await;

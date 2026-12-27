@@ -20,9 +20,8 @@ use std::sync::Arc;
 
 impl SessionView {
     pub(crate) fn session_server(&self) -> Option<&Arc<GenericLspEngine>> {
-        self.private_ridx
-            .get()
-            .or(self.workspace.generic_engine.as_ref())
+        let private = self.private_ridx.get().map(|it| &it.server);
+        private.or(self.workspace.generic_engine.as_ref())
     }
 
     pub(crate) async fn prepare_rust_message(
@@ -87,9 +86,7 @@ impl SessionView {
                             GenericLspEngine::spawn(&self.workspace.root, server.config.clone())
                                 .await?,
                         );
-                        if let Some(reservation) = reservation {
-                            reservation.release_after_settling();
-                        }
+                        let settling = reservation.map(|it| it.settle());
                         server.copy_session_to(self.session_id, &private).await?;
                         server.close_session(self.session_id).await?;
                         let mut registered = self
@@ -99,7 +96,10 @@ impl SessionView {
                             .unwrap_or_else(|e| e.into_inner());
                         registered.retain(|server| server.strong_count() > 0);
                         registered.push(Arc::downgrade(&private));
-                        Ok::<_, anyhow::Error>(private)
+                        Ok::<_, anyhow::Error>(super::session::PrivateServer {
+                            server: private,
+                            _settling: settling.unwrap_or_default(),
+                        })
                     })
                     .await?;
             }

@@ -12,11 +12,11 @@ use anyhow::{Context, Result};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard as StdMutexGuard, Weak};
-use tokio::process::Child;
 use tokio::sync::{RwLock, oneshot};
 
 use crate::config::HEALTH_PROBE_ID_PREFIX;
 use crate::engine::GenericLspEngine;
+use crate::server_process::ServerProcess;
 
 pub(crate) struct HealthProbeTask(pub(crate) tokio::task::JoinHandle<()>);
 
@@ -78,13 +78,13 @@ pub(crate) struct ProbeState {
 pub(crate) struct PendingRequest {
     pub(crate) id: u64,
     pub(crate) pending: Arc<StdMutex<HashMap<u64, oneshot::Sender<serde_json::Value>>>>,
-    pub(crate) child: Arc<StdMutex<Child>>,
+    pub(crate) child: Arc<StdMutex<ServerProcess>>,
     pub(crate) is_alive: Arc<AtomicBool>,
     pub(crate) frame_written: bool,
 }
 
 pub(crate) struct FrameWrite {
-    pub(crate) child: Weak<StdMutex<Child>>,
+    pub(crate) child: Weak<StdMutex<ServerProcess>>,
     pub(crate) pending: Weak<StdMutex<HashMap<u64, oneshot::Sender<serde_json::Value>>>>,
     pub(crate) is_alive: Weak<AtomicBool>,
     pub(crate) started: bool,
@@ -197,7 +197,7 @@ pub(crate) fn valid_health_response(response: &serde_json::Value, id: &str) -> b
 }
 
 pub(crate) async fn retire_health_generation(
-    child: &Weak<StdMutex<Child>>,
+    child: &Weak<StdMutex<ServerProcess>>,
     pending: &Weak<StdMutex<HashMap<u64, oneshot::Sender<serde_json::Value>>>>,
     health_pending: &Weak<StdMutex<Option<HealthProbePending>>>,
     is_alive: &Weak<AtomicBool>,

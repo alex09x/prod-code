@@ -108,8 +108,8 @@ pub async fn handle_handshake(
             })
             .ok()
     {
-        // Held until the server's memory shows in what the host reports.
-        reservation.release_after_settling();
+        // Held until the server's memory shows in what the host reports, or the editor leaves.
+        let _settling = reservation.settle();
         framed
             .send(WireMessage::HandshakeResponse(HandshakeResponse {
                 protocol_version,

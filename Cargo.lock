@@ -2239,6 +2239,8 @@ dependencies = [
  "tokio-util",
  "toml",
  "tracing",
+ "tree-sitter",
+ "tree-sitter-python",
  "unicode-ident",
  "url",
 ]

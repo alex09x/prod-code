@@ -13,9 +13,10 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, ChildStderr, ChildStdin};
+use tokio::process::{ChildStderr, ChildStdin};
 use tokio::sync::{Mutex, oneshot};
 
+use crate::server_process::ServerProcess;
 use crate::types::{FrameWrite, lock_unpoisoned};
 
 #[cfg(test)]
@@ -71,7 +72,7 @@ pub(crate) async fn write_frame_until(
     val: &serde_json::Value,
     deadline: tokio::time::Instant,
     method: &str,
-    child: &Weak<StdMutex<Child>>,
+    child: &Weak<StdMutex<ServerProcess>>,
     pending: &Weak<StdMutex<HashMap<u64, oneshot::Sender<serde_json::Value>>>>,
     is_alive: &Weak<AtomicBool>,
 ) -> Result<()> {

@@ -16,6 +16,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::shared::SharedWorkspace;
 
+/// A server that one session has for itself.
+pub(crate) struct PrivateServer {
+    pub server: Arc<prod_code_engine_generic::GenericLspEngine>,
+    /// What is held for it until it has settled.
+    pub _settling: crate::admission::Settling,
+}
+
 pub struct SessionView {
     pub session_id: u64,
     pub worktree_root: PathBuf,
@@ -25,7 +32,7 @@ pub struct SessionView {
     /// The loaded workspace the session is counted against, for idle eviction.
     pub accounted: Arc<SharedWorkspace>,
     pub is_single_owner: Arc<AtomicBool>,
-    pub(crate) private_ridx: tokio::sync::OnceCell<Arc<prod_code_engine_generic::GenericLspEngine>>,
+    pub(crate) private_ridx: tokio::sync::OnceCell<PrivateServer>,
     /// Learns of the files that this session's client changes.
     pub(crate) search: Option<crate::search::SearchIndexes>,
     pub(crate) validation_guard: Option<tokio::sync::OwnedMutexGuard<()>>,

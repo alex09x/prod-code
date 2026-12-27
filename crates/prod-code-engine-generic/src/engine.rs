@@ -17,12 +17,13 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
-use tokio::process::{Child, ChildStdin, Command};
+use tokio::process::{ChildStdin, Command};
 use tokio::sync::{Mutex, RwLock, broadcast, oneshot};
 
 use crate::config::GenericLspConfig;
 use crate::diagnostics::{Published, Sent};
 use crate::reader::{spawn_reader_loop, spawn_stderr_reader};
+use crate::server_process::ServerProcess;
 use crate::types::{
     DocumentLifecycle, HealthProbePending, HealthProbeTask, ProbeState, lock_unpoisoned,
 };
@@ -67,7 +68,7 @@ pub struct GenericLspEngine {
     pub(crate) next_probe_id: Arc<AtomicU64>,
     pub(crate) health_probe_pending: Arc<StdMutex<Option<HealthProbePending>>>,
     pub(crate) _health_probe: Option<HealthProbeTask>,
-    pub(crate) _child: Arc<StdMutex<Child>>,
+    pub(crate) _child: Arc<StdMutex<ServerProcess>>,
     pub(crate) exit_details: Arc<StdMutex<Option<String>>>,
     pub(crate) stderr_tail: Arc<StdMutex<VecDeque<String>>>,
     pub(crate) stderr_done: tokio::sync::watch::Receiver<bool>,
@@ -97,7 +98,6 @@ impl GenericLspEngine {
         );
 
         let mut cmd = Command::new(&config.command);
-        cmd.kill_on_drop(true);
         cmd.args(&config.args)
             .current_dir(&work_dir)
             .stdin(Stdio::piped())
@@ -111,7 +111,7 @@ impl GenericLspEngine {
 
         let mut attempts = 0;
         let mut child = loop {
-            match cmd.spawn() {
+            match ServerProcess::spawn(&mut cmd) {
                 Ok(child) => break child,
                 Err(err) if err.raw_os_error() == Some(26) && attempts < 10 => {
                     attempts += 1;
@@ -129,14 +129,12 @@ impl GenericLspEngine {
         };
 
         let stdin = child
-            .stdin
-            .take()
+            .take_stdin()
             .context("Failed to open child stdin for generic LSP")?;
         let stdout = child
-            .stdout
-            .take()
+            .take_stdout()
             .context("Failed to open child stdout for generic LSP")?;
-        let stderr = child.stderr.take();
+        let stderr = child.take_stderr();
         let stderr_tail = Arc::new(StdMutex::new(VecDeque::<String>::with_capacity(32)));
         let stderr_tail_writer = Arc::clone(&stderr_tail);
         let (stderr_done_tx, stderr_done) = tokio::sync::watch::channel(false);
@@ -184,7 +182,7 @@ impl GenericLspEngine {
             Arc::clone(&last_activity),
             workspace_root.to_path_buf(),
             Arc::clone(&apply_edit_waiter),
-            Arc::clone(&stdin_arc),
+            Arc::downgrade(&stdin_arc),
             auto_reply_timeout,
             Arc::downgrade(&child),
             Arc::clone(&is_alive),

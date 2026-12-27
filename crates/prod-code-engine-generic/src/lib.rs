@@ -21,6 +21,7 @@ pub mod lsp;
 pub mod probe;
 pub mod reader;
 pub mod ridx;
+mod server_process;
 pub mod types;
 
 #[cfg(test)]

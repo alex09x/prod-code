@@ -184,6 +184,7 @@ def execute():
 async fn test_move_python_decorated_class() {
     let ws = Workspace::new(&[
         ("Cargo.toml", CARGO_TOML),
+        ("pkg/__init__.py", ""),
         (
             "pkg/models.py",
             r#"@dataclass

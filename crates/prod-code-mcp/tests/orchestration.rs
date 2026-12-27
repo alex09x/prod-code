@@ -2518,13 +2518,13 @@ async fn a_field_that_cannot_be_extracted_is_refused_and_a_full_pattern_blocks_t
 }
 
 const COUNT: &str = "pub fn count(n: u32) -> u32 {\n    if n == 0 {\n        return 0;\n    }\n    count(n - 1) + 1\n}\n\npub fn twice() -> Option<u32> {\n    Some(count(2) * 2)\n}\n";
-const COUNT_WRAPPED: &str = "pub fn count(n: u32) -> Option<u32> {\n    if n == 0 {\n        return Some(0);\n    }\n    Some(count(n - 1) + 1)\n}\n\npub fn twice() -> Option<u32> {\n    Some(count(2) * 2)\n}\n";
+const COUNT_WRAPPED: &str = "pub fn count(n: u32) -> Option<u32> {\n    if n == 0 {\n        return Some(0);\n    }\n    Some(count(n - 1)? + 1)\n}\n\npub fn twice() -> Option<u32> {\n    Some(count(2)? * 2)\n}\n";
 
-/// Wrapping a return type, end to end: rust-analyzer's assist rewrites the declaration, a caller
-/// in another file that returns `Option` gets `?`, so does one later in the same file (whose
-/// position the assist moved), the recursive call inside the function is left for a person, and a
-/// caller that returns a plain `u32` blocks the write until `force`. The recursive call is a
-/// reference the plan did not rewrite, so even a forced write is refused while it remains (#446).
+/// Wrapping a return type, end to end: the declaration is rewritten, a caller in another file that
+/// returns `Option` gets `?`, so do one later in the same file, whose position has moved, and the
+/// call of the function in itself. A caller that returns a plain `u32` blocks the write until
+/// `force`. The function as a value is a reference that the plan did not rewrite, so even a forced
+/// write is refused while it remains (#446).
 #[tokio::test]
 async fn wrapping_a_return_type_propagates_where_callers_can_and_names_the_rest() {
     let ws = workspace();
@@ -2536,15 +2536,14 @@ async fn wrapping_a_return_type_propagates_where_callers_can_and_names_the_rest(
     );
     write(&ws, "src/lib.rs", "pub mod app;\npub mod count;\n");
     let count = write(&ws, "src/count.rs", COUNT);
-    let app_source = "use crate::count::count;\n\npub fn more() -> Option<u32> {\n    Some(count(3) + 1)\n}\n\npub fn total() -> u32 {\n    count(4)\n}\n";
+    let app_source = "use crate::count::count;\n\npub fn more() -> Option<u32> {\n    Some(count(3) + 1)\n}\n\npub fn total() -> u32 {\n    count(4)\n}\n\npub const COUNT: fn(u32) -> u32 = count;\n";
     let app = write(&ws, "src/app.rs", app_source);
     commit(&ws);
 
     let (c, a) = (count.clone(), app.clone());
     let remote = scripted_gateway(Arc::new(move |method, _params| match method {
-        "prodCode/applyAssist" => answers::whole_file(&c, COUNT, COUNT_WRAPPED),
         "textDocument/references" => {
-            locations_in(&[(&c, &[(5, 5), (9, 10)]), (&a, &[(4, 10), (8, 5)])])
+            locations_in(&[(&c, &[(5, 5), (9, 10)]), (&a, &[(4, 10), (8, 5), (11, 35)])])
         }
         "textDocument/diagnostic" => answers::no_diagnostics(),
         _ => serde_json::Value::Null,
@@ -2574,13 +2573,13 @@ async fn wrapping_a_return_type_propagates_where_callers_can_and_names_the_rest(
         (done.was.as_str(), done.now.as_str()),
         ("u32", "Option<u32>")
     );
-    assert_eq!(done.propagated, 2, "twice() and more()");
+    assert_eq!(done.propagated, 3, "twice(), more() and count()");
     assert_eq!(done.blocked.len(), 1, "{:?}", done.blocked);
     assert!(
         done.blocked[0].contains("src/app.rs:8:5") && done.blocked[0].contains("returns `u32`")
     );
     assert_eq!(done.unmatched.len(), 1, "{:?}", done.unmatched);
-    assert!(done.unmatched[0].contains("inside `count` itself"));
+    assert!(done.unmatched[0].contains("a function used as a value"));
     let new_count = done
         .rewritten
         .iter()
@@ -2588,11 +2587,7 @@ async fn wrapping_a_return_type_propagates_where_callers_can_and_names_the_rest(
         .unwrap()
         .1
         .clone();
-    assert!(new_count.contains("Some(count(2)? * 2)"), "{new_count}");
-    assert!(
-        new_count.contains("pub fn count(n: u32) -> Option<u32>"),
-        "{new_count}"
-    );
+    assert_eq!(new_count, COUNT_WRAPPED);
     let new_app = done
         .rewritten
         .iter()
@@ -2621,7 +2616,7 @@ async fn wrapping_a_return_type_propagates_where_callers_can_and_names_the_rest(
     let text = format!("{err:#}");
     assert!(
         text.contains("1 reference(s) to `count` were not rewritten")
-            && text.contains("inside `count` itself")
+            && text.contains("a function used as a value")
             && text.contains("nothing was written"),
         "{text}"
     );

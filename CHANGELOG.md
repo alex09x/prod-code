@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Changed
+- `code_move` in Python, TypeScript and JavaScript works on the syntax tree, and plays through the order in which the files load each other before anything is written. Before, it looked at single lines that begin with `import` or `from`, and asked the type checker, which runs no code.
+
+### Fixed
+- `code_move` in these languages follows the imports and re-exports that it used to break or refuse: `from .a import take`, a package below `src/`, a list over several lines, `take as pull`, `export { take } from "./a"` and a path that ends in `.js`. Uses by the module (`a.take()`), aliases from `tsconfig.json` and `package.json`, packages of a workspace and scripts in Vue, Svelte, Astro and HTML files follow too. The item takes along the imports that it needs and its entry in `__all__`.
+- A move after which the program would stop while it loads is refused, with the file, the name and the file that is loaded first. `code_move` wrote such moves with "0 errors", and the program ended with "cannot import name" or "Cannot access 'x' before initialization".
+- `code_move` refuses a move when a name in the item means another thing in the new file, for example a `LIMIT` with another value or a function of the file's own called `open`. The item computed something else, and nothing told so.
+- An item in Python that others know without an import of it keeps working: a route, a command, a signal receiver, a table of a database, a fixture or a hook of pytest. The old file imports it from the new one, because nobody else would load that.
+- The answer of `code_move` names what it leaves as it is although it can mean the item: a name in a text, in a notebook or in `pyproject.toml`, `importlib.import_module`, `getattr(a, name)`, and a file that does something while it loads and is loaded by others now, or no longer. It also says when `python shop/a.py` would no longer find its modules, and when a route is registered before another one now.
+- A file that shows all of the old module, with `pub use a::*` in Rust, `export * from "./a"` or `from .a import *`, goes on showing the item that has moved. The library lost the name, and nothing told so.
+- `code_move` takes a name that is declared several times at the top of one script, as with overloads or a type beside a function. It called the name ambiguous.
+- A move in these languages is no longer refused for an error that the file had before in a line that the move changes.
+- A Python checkout without a project file is one project for the language server. Each folder was one of its own, and `shop.b` could not be resolved in `shop/a.py`. Beside another language, the project starts in the folder where the names of the packages do.
+- A Python server ends when its project is closed. `basedpyright-langserver` is a script that runs the server below itself, and the gateway killed only the script. The server went on running with about 150 MB of memory and three open pipes until the gateway was restarted; one node had 36 of them with 4.7 GB. The gateway starts each server in a process group of its own now and kills the whole group.
+- A node no longer refuses an analyzer because of others that have ended. It holds 1 GiB for each new one until two minutes after the start, and it gave that back only then, also when the analyzer was gone long before. About thirty short projects or worktrees within two minutes made a node with most of its memory free answer "no memory for a new python engine", with "29 load(s) in flight". The memory is free again as soon as the analyzer ends.
+- `code_wrap_return` with `result` works for Rust. It failed for every function: with callers there was "no code action", and without them "no `_` error type to fill in". The values are wrapped by the syntax tree now, also for `option` and an envelope type, and a call of the function in itself gets its `?` too.
+
 ## v0.9.0
 
 ### Changed

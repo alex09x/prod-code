@@ -11,7 +11,7 @@
 //! Data types, shortfall reporting, and memory measurement primitives.
 
 use prod_code_protocol::MEMORY_PRESSURE_USED;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::Admission;
@@ -58,16 +58,43 @@ pub struct Reservation {
 
 impl Reservation {
     /// Keeps the reservation for the settle time after its load, then returns it, on a timer
-    /// rather than by polling. Needs a Tokio runtime.
-    pub fn release_after_settling(self) {
-        let settle = self.admission.settle;
-        if settle.is_zero() {
-            return;
+    /// rather than by polling. It is returned earlier when the engine ends, with what holds the
+    /// [`Settling`]. Needs a Tokio runtime.
+    pub fn settle(self) -> Settling {
+        let time = self.admission.settle;
+        if time.is_zero() {
+            return Settling::default();
         }
+        let held = Arc::new(Mutex::new(Some(self)));
+        let settled = Arc::downgrade(&held);
         tokio::spawn(async move {
-            tokio::time::sleep(settle).await;
-            drop(self);
+            tokio::time::sleep(time).await;
+            if let Some(held) = settled.upgrade() {
+                release(&held);
+            }
         });
+        Settling(Some(held))
+    }
+}
+
+type Held = Mutex<Option<Reservation>>;
+
+fn release(held: &Held) {
+    let reservation = held.lock().unwrap_or_else(|e| e.into_inner()).take();
+    drop(reservation);
+}
+
+/// The memory of an engine that has loaded and still grows. It belongs to the engine: what is held
+/// for one that has ended refuses the next ones for nothing.
+#[derive(Default)]
+#[must_use = "the memory is given back as soon as this is dropped"]
+pub struct Settling(Option<Arc<Held>>);
+
+impl Drop for Settling {
+    fn drop(&mut self) {
+        if let Some(held) = &self.0 {
+            release(held);
+        }
     }
 }
 

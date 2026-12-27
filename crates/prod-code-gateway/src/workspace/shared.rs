@@ -38,6 +38,8 @@ pub struct SharedWorkspace {
     /// A full retained-document generation is dropped and replaced as one unit.
     pub(crate) generic_validation: Mutex<Option<Arc<prod_code_engine_generic::GenericLspEngine>>>,
     pub(crate) generic_validation_loaded: AtomicBool,
+    /// What is held for the engine while it settles, and for that of the validations.
+    pub(super) settling: std::sync::Mutex<[crate::admission::Settling; 2]>,
     /// A generic server has one process-wide document state. Validation sessions use it one
     /// at a time so parallel proposals cannot replace each other's overlays.
     pub generic_validation_session: Arc<tokio::sync::Mutex<()>>,
@@ -162,6 +164,7 @@ impl SharedWorkspace {
             backend,
             generic_validation: Mutex::new(None),
             generic_validation_loaded: AtomicBool::new(false),
+            settling: Default::default(),
             generic_validation_session: Arc::default(),
             engine_load_semaphore,
             base_workspace,
@@ -173,6 +176,16 @@ impl SharedWorkspace {
             server_files,
             build_scripts_allowed,
         }
+    }
+
+    /// Holds the memory of the engine until it has settled, or is unloaded.
+    pub(crate) fn settles(&self, reservation: crate::admission::Reservation) {
+        self.settling.lock().unwrap_or_else(|e| e.into_inner())[0] = reservation.settle();
+    }
+
+    /// The same for the engine of the validations, in place of that of the one before.
+    pub(crate) fn validation_settles(&self, reservation: crate::admission::Reservation) {
+        self.settling.lock().unwrap_or_else(|e| e.into_inner())[1] = reservation.settle();
     }
 
     /// Broadcasts a rebalance redirect request to all active sessions of this workspace.

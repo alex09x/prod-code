@@ -7179,7 +7179,7 @@ async fn python_move_keeps_module_header_before_inserted_import() {
     .await
     .expect("move should succeed");
     let result = std::fs::read_to_string(ws.path("src/example.py")).unwrap();
-    assert!(result.starts_with("#!/usr/bin/env python3\n# coding: utf-8\n\"\"\"Example module.\"\"\"\nfrom __future__ import annotations\nfrom src.extracted import helper\n"), "{result}");
+    assert!(result.starts_with("#!/usr/bin/env python3\n# coding: utf-8\n\"\"\"Example module.\"\"\"\nfrom __future__ import annotations\n\nfrom extracted import helper\n"), "{result}");
     assert!(result.contains("value = helper()"), "{result}");
     let parsed = std::process::Command::new("python3")
         .args([
@@ -7197,7 +7197,7 @@ async fn python_move_keeps_module_header_before_inserted_import() {
 }
 
 #[tokio::test]
-async fn python_move_refuses_uncarried_module_level_dependencies() {
+async fn python_move_imports_what_the_item_needs_of_its_old_module() {
     let ws = Workspace::new(&[
         (
             "src/example.py",
@@ -7206,7 +7206,7 @@ async fn python_move_refuses_uncarried_module_level_dependencies() {
         ("src/extracted.py", ""),
     ]);
     let remote = scripted_gateway(Arc::new(|_, _| serde_json::Value::Null)).await;
-    let error = execute_tool(
+    execute_tool(
         remote,
         &ws.root(),
         "code_move",
@@ -7215,21 +7215,18 @@ async fn python_move_refuses_uncarried_module_level_dependencies() {
             "line": 5,
             "character": 5,
             "to": "src/extracted.py",
-            "apply": false
+            "apply": true
         }),
     )
     .await
-    .expect_err("the unsupported dependency boundary should refuse an invalid move");
-    let text = format!("{error:#}");
-    assert!(
-        text.contains("module-level declarations not carried"),
-        "{text}"
-    );
-    assert!(text.contains("LIMIT"), "{text}");
-    assert!(text.contains("helper"), "{text}");
+    .expect("the old module does not need the item, so the new one can load it");
     assert_eq!(
-        std::fs::read_to_string(ws.path("src/example.py")).unwrap(),
-        "LIMIT = 10\ndef helper(x):\n    return x + 1\ndef entry(x):\n    return helper(x) + LIMIT\n"
+        ws.read("src/example.py"),
+        "LIMIT = 10\ndef helper(x):\n    return x + 1\n"
+    );
+    assert_eq!(
+        ws.read("src/extracted.py"),
+        "from example import LIMIT, helper\n\n\ndef entry(x):\n    return helper(x) + LIMIT\n"
     );
 }
 

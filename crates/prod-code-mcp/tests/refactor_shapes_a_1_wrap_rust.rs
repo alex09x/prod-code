@@ -9,7 +9,7 @@
  */
 
 //! The refusals and error paths of wrapping a Rust function's return type, driven through a
-//! scripted gateway standing in for rust-analyzer.
+//! scripted gateway.
 
 use prod_code_mcp::wrap_return::{Wrapper, wrap_rust, wrap_rust_ext};
 use prod_code_testkit::{ScriptedGateway, Workspace, answers};
@@ -18,9 +18,6 @@ use std::net::SocketAddr;
 
 const CARGO: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
 const COUNT: &str = "pub fn count(n: u32) -> u32 {\n    n\n}\n\npub fn twice() -> Option<u32> {\n    Some(count(2) * 2)\n}\n";
-const COUNT_OPTION: &str = "pub fn count(n: u32) -> Option<u32> {\n    Some(n)\n}\n\npub fn twice() -> Option<u32> {\n    Some(count(2) * 2)\n}\n";
-const COUNT_RESULT: &str = "pub fn count(n: u32) -> Result<u32, _> {\n    Ok(n)\n}\n\npub fn twice() -> Option<u32> {\n    Some(count(2) * 2)\n}\n";
-const COUNT_RESULT_NO_HOLE: &str = "pub fn count(n: u32) -> Result<u32, E> {\n    Ok(n)\n}\n";
 const OTHER: &str = "pub fn other() {}\n";
 const NOTHING: &str = "pub fn nothing() {\n}\n";
 const ALREADY: &str = "pub fn done() -> Option<u32> {\n    None\n}\n";
@@ -39,9 +36,8 @@ fn workspace() -> Workspace {
     ])
 }
 
-async fn gateway(assist: Value, refs: Value) -> SocketAddr {
+async fn gateway(refs: Value) -> SocketAddr {
     ScriptedGateway::start(move |method, _params| match method {
-        "prodCode/applyAssist" => assist.clone(),
         "textDocument/references" => refs.clone(),
         "textDocument/diagnostic" => answers::no_diagnostics(),
         _ => Value::Null,
@@ -58,11 +54,7 @@ fn none() -> Value {
 async fn wrapping_by_symbol_adds_question_marks_at_propagating_callers() {
     let ws = workspace();
     let count = ws.path("src/count.rs");
-    let remote = gateway(
-        answers::whole_file(&count, COUNT, COUNT_OPTION),
-        answers::locations(&count, &[(6, 10)]),
-    )
-    .await;
+    let remote = gateway(answers::locations(&count, &[(6, 10)])).await;
     let done = wrap_rust(
         remote,
         &ws.root(),
@@ -99,7 +91,7 @@ async fn wrapping_by_symbol_adds_question_marks_at_propagating_callers() {
 async fn result_wrapping_fills_in_the_error_type() {
     let ws = workspace();
     let count = ws.path("src/count.rs");
-    let remote = gateway(answers::whole_file(&count, COUNT, COUNT_RESULT), none()).await;
+    let remote = gateway(none()).await;
     let done = wrap_rust(
         remote,
         &ws.root(),
@@ -125,7 +117,7 @@ async fn result_wrapping_fills_in_the_error_type() {
 async fn custom_envelope_with_a_placeholder_names_the_wrapped_type() {
     let ws = workspace();
     let count = ws.path("src/count.rs");
-    let remote = gateway(Value::Null, none()).await;
+    let remote = gateway(none()).await;
     let done = wrap_rust_ext(
         remote,
         &ws.root(),
@@ -153,11 +145,7 @@ async fn custom_envelope_with_a_placeholder_names_the_wrapped_type() {
 async fn references_the_file_does_not_confirm_are_reported() {
     let ws = workspace();
     let count = ws.path("src/count.rs");
-    let remote = gateway(
-        answers::whole_file(&count, COUNT, COUNT_OPTION),
-        answers::locations(&count, &[(99, 1), (2, 5)]),
-    )
-    .await;
+    let remote = gateway(answers::locations(&count, &[(99, 1), (2, 5)])).await;
     let done = wrap_rust(
         remote,
         &ws.root(),
@@ -189,20 +177,9 @@ async fn references_the_file_does_not_confirm_are_reported() {
 #[tokio::test]
 async fn wrapping_refusals_name_the_reason() {
     let ws = workspace();
-    let count = ws.path("src/count.rs");
-    let assist_ok = || answers::whole_file(&count, COUNT, COUNT_OPTION);
-    // (file, symbol, line, col, wrapper, error, assist answer, expected message)
+    // (file, symbol, line, col, wrapper, error, expected message)
     #[allow(clippy::type_complexity)]
-    let cases: Vec<(
-        &str,
-        Option<&str>,
-        u32,
-        u32,
-        Wrapper,
-        Option<&str>,
-        Value,
-        &str,
-    )> = vec![
+    let cases: Vec<(&str, Option<&str>, u32, u32, Wrapper, Option<&str>, &str)> = vec![
         (
             "src/count.rs",
             None,
@@ -210,7 +187,6 @@ async fn wrapping_refusals_name_the_reason() {
             0,
             Wrapper::Option,
             None,
-            assist_ok(),
             "provide either line and character or symbol",
         ),
         (
@@ -220,7 +196,6 @@ async fn wrapping_refusals_name_the_reason() {
             0,
             Wrapper::Option,
             None,
-            assist_ok(),
             "function `missing` not found in",
         ),
         (
@@ -230,7 +205,6 @@ async fn wrapping_refusals_name_the_reason() {
             1,
             Wrapper::Option,
             None,
-            assist_ok(),
             "the position is not inside the file",
         ),
         (
@@ -240,7 +214,6 @@ async fn wrapping_refusals_name_the_reason() {
             1,
             Wrapper::Option,
             None,
-            assist_ok(),
             "the position is not the name of a function declaration",
         ),
         (
@@ -250,7 +223,6 @@ async fn wrapping_refusals_name_the_reason() {
             0,
             Wrapper::Option,
             None,
-            assist_ok(),
             "`nothing` returns `()` implicitly; declare `-> ()` first if that is what is meant",
         ),
         (
@@ -260,7 +232,6 @@ async fn wrapping_refusals_name_the_reason() {
             0,
             Wrapper::Option,
             None,
-            assist_ok(),
             "`done` already returns a `Option`",
         ),
         (
@@ -270,7 +241,6 @@ async fn wrapping_refusals_name_the_reason() {
             0,
             Wrapper::Promise,
             None,
-            assist_ok(),
             "Rust wrap_return supports `option`, `result`, or a custom envelope type",
         ),
         (
@@ -280,7 +250,6 @@ async fn wrapping_refusals_name_the_reason() {
             0,
             Wrapper::Result,
             None,
-            assist_ok(),
             "pass `error`: the type a `Result` fails with, such as `anyhow::Error`",
         ),
         (
@@ -290,48 +259,11 @@ async fn wrapping_refusals_name_the_reason() {
             0,
             Wrapper::Result,
             Some("  "),
-            assist_ok(),
             "pass `error`",
         ),
-        (
-            "src/count.rs",
-            Some("count"),
-            0,
-            0,
-            Wrapper::Option,
-            None,
-            answers::failure("no assist here"),
-            "rust-analyzer does not wrap the return type of `count` here",
-        ),
-        (
-            "src/count.rs",
-            Some("count"),
-            0,
-            0,
-            Wrapper::Option,
-            None,
-            answers::whole_file(
-                &ws.path("src/other.rs"),
-                OTHER,
-                "pub fn other() -> u8 { 1 }\n",
-            ),
-            "the assist did not rewrite the declaring file",
-        ),
-        (
-            "src/count.rs",
-            Some("count"),
-            0,
-            0,
-            Wrapper::Result,
-            Some("E2"),
-            answers::whole_file(&count, COUNT, COUNT_RESULT_NO_HOLE),
-            "the wrapped signature has no `_` error type to fill in",
-        ),
     ];
-    for (idx, (rel, symbol, line, col, wrapper, error, assist, message)) in
-        cases.into_iter().enumerate()
-    {
-        let remote = gateway(assist, none()).await;
+    let remote = gateway(none()).await;
+    for (idx, (rel, symbol, line, col, wrapper, error, message)) in cases.into_iter().enumerate() {
         let err = wrap_rust(
             remote,
             &ws.root(),

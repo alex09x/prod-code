@@ -14,7 +14,7 @@ use crate::parameter_object::Language;
 
 use super::callers::{rewrite_caller_imports, rewrite_caller_imports_checked};
 
-use Language::{C, Cpp, Go, Python, Swift, TypeScript};
+use Language::{C, Cpp, Go, Swift};
 
 fn rewrite(
     lang: Language,
@@ -31,92 +31,6 @@ fn rewrite(
         Path::new("/w"),
         lang,
     )
-}
-
-#[test]
-fn typescript_caller_table() {
-    let (caller, source, target) = ("/w/src/caller.ts", "/w/src/a.ts", "/w/src/b.ts");
-    #[allow(clippy::type_complexity)]
-    let cases: &[(&str, &str, Option<(&str, &str)>)] = &[
-        (
-            "Foo",
-            "import { Foo } from \"./a\";\nFoo();\n",
-            Some((
-                "import { Foo } from \"./b\";\nFoo();\n",
-                "rewrote import to `./b`",
-            )),
-        ),
-        (
-            "Foo",
-            "import { Foo, Bar } from \"./a\";\nFoo(); Bar();\n",
-            Some((
-                "import { Bar } from \"./a\";\nimport { Foo } from \"./b\";\nFoo(); Bar();\n",
-                "imported `Foo` from `./b`",
-            )),
-        ),
-        // It has the word from somewhere else, as `Foo` of an object.
-        ("Foo", "Foo();\n", None),
-        ("Foo", "map.Foo();\n", None),
-        ("Foo", "const x = 1;\n", None),
-        ("Foo", "import { Foo } from \"./b\";\nFoo();\n", None),
-        // identifiers that contain the source module name survive the rewrite
-        (
-            "Data",
-            "import { Data } from \"./a\";\nData();\n",
-            Some((
-                "import { Data } from \"./b\";\nData();\n",
-                "rewrote import to `./b`",
-            )),
-        ),
-    ];
-    for (idx, (decl, text, expected)) in cases.iter().enumerate() {
-        let got = rewrite(TypeScript, (caller, text), decl, (source, target));
-        let want = expected.map(|(a, b)| (a.to_string(), b.to_string()));
-        assert_eq!(got, want, "case {idx}");
-    }
-    let got = rewrite(
-        TypeScript,
-        ("/w/src/x/c.ts", "import { Foo } from \"../a\";\nFoo();"),
-        "Foo",
-        (source, "/w/lib/b.ts"),
-    );
-    assert_eq!(
-        got,
-        Some((
-            "import { Foo } from \"../../lib/b\";\nFoo();".to_string(),
-            "rewrote import to `../../lib/b`".to_string()
-        ))
-    );
-}
-
-#[test]
-fn python_caller_table() {
-    let caller = "/w/pkg/c.py";
-    let files = ("/w/pkg/a.py", "/w/pkg/b.py");
-    #[allow(clippy::type_complexity)]
-    let cases: &[(&str, &str, Option<(&str, &str)>)] = &[
-        (
-            "foo",
-            "from pkg.a import foo\nfoo()\n",
-            Some(("from pkg.b import foo\nfoo()\n", "from pkg.b import foo")),
-        ),
-        (
-            "foo",
-            "from pkg.a import foo, bar\nfoo()",
-            Some((
-                "from pkg.a import bar\nfrom pkg.b import foo\nfoo()",
-                "from pkg.b import foo",
-            )),
-        ),
-        ("foo", "from pkg.a import bar\n", None),
-        ("foo", "import pkg.a\npkg.a.foo()\n", None),
-        ("foo", "from pkg.ab import foo\nfoo()\n", None),
-    ];
-    for (idx, (decl, text, expected)) in cases.iter().enumerate() {
-        let got = rewrite(Python, (caller, text), decl, files);
-        let want = expected.map(|(a, b)| (a.to_string(), b.to_string()));
-        assert_eq!(got, want, "case {idx}");
-    }
 }
 
 #[test]
