@@ -65,6 +65,24 @@ fn the_anchor_is_not_looked_for_above_the_checkout() {
     assert_eq!(representative_source_file(&checkout), None);
 }
 
+/// Without a `.git` the search for a directory with a project in it went up to `/`, and read
+/// `/usr/src` whole on the way.
+#[test]
+fn a_project_beside_a_directory_without_git_is_not_looked_for() {
+    let above = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = above.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("beside/Cargo.toml", "[package]\nname = \"beside\"\n");
+    write("loose/src/lib.rs", "pub struct Other;\n");
+    let loose = above.path().join("loose");
+    assert_eq!(representative_source_file(&loose), None);
+    write("loose/tool/Cargo.toml", "[package]\nname = \"tool\"\n");
+    assert!(representative_source_file(&loose).is_some());
+}
+
 /// The kept answers are the ones `engine_project` gives for each file on its own.
 #[test]
 fn shared_lookups_place_every_file_as_a_single_one_does() {

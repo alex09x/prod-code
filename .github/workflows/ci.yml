@@ -162,7 +162,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/test-tools.tgz" -C "$HOME" go/bin/gopls
       - name: Provision real-server test prerequisites
         if: matrix.kind != 'doc' && matrix.package != 'prod-code-protocol'
-        # Installs system packages and the Rust 1.100.0 toolchain, about 40 s per shard. A hang
+        # Installs system packages and the Rust 1.101.0 toolchain, about 40 s per shard. A hang
         # fails here instead of holding the shard for the job's whole time limit.
         timeout-minutes: 15
         run: bash scripts/ci/provision-test-tools.sh
