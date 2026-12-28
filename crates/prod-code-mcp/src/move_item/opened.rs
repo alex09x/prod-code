@@ -16,9 +16,9 @@ use super::execute::{Job, Written};
 use super::item::display;
 use super::needs::Closed;
 use super::ownership::Owner;
-use super::rust_syntax::{behind_remark, unwrapped};
+use super::rust_syntax::{Condition, behind_remark, condition_of, unwrapped};
 use super::visibility::{self, for_module};
-use super::world::{MACRO, Named, World, conditions};
+use super::world::{MACRO, Named, conditions};
 use ra_ap_syntax::ast::{self, HasName};
 use ra_ap_syntax::{AstNode, Edition};
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,6 +44,19 @@ pub(super) fn for_the_item(job: &Job, closed: &[Closed], written: &mut Written) 
     open(job, (&all, &why, false), written);
 }
 
+/// Lets each of these modules have what is `closed` to it, and name the way there.
+pub(super) fn for_users(job: &Job, closed: &[(Closed, Owner)], written: &mut Written) {
+    for (it, user) in closed {
+        let mut owner = user.clone();
+        owner.module.segments = it.module.clone();
+        let notes = way_to(job, &mut written.texts, &owner, &[user]);
+        written.notes.extend(notes);
+        let why = format!("`{}` uses it", user.module.absolute());
+        let how = (&BTreeSet::from([it]), why.as_str(), Some(user));
+        open_for(job, how, written);
+    }
+}
+
 /// Lets all of the crate have what is `closed`. True when something of it was not open.
 pub(super) fn opened_to_all(
     job: &Job,
@@ -59,13 +72,29 @@ fn open(
     (all, why, is_for_all): (&BTreeSet<&Closed>, &str, bool),
     written: &mut Written,
 ) -> bool {
-    let (from, to) = (&job.plan.from[0], &job.plan.to[0]);
+    let user = (!is_for_all).then_some(&job.plan.to[0]);
+    open_for(job, (all, why, user), written)
+}
+
+/// The same for the module of `user`, or for all of the crate.
+fn open_for(
+    job: &Job,
+    (all, why, user): (&BTreeSet<&Closed>, &str, Option<&Owner>),
+    written: &mut Written,
+) -> bool {
+    let is_for_all = user.is_none();
+    let to = user.unwrap_or(&job.plan.to[0]);
+    let mut own = job.plan.from.iter();
+    let from = own.find(|it| it.identity == to.identity);
+    let from = from.unwrap_or(&job.plan.from[0]);
     let mut has_any = false;
     for it in all {
-        let world = World::new(&job.plan.graph, written.texts.clone(), &job.plan.added);
+        let world = job.plan.after(&written.texts);
         let there = world.places(&to.identity, &to.module.segments);
         if it.kinds == MACRO {
-            has_any |= shown(job, it, &world, written);
+            for from in &job.plan.from {
+                has_any |= shown(job, (from, it), written);
+            }
             continue;
         }
         let word = match is_for_all {
@@ -127,14 +156,20 @@ pub(super) fn seen(job: &Job, written: &mut Written) {
     for it in &items {
         let mut owner = job.plan.from[0].clone();
         owner.module.segments = it.module.clone();
-        let owners = [owner];
+        // What moves with its module was in another one.
+        let world = job.plan.after(&written.texts);
+        let home = world.places(&owner.identity, &it.module).into_iter().next();
+        let was = home.map(|at| job.plan.was_module(&at.file.owner.file, &it.module));
+        let mut old = owner.clone();
+        old.module.segments = was.unwrap_or_else(|| it.module.clone());
+        let (from, to) = ([old], [owner]);
         let shape = Shape {
             kinds: it.kinds,
             ..Shape::default()
         };
         let callers = Callers {
-            from: &owners,
-            to: &owners,
+            from: &from,
+            to: &to,
             name: &it.name,
             ..super::whole::callers(job, (shape, &[]), None)
         };
@@ -154,7 +189,7 @@ pub(super) fn seen(job: &Job, written: &mut Written) {
 /// Tells of the files that see a function or a field now which is open to them, and had another one of
 /// its name before: that of a trait, or of what is behind `Deref`.
 fn meant(job: &Job, written: &mut Written) {
-    let world = World::new(&job.plan.graph, written.texts.clone(), &job.plan.added);
+    let world = job.plan.after(&written.texts);
     let own = world
         .nodes()
         .filter(|it| it.scope.start == 0 && it.identity == job.plan.from[0].identity);
@@ -220,19 +255,43 @@ fn has_other(text: &str, edition: Edition, (of, function): (&str, Option<&String
 }
 
 /// Gives a macro of `macro_rules!` a path, with `pub(crate) use five;` below it.
-fn shown(job: &Job, it: &Closed, world: &World, written: &mut Written) -> bool {
+fn shown(job: &Job, (from, it): (&Owner, &Closed), written: &mut Written) -> bool {
     let mut is_any = false;
-    for place in world.places(&job.plan.from[0].identity, &it.module) {
+    let world = job.plan.after(&written.texts);
+    let places = world.places(&from.identity, &it.module);
+    for place in places {
+        let mut uses = place
+            .scope()
+            .uses
+            .iter()
+            .filter(|one| one.visibility.is_some());
+        if uses.any(|one| one.parts.len() == 1 && one.parts[0] == it.name) {
+            continue;
+        }
         let items = place.scope().items.iter();
         let own = items.filter(|one| one.name == it.name && one.is_by_order());
         let own: Vec<&Named> = own.collect();
         let file = place.file.owner.file.clone();
         let mut text = world.text(&file).unwrap_or_default().to_string();
         let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        for one in own.iter().rev() {
+        let of = |it: &Named| {
+            let own: Vec<String> = conditions(&it.attributes).cloned().collect();
+            condition_of(&own)
+        };
+        for (at, one) in own.iter().enumerate().rev() {
+            // A later one of the name takes its place, in the builds that have that.
+            let later = own[at + 1..].iter();
+            let later = later.fold(Condition::False, |all, it| all.or(&of(it)));
+            let left = of(one).and(&later.not());
+            if left.implies(&Condition::False) {
+                continue;
+            }
             // The one for some builds is there for these alone.
             let when = conditions(&one.attributes).map(|it| format!("{it}{ending}"));
-            let when: String = when.collect();
+            let when: String = match of(one).implies(&left) || !left.is_plain() {
+                true => when.collect(),
+                false => format!("#[cfg({left})]{ending}"),
+            };
             let line = format!("{ending}{when}pub(crate) use {};", it.name);
             text.insert_str(behind_remark(&text, one.span.end), &line);
         }
@@ -241,11 +300,14 @@ fn shown(job: &Job, it: &Closed, world: &World, written: &mut Written) -> bool {
         }
         is_any = true;
         written.opened.insert(it.name.clone());
+        let why = match &job.plan.later {
+            Some(_) => "other modules import the macro by that".to_string(),
+            None => format!("the item calls the macro in {}", job.called(job.target)),
+        };
         written.notes.push(format!(
-            "{}: added `pub(crate) use {};`: the item calls the macro in {}",
+            "{}: added `pub(crate) use {};`: {why}",
             job.called(&file),
-            it.name,
-            job.called(job.target)
+            it.name
         ));
         written.texts.insert(file, text);
     }
@@ -300,7 +362,7 @@ pub(super) fn way_to(job: &Job, texts: &mut Texts, owner: &Owner, users: &[&Owne
             .map(|it| for_module(&path[..end], &it.module.segments));
         let is_near = words.all(|it| it == "pub(super)");
         let word = if is_near { "pub(super)" } else { "pub(crate)" };
-        let world = World::new(&job.plan.graph, texts.clone(), &job.plan.added);
+        let world = job.plan.after(texts);
         let places = near.iter().flat_map(|it| {
             let places = world.places(&it.identity, &it.module.segments).into_iter();
             places.filter(|place| place.file.owner.file == it.file)

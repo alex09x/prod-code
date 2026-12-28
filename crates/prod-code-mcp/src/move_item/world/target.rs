@@ -36,6 +36,16 @@ impl Target {
         }
     }
 
+    /// The crate that has it, when that is one of the checkout.
+    pub fn krate(&self) -> Option<&str> {
+        match self {
+            Target::Item(place, _) | Target::Variant(place, ..) | Target::Module(place) => {
+                Some(place.krate())
+            }
+            Target::Other(_) => None,
+        }
+    }
+
     /// Whether the other one is the same. Of several macros with one name in a module it is that which
     /// stands before the code.
     pub fn is(&self, other: &Self) -> bool {
@@ -54,7 +64,8 @@ impl Target {
                 let item = &place.scope().items[*index];
                 let name = &item.name;
                 match () {
-                    () if item.is_exported() => format!("{} crate::{name}", place.krate()),
+                    // The root can have one of its own by that name.
+                    () if item.is_exported() => format!("{} crate::{name}!", place.krate()),
                     // A module that the graph does not have yet.
                     () if item.is_module => {
                         format!("{} {}::{name}::", place.krate(), place.path())
@@ -73,6 +84,21 @@ impl Target {
                 rest.next()
                     .map_or(path.clone(), |it| format!("::std::{it}"))
             }
+        }
+    }
+
+    /// The same with the number of a macro of `macro_rules!` among those of its name in the module. Each
+    /// of them hides the ones before it.
+    pub fn numbered(&self) -> String {
+        let (key, place) = (self.key(), self.item().filter(|it| it.is_by_order()));
+        let (Some(own), Target::Item(home, index)) = (place, self) else {
+            return key;
+        };
+        let above = home.scope().items[..*index].iter();
+        let same = above.filter(|it| it.is_by_order() && it.name == own.name);
+        match same.count() {
+            0 => key,
+            count => format!("{key}#{count}"),
         }
     }
 

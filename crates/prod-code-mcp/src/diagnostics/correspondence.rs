@@ -130,7 +130,8 @@ pub(super) fn unchanged_lines(before: &str, after: &str) -> Vec<Option<u32>> {
 }
 
 /// The same for texts that are too long: each change is looked at with the lines around it, and what
-/// is further away keeps its place between the changes.
+/// is further away keeps its place between the changes. Many changes near each other make a part that is
+/// too long again, and get fewer lines around them.
 fn partners_by_parts(old: &[&str], new: &[&str], margin: usize) -> Vec<Option<u32>> {
     let mut mapped = vec![None; new.len()];
     let mut parts: Vec<(Range<usize>, Range<usize>)> = Vec::new();
@@ -155,8 +156,11 @@ fn partners_by_parts(old: &[&str], new: &[&str], margin: usize) -> Vec<Option<u3
         }
     }
     for (from, to) in parts {
-        let own = partners(&old[from.clone()], &new[to.clone()]);
-        let own = own.unwrap_or_else(|| vec![None; to.len()]);
+        let (one, other) = (&old[from.clone()], &new[to.clone()]);
+        let own = partners(one, other).unwrap_or_else(|| match margin / 4 {
+            0 => vec![None; to.len()],
+            less => partners_by_parts(one, other, less),
+        });
         for (at, line) in to.zip(own) {
             mapped[at] = line.map(|it| it + from.start as u32);
         }
@@ -300,6 +304,28 @@ mod tests {
         }
         // The two new ones, and those that all functions have beside the one that is gone.
         assert!(found.iter().filter(|it| it.is_none()).count() <= 4);
+    }
+
+    /// The path of a module in forty examples of a file with 2,000 lines made all of its errors new ones.
+    #[test]
+    fn many_changes_in_a_long_text_leave_the_lines_between_them() {
+        let old = functions(500);
+        let mut new = old.clone();
+        for at in (0..old.len()).step_by(50).rev() {
+            new.splice(
+                at + 1..at + 2,
+                ["    let x = 2;", "    let y = 3;"].map(String::from),
+            );
+        }
+        let (before, after) = (old.join("\n"), new.join("\n"));
+        let found = unchanged_lines(&before, &after);
+        for (at, line) in after.lines().enumerate() {
+            if let Some(from) = found[at] {
+                assert_eq!(&old[from as usize - 1], line);
+            } else {
+                assert!(!line.starts_with("fn f"), "{at}: {line}");
+            }
+        }
     }
 
     #[test]

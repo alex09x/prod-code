@@ -329,13 +329,30 @@ impl World<'_> {
     pub fn has_other(&self, owner: &Owner, name: &str, kinds: u8) -> bool {
         let places = self.places(&owner.identity, &owner.module.segments);
         let mut own = places.iter().filter(|it| it.file.owner.file == owner.file);
-        own.any(|it| {
-            let items = it.scope().items.iter();
+        own.any(|place| {
+            let items = place.scope().items.iter();
             let same = items.filter(|it| it.name == name && it.kinds & kinds != 0);
+            let same: Vec<&Named> = same.collect();
+            // `mod imp;` can stand there once for each of two features, and is one module.
+            let has_file = |it: &&&Named| place.file.text[it.span.clone()].ends_with(';');
+            let is_one = same.iter().filter(has_file).all(|it| it.is_module)
+                && same.iter().filter(has_file).count() == same.len()
+                && {
+                    let below = [place.module(), &[name.to_string()]].concat();
+                    let all = self.places(place.krate(), &below).into_iter();
+                    let files = all.map(|it| it.file.owner.file.clone());
+                    files.collect::<BTreeSet<PathBuf>>().len() == 1
+                };
             // `pub(crate) use five;` is the macro itself.
             let is_itself = |it: &Use| it.parts.len() == 1 && it.parts[0] == name;
-            let mut uses = it.scope().uses.iter().filter(|it| !is_itself(it));
-            same.count() > 1 || uses.any(|it| it.local.as_deref() == Some(name))
+            // `pub use pending::pending;` brings a function, and nothing for the module `pending`.
+            let is_apart = |it: &Use| {
+                let leads = |kinds: u8| self.follow(place, &it.parts, it.is_global, kinds);
+                leads(kinds).is_empty() && !leads(u8::MAX).is_empty()
+            };
+            let uses = place.scope().uses.iter();
+            let mut uses = uses.filter(|it| it.local.as_deref() == Some(name) && !is_itself(it));
+            (same.len() > 1 && !is_one) || uses.any(|it| !is_apart(it))
         })
     }
 

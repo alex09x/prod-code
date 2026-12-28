@@ -174,7 +174,7 @@ async fn a_module_with_tests_and_an_image_moves() {
 }
 
 /// `force` writes what could not be checked, and what leads to the old place is known without a
-/// server.
+/// server. No crate has the file `src/old.rs`, which nobody changes.
 #[tokio::test]
 async fn a_move_that_was_not_checked_needs_force() {
     let ws = Workspace::new(&[
@@ -187,6 +187,7 @@ async fn a_move_that_was_not_checked_needs_force() {
         ("src/a/b/mod.rs", "pub const VALUE: u8 = 7;\n"),
         ("src/a/b/help.txt", "help\n"),
         ("src/c.rs", ""),
+        ("src/old.rs", "#[path = \"a/b/mod.rs\"]\nmod b;\n"),
     ]);
     let failed = |_: &str, _: &[String]| answers::failure("the server is gone");
     let remote = gateway(json!([]), Vec::new(), failed).await;
@@ -202,12 +203,14 @@ async fn a_move_that_was_not_checked_needs_force() {
         "{unchecked}"
     );
     assert!(
-        left.ends_with("which moves to src/c/b/help.txt (src/a/mod.rs:1:24)"),
+        left.ends_with("which moves to src/c/b/mod.rs (src/old.rs:2:5)"),
         "{left}"
     );
     assert!(plan.write(false).is_err() && from.is_file());
     plan.write(true).unwrap();
     assert!(ws.path("src/c/b/help.txt").is_file() && !ws.path("src/a/b").exists());
+    let help = "pub const HELP: &str = include_str!(\"../c/b/help.txt\");\n";
+    assert_eq!(ws.read("src/a/mod.rs"), help);
 }
 
 /// The import kept its old path in the braces, and the move was refused for the import that it no
@@ -254,7 +257,7 @@ async fn an_import_that_gives_an_item_another_name_moves_with_it() {
     assert!(moved.applied, "{moved:?}");
     let importer = ws.read("src/x.rs");
     assert!(
-        importer.contains("use crate::b::end as a_end;"),
+        importer.contains("use super::b::end as a_end;"),
         "{importer}"
     );
     assert!(
@@ -306,7 +309,7 @@ async fn a_re_export_of_an_item_stays_one() {
     assert!(moved.applied, "{moved:?}");
     assert!(
         ws.read("src/lib.rs").contains(
-            "pub use a::start;\npub use crate::b::end;\n\npub fn one() -> u8 {\n    end()\n}\n\n\
+            "pub use a::start;\npub use b::end;\n\npub fn one() -> u8 {\n    end()\n}\n\n\
              pub mod prelude {\n    pub use super::a::*;\n    pub use crate::b::end;\n}\n"
         ),
         "{}",

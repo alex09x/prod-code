@@ -50,17 +50,69 @@ pub(crate) fn is_never(conditions: &[String]) -> bool {
 }
 
 /// The `conditions` without those that the others say already, or what is `known` there:
-/// `any(unix, windows)` beside `unix`.
+/// `any(unix, windows)` beside `unix`. Beside `not(unix)` it is `windows`.
 pub(crate) fn without_implied(conditions: Vec<String>, known: &[String]) -> Vec<String> {
     let mut left = conditions;
     let mut at = 0;
     while at < left.len() {
         let one = left.remove(at);
-        let others = [known, left.as_slice()].concat();
-        if !of(&others).implies(&of(std::slice::from_ref(&one))) {
-            left.insert(at, one);
+        let others = of(&[known, left.as_slice()].concat());
+        let own = of(std::slice::from_ref(&one));
+        if !others.implies(&own) {
+            let rest = match one.starts_with("#[cfg(") {
+                true => given(own.clone(), &others),
+                false => own.clone(),
+            };
+            let is_shorter = rest != own && rest.is_plain() && rest != Condition::False;
+            left.insert(
+                at,
+                if is_shorter {
+                    format!("#[cfg({rest})]")
+                } else {
+                    one
+                },
+            );
             at += 1;
         }
     }
     left
+}
+
+/// What is left to ask for where `known` is there: `any(all(not(unix), fast), wide)` is `wide` beside
+/// `unix`.
+fn given(one: Condition, known: &Condition) -> Condition {
+    if known.implies(&one) {
+        return Condition::True;
+    }
+    if are_apart(&one, known) {
+        return Condition::False;
+    }
+    match one {
+        Condition::Any(all) => {
+            let all = all.into_iter().map(|it| given(it, known));
+            all.fold(Condition::False, |any, it| any.or(&it))
+        }
+        Condition::All(all) => {
+            let all = all.into_iter().map(|it| given(it, known));
+            all.fold(Condition::True, |all, it| all.and(&it))
+        }
+        it => it,
+    }
+}
+
+/// The conditions of what is there under those of the one or of the other.
+pub(crate) fn either(one: &[String], other: &[String]) -> Vec<String> {
+    let common = one.iter().filter(|it| other.contains(it));
+    let common: Vec<String> = common.cloned().collect();
+    let rest = |all: &[String]| {
+        let own = all.iter().filter(|it| !common.contains(it));
+        of(&own.cloned().collect::<Vec<_>>())
+    };
+    match rest(one).or(&rest(other)) {
+        Condition::True => common,
+        any => {
+            let any = format!("#[cfg({any})]");
+            [common.as_slice(), &[any]].concat()
+        }
+    }
 }

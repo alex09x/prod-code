@@ -89,7 +89,7 @@ fn is_of_file(comment: &str) -> bool {
 }
 
 /// The comment about the rights at the head of a file, with the end of its last line.
-pub(super) fn notice(text: &str) -> Option<String> {
+pub(crate) fn notice(text: &str) -> Option<String> {
     let text = super::rust_syntax::without_mark(text);
     let start = match text.starts_with("#!") && !text.starts_with("#![") {
         true => text.find('\n').map_or(text.len(), |it| it + 1),

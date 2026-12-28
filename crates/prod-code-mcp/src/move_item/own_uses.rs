@@ -16,12 +16,12 @@ use super::needs::names;
 use super::rust_syntax::{item_at, range, unwrapped};
 use super::uses::{Imports, Position, path_start, places_of};
 use super::whole::callers;
-use super::world::World;
+use super::world::MACRO;
 use crate::move_module::{rewrite_reference, without_self_of};
 use crate::signature::position_at;
 use anyhow::Result;
 use ra_ap_syntax::{AstNode, Edition, SyntaxKind};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 /// The text of the new file without a path to the old place of the item.
@@ -31,6 +31,10 @@ pub(super) fn text(job: &Job) -> Result<String> {
     let there = job.refs.iter().filter(|(path, ..)| path == job.target);
     let mut there: Vec<Position> = there.map(|(_, line, col)| (*line, *col)).collect();
     let shape = text.contains(&job.name).then(|| shape(job)).flatten();
+    // `crate::five!` is right wherever that stands.
+    if shape.is_some_and(|it| it.is_exported) {
+        return Ok(text);
+    }
     // The analyzer does not know the code that is for other builds.
     there.extend(shape.iter().flat_map(|it| named(job, *it, &text)));
     if there.is_empty() {
@@ -39,9 +43,14 @@ pub(super) fn text(job: &Job) -> Result<String> {
     there.sort_unstable();
     there.dedup();
     let module = plan.graph.caller_spelling(&plan.to, &plan.to)?;
-    let is_constant = shape.is_some_and(|it| it.is_constant);
-    let item = (job.name.as_str(), is_constant);
-    Ok(uses_of_its_own(&text, &there, item, &module))
+    // Another macro of the name can stand before the code, and a path leads to the right one.
+    let is_macro = shape.is_some_and(|it| it.kinds == MACRO);
+    let how = match shape.is_some_and(|it| it.is_constant) {
+        _ if is_macro => Alone::Never,
+        true => Alone::InPatterns,
+        false => Alone::InCode,
+    };
+    Ok(uses_of_its_own(&text, &there, (&job.name, how), &module))
 }
 
 /// The places in the `text` of the new file that name the item by a path, or import it.
@@ -55,7 +64,7 @@ fn named(job: &Job, shape: Shape, text: &str) -> Vec<Position> {
 
 /// What the name of the item is in its old module.
 fn shape(job: &Job) -> Option<Shape> {
-    let world = World::new(&job.plan.graph, BTreeMap::new(), &[]);
+    let world = job.plan.before();
     let owner = &job.plan.from[0];
     let mut places = world
         .places(&owner.identity, &owner.module.segments)
@@ -72,6 +81,15 @@ fn shape(job: &Job) -> Option<Shape> {
     items.find(|it| it.span.end == end).map(Shape::of)
 }
 
+/// Where the file can go by the name of the item alone.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Alone {
+    Never,
+    InCode,
+    /// Also in a pattern, as with a constant.
+    InPatterns,
+}
+
 /// The text of the file that an item moves into, with the uses at `positions` that name it by its
 /// path, or import something of it or under another name: they take it from this file, which is
 /// `module`, now. An import of the plain name at the top is dropped later.
@@ -81,14 +99,17 @@ fn shape(job: &Job) -> Option<Shape> {
 pub(super) fn uses_of_its_own(
     text: &str,
     positions: &[Position],
-    (name, is_constant): (&str, bool),
+    (name, how): (&str, Alone),
     module: &str,
 ) -> String {
     let places = places_of(text, positions, name);
     let imports = Imports::of(text, &places);
     let path = format!("{module}::{name}");
     let by_path = places.iter().copied().filter(|it| !imports.has(*it));
-    let alone = alone(text, (name, is_constant), by_path);
+    let alone = match how {
+        Alone::Never => BTreeSet::new(),
+        _ => alone(text, (name, how == Alone::InPatterns), by_path),
+    };
     let mut out = text.to_string();
     // From the last one on: what is in front of a place stays as it was.
     for at in places.into_iter().rev() {
@@ -151,7 +172,7 @@ fn alone(
 
 #[cfg(test)]
 mod tests {
-    use super::uses_of_its_own;
+    use super::{Alone, uses_of_its_own};
 
     fn places(text: &str, word: &str) -> Vec<(u32, u32)> {
         let lines = text.lines().enumerate();
@@ -164,8 +185,14 @@ mod tests {
 
     #[test]
     fn the_file_that_an_item_moves_into_goes_on_from_itself() {
-        let own =
-            |text: &str| uses_of_its_own(text, &places(text, "Kind"), ("Kind", false), "crate::c");
+        let own = |text: &str| {
+            uses_of_its_own(
+                text,
+                &places(text, "Kind"),
+                ("Kind", Alone::InCode),
+                "crate::c",
+            )
+        };
         for plain in [
             "use a::Kind;\n",
             "pub use a::{Kind, Other};\n",
@@ -192,7 +219,12 @@ mod tests {
     #[test]
     fn a_variable_of_the_name_leaves_the_path_there() {
         let text = "fn f(take: u8) -> u8 { a::take(take) }\nfn g() -> u8 { a::take(1) }\nmod t { fn h() { a::take(2) } }\n";
-        let own = uses_of_its_own(text, &places(text, "take"), ("take", false), "crate::c");
+        let own = uses_of_its_own(
+            text,
+            &places(text, "take"),
+            ("take", Alone::InCode),
+            "crate::c",
+        );
         assert_eq!(
             own,
             "fn f(take: u8) -> u8 { crate::c::take(take) }\nfn g() -> u8 { take(1) }\nmod t { fn h() { crate::c::take(2) } }\n"

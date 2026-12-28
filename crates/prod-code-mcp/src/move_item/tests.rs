@@ -13,7 +13,7 @@ mod tests {
     use super::super::imports::{add_import, drop_import};
     use super::super::item::{cut, span_at, with_doc_comment};
     use super::super::module::{crate_name, declare_module, parent_module_file};
-    use super::super::own_uses::uses_of_its_own;
+    use super::super::own_uses::{Alone, uses_of_its_own};
     use super::super::types::ModulePath;
     use super::super::uses::requalify;
 
@@ -203,7 +203,7 @@ mod tests {
         );
 
         let own = |text: &str, at: (u32, u32)| {
-            uses_of_its_own(text, &[at], ("take", false), "crate::new")
+            uses_of_its_own(text, &[at], ("take", Alone::InCode), "crate::new")
         };
         assert_eq!(
             own("use a::{b, take as pull};\nfn f() { pull() }\n", (1, 12)),
@@ -231,7 +231,7 @@ mod tests {
             "fn f() { take(1) }\nmacro_rules! t {\n    () => { $crate::new::take(take) }\n}\n";
         let places = [(1, 20), (3, 24), (3, 29)];
         assert_eq!(
-            uses_of_its_own(caller, &places, ("take", false), "crate::new"),
+            uses_of_its_own(caller, &places, ("take", Alone::InCode), "crate::new"),
             its_own
         );
     }

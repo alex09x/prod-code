@@ -21,7 +21,11 @@ use std::rc::Rc;
 
 impl Graph {
     pub fn load(root: &Path, file: &Path) -> Result<Self> {
-        let disk = Disk::default();
+        Self::load_from(Disk::default(), root, file)
+    }
+
+    /// The same as the files are on `disk`.
+    pub fn load_from(disk: Disk, root: &Path, file: &Path) -> Result<Self> {
         let read = |file: &Path| {
             let text = disk.text(file);
             text.with_context(|| format!("cannot read {}", file.display()))
@@ -67,7 +71,7 @@ impl Graph {
                     ancestors.insert(key),
                     "cyclic module declarations; nothing was written"
                 );
-                if owner.file.is_file() && links.is_plain(&owner.file) {
+                if disk.has(&owner.file) && links.is_plain(&owner.file) {
                     let text = read(&owner.file)?;
                     let parts = parsed.entry((owner.file.clone(), edition));
                     let parts = parts.or_insert_with(|| {
@@ -124,11 +128,11 @@ impl Graph {
                                     let ordinary = owner.module_dir.join(format!("{name}.rs"));
                                     let directory = owner.module_dir.join(name).join("mod.rs");
                                     anyhow::ensure!(
-                                        !(ordinary.exists() && directory.exists()),
+                                        !(disk.has(&ordinary) && disk.has(&directory)),
                                         "ambiguous module files for {}; nothing was written",
                                         decl.name
                                     );
-                                    if directory.exists() {
+                                    if disk.has(&directory) {
                                         directory
                                     } else {
                                         ordinary
@@ -139,7 +143,7 @@ impl Graph {
                                     normalize(&file).starts_with(root),
                                     "module path leaves the checkout; nothing was written"
                                 );
-                                let len = if file.is_file() && links.is_plain(&file) {
+                                let len = if disk.has(&file) && links.is_plain(&file) {
                                     read(&file)?.len()
                                 } else {
                                     0

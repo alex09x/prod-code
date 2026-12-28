@@ -115,6 +115,7 @@ pub(super) async fn checked(job: &Job<'_>, written: &mut Written, apply: bool) -
     // An import that has gone or stands somewhere else can leave another one without a use.
     let mut cleaner = Cleaner::new(job);
     for _ in 0..MOST_ROUNDS {
+        cleaner.look_back(written, &found, apply).await;
         let known = written.clone();
         let cleaned = cleaner.clean(written, &found);
         tidied(job, written);
@@ -164,6 +165,7 @@ pub(super) async fn checked(job: &Job<'_>, written: &mut Written, apply: bool) -
     written.problems.extend(taken(job, &found));
     if unchecked.is_none() {
         written.notes.extend(unseen(job, written));
+        written.notes.extend(unseen_files(job, written));
     }
     let errors = found.iter().filter(|it| it.is_error);
     Ok(Checked {
@@ -203,7 +205,7 @@ fn is_worse(
 fn tidied(job: &Job, written: &mut Written) {
     for (file, text) in &mut written.texts {
         if file.extension().is_some_and(|it| it == "rs") {
-            let before = std::fs::read_to_string(file).unwrap_or_default();
+            let before = std::fs::read_to_string(job.plan.was_at(file)).unwrap_or_default();
             *text = without_braces(text, &before, job.edition);
             if before.contains("\r\n") && !text.contains("\r\n") {
                 *text = text.replace('\n', "\r\n");
@@ -223,7 +225,9 @@ async fn compiled(
     users.retain(|it| job.plan.is_checked(it) && !written.texts.contains_key(it));
     users.sort();
     users.dedup();
-    let found = job.budget.validate(job.remote, job.root, &edits, &users);
+    let moved = job.plan.moved();
+    let how = (users.as_slice(), moved.as_slice());
+    let found = job.budget.validate(job.remote, job.root, &edits, how);
     let found = match apply {
         true => found.await.map(|found| (found, None)),
         false => super::budget::preview_validation(found, Duration::from_secs(30)).await,
@@ -257,8 +261,29 @@ fn why_unchecked(error: &str) -> Option<String> {
     Some(format!("{told}, and `prod-code check` shows its errors"))
 }
 
+/// The same for each file of a module that has moved.
+fn unseen_files(job: &Job, written: &Written) -> Vec<String> {
+    let moved = job.plan.moved().into_iter();
+    let texts = moved.filter_map(|(new, _)| {
+        let text = written.texts.get(&new)?;
+        Some((new.clone(), text.clone()))
+    });
+    let notes = texts.filter_map(|(file, text)| {
+        let whole = Written {
+            item: format!("mod it {{\n{text}\n}}"),
+            ..Written::default()
+        };
+        unseen_in(job, &whole, &file)
+    });
+    notes.collect()
+}
+
 /// Tells of the code of the item that a plain build leaves out, which the compiler has not seen.
 fn unseen(job: &Job, written: &Written) -> Option<String> {
+    unseen_in(job, written, job.target)
+}
+
+fn unseen_in(job: &Job, written: &Written, file: &Path) -> Option<String> {
     let tree = parse(&written.item, job.edition);
     let build = PlainBuild::of(&job.plan.to[0]);
     let is_unseen = |it: &String| {
@@ -291,7 +316,7 @@ fn unseen(job: &Job, written: &Written) -> Option<String> {
     (!told.is_empty()).then(|| {
         format!(
             "{}: {what} for {}, and the check has seen that only if the build of the node has it",
-            job.called(job.target),
+            job.called(file),
             told.join(" and ")
         )
     })

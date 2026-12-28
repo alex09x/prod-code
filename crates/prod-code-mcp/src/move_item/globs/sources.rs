@@ -45,7 +45,7 @@ fn are_within(own: &[String], conditions: &[&String]) -> bool {
 impl Moved<'_> {
     /// The files that show others what is in a module.
     pub(super) fn sources(&self, world: &World) -> Vec<Source> {
-        let mut files: Vec<&Owner> = self.graph.nodes.iter().collect();
+        let mut files: Vec<&Owner> = self.after.nodes.iter().collect();
         files.retain(|it| it.scope.start == 0);
         files.sort_by(|one, other| one.file.cmp(&other.file));
         files.dedup_by(|one, other| one.file == other.file);
@@ -59,10 +59,10 @@ impl Moved<'_> {
 
     /// The file of `owner`. `None` for one of a crate that cannot name the two modules.
     pub(super) fn source(&self, world: &World, owner: &Owner) -> Option<Source> {
-        let owners = self.graph.owners(&owner.file, None).ok()?;
+        let owners = self.after.owners(&owner.file, None).ok()?;
         Some(Source {
-            from: self.graph.caller_spelling(&owners, self.from).ok()?,
-            to: self.graph.caller_spelling(&owners, self.to).ok()?,
+            from: self.after.caller_spelling(&owners, self.from).ok()?,
+            to: self.after.caller_spelling(&owners, self.to).ok()?,
             places: world.top(&owners[0])?.siblings(),
             file: owner.file.clone(),
         })

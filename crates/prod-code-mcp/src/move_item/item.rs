@@ -99,6 +99,31 @@ pub fn cut(text: &str, start: u32, end: u32) -> (String, String) {
     (out, item)
 }
 
+/// The lines of the item, with the call of a macro around it that has nothing else, and with the blank
+/// ones below that go with it, as one is above it too.
+pub(super) fn lines_of(job: &super::execute::Job) -> (u32, u32) {
+    let own = first_of(job.source, job.start)..first_of(job.source, job.end + 1);
+    let view = super::rust_syntax::unwrapped(job.source, job.edition);
+    let (own, _) = view.with_call(job.source, own);
+    let line = |at: usize| crate::signature::position_at(job.source, at).map(|(line, _)| line);
+    let start = line(own.start).unwrap_or(job.start).min(job.start);
+    let is_open = own.end > own.start && job.source[..own.end].ends_with('\n');
+    let end = line(own.end).map_or(job.end, |it| if is_open { it - 1 } else { it });
+    let end = end.max(job.end);
+    let lines: Vec<&str> = job.source.lines().collect();
+    let above = (start as usize).checked_sub(2).map(|it| lines[it]);
+    let is_blank = |it: &str| it.trim().is_empty();
+    // The first one of a block has none above it.
+    if !above.is_none_or(|it| is_blank(it) || it.trim_end().ends_with('{')) {
+        return (start, end);
+    }
+    let below = lines[lines.len().min(end as usize)..].iter();
+    (
+        start,
+        end + below.take_while(|it| is_blank(it)).count() as u32,
+    )
+}
+
 /// `item` appended to `text`, with exactly one blank line between them.
 pub fn append_item(text: &str, item: &str) -> String {
     let mut out = text.to_string();

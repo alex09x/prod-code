@@ -38,17 +38,17 @@ pub fn declare_module(text: &str, name: &str, public: bool) -> String {
     declare_module_in(text, name, visibility, ra_ap_syntax::Edition::CURRENT)
 }
 
-/// The same behind the `macros` of the file, for a module that has them by their places.
-pub(super) fn declare_module_behind(
+/// The same with the `lines` of a declaration, behind the `macros` of the file, for a module that has them
+/// by their places.
+pub(super) fn declare_lines_behind(
     text: &str,
-    name: &str,
-    visibility: &str,
+    lines: &str,
     macros: &[String],
     edition: ra_ap_syntax::Edition,
 ) -> String {
     use super::rust_syntax::{behind_remark, line_end, range, unwrapped};
-    let plain = declare_module_in(text, name, visibility, edition);
-    let line = format!("{visibility}mod {name};");
+    let plain = declare_lines_in(text, lines, edition);
+    let line = with_ends(text, lines);
     let tree = unwrapped(text, edition).tree;
     let own = tree.syntax().children().filter_map(ast::MacroRules::cast);
     let own = own.filter(|it| {
@@ -77,6 +77,20 @@ pub(crate) fn declare_module_in(
     visibility: &str,
     edition: ra_ap_syntax::Edition,
 ) -> String {
+    declare_lines_in(text, &format!("{visibility}mod {name};"), edition)
+}
+
+/// The `lines` with the line ends of the `text`, and without one behind them.
+fn with_ends(text: &str, lines: &str) -> String {
+    let lines = lines.trim_end().replace("\r\n", "\n");
+    match text.contains("\r\n") {
+        true => lines.replace('\n', "\r\n"),
+        false => lines,
+    }
+}
+
+/// The same with the `lines` of a declaration: its documentation, its attributes and `mod x;`.
+pub(crate) fn declare_lines_in(text: &str, lines: &str, edition: ra_ap_syntax::Edition) -> String {
     let declarations = super::rust_syntax::declarations(text, 0..text.len(), edition);
     let tests = super::rust_syntax::Condition::Atom("test".to_string());
     let last = declarations
@@ -104,11 +118,46 @@ pub(crate) fn declare_module_in(
     } else {
         ""
     };
-    out.insert_str(
-        at,
-        &format!("{before}{visibility}mod {name};{ending}{blank}"),
-    );
+    // A file with nothing but its documentation: `//! All of it.`
+    let is_apart = last.is_none() && at > 0 && out[at..].trim().is_empty();
+    let is_apart = is_apart && !out[..at].ends_with("\n\n") && !out[..at].ends_with("\n\r\n");
+    let before = match is_apart {
+        true => format!("{before}{ending}"),
+        false => before.to_string(),
+    };
+    let lines = with_ends(text, lines);
+    out.insert_str(at, &format!("{before}{lines}{ending}{blank}"));
     format!("{}{out}", &text[..mark])
+}
+
+/// `text` with the `lines` of a declaration at the end of the module in braces whose body is `scope`.
+pub(crate) fn declare_in_braces(text: &str, scope: std::ops::Range<usize>, lines: &str) -> String {
+    let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let close = scope.end - 1;
+    let line = super::rust_syntax::line_start(text, close);
+    let is_apart = text[line..close].trim().is_empty();
+    let first = text[line..].trim_start_matches([' ', '\t']);
+    let indent = &text[line..text.len() - first.len()];
+    let own = lines.lines().map(|it| match it.is_empty() {
+        true => ending.to_string(),
+        false => format!("{indent}    {it}{ending}"),
+    });
+    let own: String = own.collect();
+    let is_empty = text[scope.start + 1..close].trim().is_empty();
+    let above = text[..line].lines().next_back().unwrap_or_default();
+    let is_blank_above = is_apart && above.trim().is_empty();
+    let blank = if is_empty || is_blank_above {
+        ""
+    } else {
+        ending
+    };
+    let mut out = text.to_string();
+    match is_apart {
+        true => out.insert_str(line, &format!("{blank}{own}")),
+        // `mod c {}`
+        false => out.insert_str(close, &format!("{ending}{blank}{own}{indent}")),
+    }
+    out
 }
 
 /// The crate directory above `file`, and the module `file` is inside it.

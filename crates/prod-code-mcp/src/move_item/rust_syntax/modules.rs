@@ -11,7 +11,7 @@
 //! The modules that a file has and declares.
 
 use super::configuration::{self, Condition};
-use super::{behind_comments, line_end, line_start, parse, range, unwrapped};
+use super::{behind_comments, line_end, line_start, own_start, parse, range, unwrapped};
 use ra_ap_syntax::ast::HasName;
 use ra_ap_syntax::{AstNode, Edition, ast};
 use std::ops::Range;
@@ -32,7 +32,9 @@ pub(crate) fn parts(text: &str, edition: Edition) -> Vec<Part> {
                 .into_iter()
                 .filter_map(|it| {
                     let around = view.conditions_at(behind_comments(it.syntax()));
+                    let start = own_start(text, it.syntax());
                     let mut found = declared(it)?;
+                    found.start = start;
                     if !around.is_empty() {
                         found.condition = found.condition.and(&super::condition_of(&around));
                     }
@@ -50,6 +52,7 @@ pub(super) fn declared(module: ast::Module) -> Option<Declaration> {
     Some(Declaration {
         name: name.text().to_string(),
         span: range(module.syntax()),
+        start: behind_comments(module.syntax()),
         name_at: range(name.syntax()).start,
         path: metadata.path,
         cfg_paths: metadata.alternatives,
@@ -75,15 +78,41 @@ pub(crate) fn declarations(text: &str, scope: Range<usize>, edition: Edition) ->
         .collect()
 }
 
+/// The name of the module in a file of the name: `r#type` for `type`, which is a word of the language.
+pub(crate) fn module_name(stem: &str, edition: Edition) -> Option<String> {
+    let both = [stem.to_string(), format!("r#{stem}")];
+    both.into_iter().find(|name| {
+        let line = format!("mod {name};");
+        let parsed = ra_ap_syntax::SourceFile::parse(&line, edition);
+        parsed.errors().is_empty() && declarations(&line, 0..line.len(), edition).len() == 1
+    })
+}
+
+/// The places that the file of the module `name` can have below the one with this folder.
+pub(crate) fn files_of(folder: &std::path::Path, name: &str) -> [std::path::PathBuf; 2] {
+    let name = name.trim_start_matches("r#");
+    [
+        folder.join(format!("{name}.rs")),
+        folder.join(name).join("mod.rs"),
+    ]
+}
+
+/// The same with those that stand in `cfg_if!` or another such macro there.
+pub(crate) fn all_declarations(
+    text: &str,
+    scope: Range<usize>,
+    edition: Edition,
+) -> Vec<Declaration> {
+    let own = parts(text, edition).into_iter();
+    let mut own = own.filter(|it| it.scope == scope);
+    own.next().map_or(Vec::new(), |it| it.declarations)
+}
+
 pub(crate) fn declaration(text: &str, name: &str) -> Option<(usize, usize, String)> {
     declaration_in(text, name, Edition::CURRENT)
 }
 
-pub(crate) fn declaration_in(
-    text: &str,
-    name: &str,
-    edition: Edition,
-) -> Option<(usize, usize, String)> {
+fn declaration_in(text: &str, name: &str, edition: Edition) -> Option<(usize, usize, String)> {
     let decl = declarations(text, 0..text.len(), edition)
         .into_iter()
         .find(|d| d.name == name && d.inline.is_none())?;
@@ -116,6 +145,8 @@ pub(crate) struct Part {
 pub(crate) struct Declaration {
     pub name: String,
     pub span: Range<usize>,
+    /// Where it starts with the comments that are about it alone.
+    pub start: usize,
     pub name_at: usize,
     pub path: Option<String>,
     pub cfg_paths: Vec<String>,

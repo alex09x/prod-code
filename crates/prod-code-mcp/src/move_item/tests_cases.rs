@@ -11,35 +11,18 @@
 //! Moves that are written down as texts in `cases/`: the files before, and those that change. The
 //! analyzer lists no uses and finds no errors, so all of it comes from the sources.
 
+mod written;
+
 use super::move_item;
 use prod_code_testkit::{ScriptedGateway, Workspace};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use written::{Case, Form, cases};
 
 const MANIFEST: &str = "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
 
 type Texts = BTreeMap<String, String>;
-
-/// `##### title`, `item: from -> to`, the files behind `===`, and then what comes of it: the files
-/// that change behind `>>>`, or a part of the refusal behind `!!!`. A line `??? file | place | code |
-/// message` is what the compiler finds at the first `place` in the file as the move leaves it. With
-/// `| file: text` it does so until that file has the text, or with `| file! text` until it is gone. A
-/// line `+++ text` is a part of what the answer tells. `@@@ file | shelf.size | other | size` is what the
-/// analyzer says of the last name in a place: it is declared at the other one.
-#[derive(Default)]
-struct Case {
-    title: String,
-    item: String,
-    from: String,
-    to: String,
-    before: Texts,
-    after: Texts,
-    refusal: Option<String>,
-    findings: Vec<Vec<String>>,
-    definitions: Vec<Vec<String>>,
-    notes: Vec<String>,
-}
 
 /// The findings about `file`, which is one of the `texts`.
 fn diagnostics(findings: &[Vec<String>], file: &str, texts: &Texts) -> Value {
@@ -60,7 +43,8 @@ fn diagnostics(findings: &[Vec<String>], file: &str, texts: &Texts) -> Value {
             .filter(|_| file.ends_with(&it[0]) && !is_over)?;
         let (line, column) = crate::signature::position_at(text, at).ok()?;
         let place = json!({ "line": line - 1, "character": column - 1 });
-        let severity = if it[2].starts_with('E') { 1 } else { 2 };
+        let is_error = it[2].is_empty() || it[2].starts_with('E');
+        let severity = if is_error { 1 } else { 2 };
         Some(json!({
             "range": { "start": place, "end": place },
             "severity": severity, "code": it[2], "message": it[3],
@@ -81,115 +65,6 @@ fn definition(all: &[(Spot, Spot)], uri: &str, at: &Value) -> Value {
         Value::Null,
         |(_, (uri, start))| json!([{ "uri": uri, "range": { "start": start, "end": start } }]),
     )
-}
-
-fn cases(text: &str) -> Vec<Case> {
-    let mut found: Vec<Case> = Vec::new();
-    // Where the lines of a file go.
-    let mut open: Option<(bool, String)> = None;
-    for line in text.lines() {
-        if let Some(title) = line.strip_prefix("##### ") {
-            // A blank line stands between two of them.
-            if let (Some(case), Some((is_after, file))) = (found.last_mut(), &open) {
-                let texts = if *is_after {
-                    &mut case.after
-                } else {
-                    &mut case.before
-                };
-                let text = texts.get_mut(file);
-                let _ = text.is_some_and(|it| it.ends_with("\n") && it.pop().is_some());
-            }
-            found.push(Case {
-                title: title.to_string(),
-                ..Case::default()
-            });
-            open = None;
-            continue;
-        }
-        let Some(case) = found.last_mut() else {
-            continue;
-        };
-        let sign = line.split(' ').next().unwrap_or_default();
-        let rest = line[sign.len()..].trim().to_string();
-        match (sign, &open) {
-            ("===", _) => open = Some((false, rest)),
-            (">>>", _) => {
-                case.after.entry(rest.clone()).or_default();
-                open = Some((true, rest));
-            }
-            ("???", _) => {
-                let parts = rest.split(" | ").map(|it| it.replace("\\n", "\n"));
-                case.findings.push(parts.collect());
-                open = None;
-            }
-            ("@@@", _) => {
-                let parts = rest.split(" | ").map(String::from);
-                case.definitions.push(parts.collect());
-                open = None;
-            }
-            ("+++", _) => {
-                case.notes.push(rest);
-                open = None;
-            }
-            ("!!!", _) => {
-                case.refusal = Some(rest);
-                open = None;
-            }
-            (_, Some((is_after, file))) => {
-                let texts = match is_after {
-                    true => &mut case.after,
-                    false => &mut case.before,
-                };
-                let text = texts.entry(file.clone()).or_default();
-                text.push_str(line);
-                text.push('\n');
-            }
-            (_, None) if line.contains(" -> ") => {
-                let (item, way) = line.split_once(": ").unwrap();
-                let (from, to) = way.split_once(" -> ").unwrap();
-                [case.item, case.from, case.to] = [item, from, to].map(String::from);
-            }
-            _ => {}
-        }
-    }
-    found
-}
-
-/// How the files of a case are written. The move leaves them so.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Form {
-    Plain,
-    Windows,
-    Marked,
-}
-
-impl Form {
-    fn of(self, name: &str, text: &str) -> String {
-        match self {
-            Form::Windows => text.replace('\n', "\r\n"),
-            Form::Marked if name.ends_with(".rs") => format!("\u{feff}{text}"),
-            _ => text.to_string(),
-        }
-    }
-
-    /// The text that is written so. A new file has no mark.
-    fn plain(self, name: &str, text: &str, is_new: bool) -> String {
-        match self {
-            Form::Windows => {
-                assert_eq!(
-                    text.matches('\n').count(),
-                    text.matches("\r\n").count(),
-                    "{text:?}"
-                );
-                text.replace("\r\n", "\n")
-            }
-            Form::Marked if !is_new && name.ends_with(".rs") => {
-                let text = text.strip_prefix('\u{feff}');
-                text.expect("the mark is still there").to_string()
-            }
-            _ => text.to_string(),
-        }
-    }
 }
 
 impl Case {
@@ -231,6 +106,11 @@ impl Case {
         let definitions: Vec<_> = definitions
             .map(|it| (place(&it[0], &it[1]), place(&it[2], &it[3])))
             .collect();
+        let uses = self.uses.iter().map(|it| {
+            let (uri, start) = place(&it[0], &it[1]);
+            json!({ "uri": uri, "range": { "start": start, "end": start } })
+        });
+        let uses = Value::Array(uses.collect());
         let gateway = ScriptedGateway::start(move |method, params| {
             let mut texts = texts.lock().unwrap();
             let document = &params["textDocument"];
@@ -241,7 +121,8 @@ impl Case {
                     texts.insert(uri, text.to_string());
                     Value::Null
                 }
-                "textDocument/documentSymbol" | "textDocument/references" => json!([]),
+                "textDocument/documentSymbol" => json!([]),
+                "textDocument/references" => uses.clone(),
                 "textDocument/diagnostic" => diagnostics(&findings, &uri, &texts),
                 "textDocument/definition" => definition(&definitions, &uri, &params["position"]),
                 _ => Value::Null,
@@ -251,22 +132,33 @@ impl Case {
         let Some(source) = files.get(&self.from) else {
             return Err(format!("no file {}", self.from));
         };
-        let word = "(fn|struct|enum|trait|type|const|static|mod|union|macro_rules!)";
-        let pattern = format!(r"\b{word} (r#)?{}\b", regex::escape(&self.item));
-        let pattern = regex::Regex::new(&pattern).unwrap();
-        let mut at = pattern.find_iter(source);
-        // `mod parse;` beside `fn parse` is not the one that is meant.
-        let is_line = |it: &regex::Match| {
-            it.as_str().starts_with("mod") && source[it.end()..].starts_with(';')
-        };
-        let at = at.find(|it| !is_line(it));
-        let at = at.unwrap_or_else(|| panic!("no {} in {}", self.item, self.title));
-        let at = at.end() - self.item.len();
-        let (line, column) = crate::signature::position_at(source, at).unwrap();
         let (root, from, to) = (ws.root(), ws.path(&self.from), ws.path(&self.to));
-        let moved = move_item(gateway.addr(), &root, &from, line, column, &to, true, false);
-        let moved = moved.await.map_err(|error| format!("{error:#}"))?;
-        let told = moved.imports.join("\n");
+        // A file that has moved is as it was, and has its mark.
+        let mut places: Vec<String> = Vec::new();
+        let told = match self.item == "*" {
+            true => {
+                let moved = crate::move_module::move_module(gateway.addr(), &root, &from, &to);
+                let mut moved = moved.await.map_err(|error| format!("{error:#}"))?;
+                moved.write(false).map_err(|error| format!("{error:#}"))?;
+                places.extend(moved.moved.into_iter().map(|(_, new)| new));
+                moved.notes
+            }
+            false => {
+                let place = self.place_in(source);
+                let moved = move_item(
+                    gateway.addr(),
+                    &root,
+                    &from,
+                    place.0,
+                    place.1,
+                    &to,
+                    true,
+                    false,
+                );
+                moved.await.map_err(|error| format!("{error:#}"))?.imports
+            }
+        };
+        let told = told.join("\n");
         if let Some(note) = self.notes.iter().find(|it| !told.contains(it.as_str())) {
             return Err(format!("no `{note}` in\n{told}"));
         }
@@ -278,11 +170,31 @@ impl Case {
                 after.insert(name.to_string_lossy().replace('\\', "/"), text);
             }
         }
+        let gone = files.keys().filter(|it| !after.contains_key(*it));
+        let gone: Vec<String> = gone.cloned().collect();
         after.retain(|name, text| files.get(name) != Some(text));
         for (name, text) in &mut after {
-            *text = form.plain(name, text, !files.contains_key(name));
+            let is_new = !files.contains_key(name) && !places.contains(name);
+            *text = form.plain(name, text, is_new);
         }
+        after.extend(gone.into_iter().map(|it| (it, "(gone)\n".to_string())));
         Ok(after)
+    }
+
+    /// The line and the column of the item in its file.
+    fn place_in(&self, source: &str) -> (u32, u32) {
+        let word = "(fn|struct|enum|trait|type|const|static|mod|union|macro_rules!)";
+        let pattern = format!(r"\b{word} (r#)?{}\b", regex::escape(&self.item));
+        let pattern = regex::Regex::new(&pattern).unwrap();
+        let mut at = pattern.find_iter(source);
+        // `mod parse;` beside `fn parse` is not the one that is meant.
+        let is_line = |it: &regex::Match| {
+            it.as_str().starts_with("mod") && source[it.end()..].starts_with(';')
+        };
+        let at = at.find(|it| !is_line(it));
+        let at = at.unwrap_or_else(|| panic!("no {} in {}", self.item, self.title));
+        let at = at.end() - self.item.len();
+        crate::signature::position_at(source, at).unwrap()
     }
 }
 
@@ -354,6 +266,11 @@ async fn code_in_blocks_and_macros_goes_on_having_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_item_takes_what_its_macros_and_paths_need() {
     check(include_str!("cases/macros.txt")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_goes_with_its_files() {
+    check(include_str!("cases/folder.txt")).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

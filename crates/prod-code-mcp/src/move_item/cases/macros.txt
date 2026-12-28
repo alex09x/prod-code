@@ -837,8 +837,9 @@ pub fn word() -> u8 {
 pub fn other() -> u8 {
     3
 }
-!!! the move does not compile (1 error(s)); nothing was written. Fix the request, or pass `force: true` to write it anyway:
+!!! the move does not compile (2 error(s)); nothing was written. Fix the request, or pass `force: true` to write it anyway:
   `five` is another one in src/b.rs than in src/a.rs, and the item uses it
+  `five!` in src/b.rs is another macro of that name in its new place
 
 ##### a macro for some builds that others have by its place
 trace: src/a.rs -> src/b.rs
@@ -2049,4 +2050,708 @@ use crate::a;
 pub fn go() -> u8 {
     a::stay();
     one!() + two!(crate::b::take(4))
+}
+
+##### a macro that writes something else out of the item keeps it
+EXEC: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! flags {
+    ($(pub const $n:ident: u32 = $v:expr;)*) => { $( pub const $n: u32 = 1 << $v; )* };
+}
+pub mod left;
+pub mod right;
+=== src/left.rs
+flags! {
+    pub const READ: u32 = 0;
+    pub const EXEC: u32 = 2;
+}
+=== src/right.rs
+pub fn other() {}
+!!! `EXEC` is made by `flags! { .. }`, and is no item that can move on its own. Move the whole call by hand
+
+##### a macro that counts what it gets keeps the item
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! both {
+    ($($i:item)*) => { $( $i )* pub const COUNT: usize = [$(stringify!($i)),*].len(); };
+}
+pub mod left;
+pub mod right;
+=== src/left.rs
+both! {
+    pub fn four() -> u32 { 4 }
+    pub fn five() -> u32 { 5 }
+}
+=== src/right.rs
+pub fn other() {}
+!!! `four` is made by `both! { .. }`, and is no item that can move on its own. Move the whole call by hand
+
+##### a macro that hands on a single item, or its tokens
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! one {
+    ($it:item) => {
+        #[cfg(unix)]
+        #[doc(hidden)]
+        $it
+    };
+}
+macro_rules! all {
+    ($($it:tt)*) => { $($it)* };
+}
+pub mod left;
+pub mod right;
+=== src/left.rs
+all! {
+    one! {
+        pub fn four() -> u32 { 4 }
+    }
+    pub fn five() -> u32 { 5 }
+}
+=== src/right.rs
+pub fn other() {}
+>>> src/left.rs
+all! {
+    pub fn five() -> u32 { 5 }
+}
+>>> src/right.rs
+pub fn other() {}
+
+#[cfg(unix)]
+#[doc(hidden)]
+pub fn four() -> u32 { 4 }
+
+##### the call of a macro goes with the last item that it has
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! cfg_net {
+    ($($it:item)*) => { $( #[cfg(feature = "net")] $it )* };
+}
+pub mod left;
+pub mod right;
+=== src/left.rs
+pub fn one() -> u32 {
+    crate::left::three()
+}
+
+// All of this is for the net.
+cfg_net! {
+
+    /// Four.
+    pub fn four() -> u32 {
+        4
+    }
+}
+
+pub fn three() -> u32 {
+    3
+}
+
+cfg_net! {
+    pub fn five() -> u32 {
+        four() + 1
+    }
+}
+=== src/right.rs
+pub fn other() {}
+>>> src/left.rs
+#[cfg(feature = "net")]
+use crate::right::four;
+
+pub fn one() -> u32 {
+    crate::left::three()
+}
+
+pub fn three() -> u32 {
+    3
+}
+
+cfg_net! {
+    pub fn five() -> u32 {
+        four() + 1
+    }
+}
+>>> src/right.rs
+pub fn other() {}
+
+// All of this is for the net.
+/// Four.
+#[cfg(feature = "net")]
+pub fn four() -> u32 {
+    4
+}
+
+##### the macros on both sides ask for the same feature
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! cfg_net {
+    ($($it:item)*) => { $( #[cfg(feature = "net")] $it )* };
+}
+pub mod left;
+cfg_net! {
+    pub mod right;
+}
+=== src/left.rs
+cfg_net! {
+    use std::rc::Rc;
+
+    pub fn four() -> Rc<u32> {
+        Rc::new(4)
+    }
+}
+=== src/right.rs
+pub fn other() {}
+>>> src/left.rs
+>>> src/right.rs
+use std::rc::Rc;
+
+pub fn other() {}
+
+pub fn four() -> Rc<u32> {
+    Rc::new(4)
+}
+
+##### a macro asks for the feature that the new module has
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! cfg_net {
+    ($($it:item)*) => { $( #[cfg(feature = "net")] $it )* };
+}
+pub mod left;
+#[cfg(feature = "net")]
+pub mod right;
+=== src/left.rs
+pub fn three() {}
+
+cfg_net! {
+    use std::rc::Rc;
+
+    pub fn four() -> Rc<u32> {
+        Rc::new(4)
+    }
+}
+=== src/right.rs
+pub fn other() {}
+>>> src/left.rs
+pub fn three() {}
+
+>>> src/right.rs
+use std::rc::Rc;
+
+pub fn other() {}
+
+pub fn four() -> Rc<u32> {
+    Rc::new(4)
+}
+
+##### the new module is in a macro for the feature that the item has
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! cfg_net {
+    ($($it:item)*) => { $( #[cfg(feature = "net")] $it )* };
+}
+pub mod left;
+cfg_net! {
+    pub mod right;
+}
+=== src/left.rs
+#[cfg(feature = "net")]
+use std::rc::Rc;
+
+#[cfg(feature = "net")]
+pub fn four() -> Rc<u32> {
+    Rc::new(4)
+}
+=== src/right.rs
+pub fn other() {}
+>>> src/left.rs
+>>> src/right.rs
+use std::rc::Rc;
+
+pub fn other() {}
+
+#[cfg(feature = "net")]
+pub fn four() -> Rc<u32> {
+    Rc::new(4)
+}
+
+##### a macro that asks for more than the item
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! cfg_net {
+    ($($it:item)*) => { $( #[cfg(all(unix, feature = "net"))] $it )* };
+}
+pub mod left;
+cfg_net! {
+    pub mod right;
+}
+=== src/left.rs
+#[cfg(feature = "net")]
+pub fn four() {}
+=== src/right.rs
+pub fn other() {}
+!!! src/right.rs is only there with `unix`, and what moves from src/left.rs is there without that too
+
+##### a macro names a constant that the new file has as well
+go: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! most {
+    () => { MOST };
+}
+pub mod left;
+pub mod right;
+=== src/left.rs
+const MOST: u32 = 3;
+
+pub fn go() -> u32 {
+    most!()
+}
+
+pub fn left() -> u32 {
+    MOST
+}
+=== src/right.rs
+const MOST: u32 = 9;
+
+pub fn right() -> u32 {
+    MOST
+}
+!!! `MOST` is another one in src/right.rs than in src/left.rs, and a macro that the item calls uses it
+
+##### the item calls a macro that calls another one of the file
+go: src/left.rs -> src/right.rs
+=== src/lib.rs
+pub mod left;
+pub mod right;
+=== src/left.rs
+macro_rules! inner {
+    () => { 1 };
+}
+macro_rules! outer {
+    () => { inner!() + 1 };
+}
+
+pub fn go() -> u32 {
+    outer!()
+}
+
+pub fn stay() -> u32 {
+    outer!()
+}
+=== src/right.rs
+pub fn other() {}
+>>> src/left.rs
+macro_rules! inner {
+    () => { 1 };
+}
+pub(crate) use inner;
+macro_rules! outer {
+    () => { inner!() + 1 };
+}
+pub(crate) use outer;
+
+pub fn stay() -> u32 {
+    outer!()
+}
+>>> src/right.rs
+use crate::left::{inner, outer};
+
+pub fn other() {}
+
+pub fn go() -> u32 {
+    outer!()
+}
+
+##### an exported macro goes to a file that calls it
+plus: src/left.rs -> src/right.rs
+=== src/lib.rs
+#[macro_use]
+pub mod left;
+pub mod right;
+=== src/left.rs
+#[macro_export]
+macro_rules! plus {
+    () => { 1 };
+}
+
+pub fn left() -> u32 {
+    plus!()
+}
+=== src/right.rs
+pub fn other() -> u32 {
+    crate::plus!() + plus!()
+}
+
+pub mod inner {
+    pub fn deep() -> u32 {
+        plus!()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn it() {
+        assert_eq!(plus!(), 1);
+    }
+}
+>>> src/left.rs
+use crate::plus;
+
+pub fn left() -> u32 {
+    plus!()
+}
+>>> src/right.rs
+pub fn other() -> u32 {
+    crate::plus!() + crate::plus!()
+}
+
+pub mod inner {
+    pub fn deep() -> u32 {
+        crate::plus!()
+    }
+}
+
+#[macro_export]
+macro_rules! plus {
+    () => { 1 };
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn it() {
+        assert_eq!(plus!(), 1);
+    }
+}
+
+##### an exported macro goes to a file that imports it
+plus: src/left.rs -> src/right.rs
+=== src/lib.rs
+pub mod left;
+pub mod right;
+=== src/left.rs
+#[macro_export]
+macro_rules! plus {
+    () => { 1 };
+}
+pub use plus;
+=== src/right.rs
+use crate::plus;
+
+pub fn other() -> u32 {
+    plus!()
+}
+>>> src/left.rs
+pub use crate::plus;
+>>> src/right.rs
+use crate::plus;
+
+pub fn other() -> u32 {
+    plus!()
+}
+
+#[macro_export]
+macro_rules! plus {
+    () => { 1 };
+}
+
+##### a macro for the feature that others have to have as well
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+macro_rules! cfg_net {
+    ($($it:item)*) => { $( #[cfg(feature = "net")] $it )* };
+}
+pub mod left;
+#[cfg(feature = "net")]
+pub mod right;
+pub mod user;
+=== src/left.rs
+cfg_net! {
+    pub fn four() {}
+}
+=== src/right.rs
+pub fn other() {}
+=== src/user.rs
+cfg_net! {
+    use crate::left::four;
+    pub fn all() {
+        four()
+    }
+}
+>>> src/left.rs
+>>> src/right.rs
+pub fn other() {}
+
+pub fn four() {}
+>>> src/user.rs
+cfg_net! {
+    use crate::right::four;
+    pub fn all() {
+        four()
+    }
+}
+
+##### a macro that arrives in front of the code that calls another one of its name
+one: src/lib.rs -> src/util/token.rs
+=== src/lib.rs
+#[macro_export]
+macro_rules! one {
+    () => { 1 };
+}
+
+#[macro_use]
+pub mod util;
+=== src/util.rs
+macro_rules! one {
+    () => { 2 };
+}
+
+#[macro_use]
+mod token;
+
+pub fn f() -> u8 {
+    one!()
+}
+=== src/util/token.rs
+pub fn g() {}
+!!! `one!` in src/util.rs would be another macro of that name, which the move brings there
+
+##### others have the macro by an import beside another one of its name
+wrap: src/order.rs -> src/store.rs
+=== src/lib.rs
+#[macro_use]
+pub mod order;
+pub mod store;
+
+pub fn f() -> u8 {
+    wrap!()
+}
+=== src/order.rs
+#[cfg(feature = "fast")]
+#[macro_use]
+mod deep;
+
+macro_rules! wrap {
+    () => { 1 };
+}
+=== src/order/deep.rs
+macro_rules! wrap {
+    () => { 2 };
+}
+=== src/store.rs
+pub fn g() {}
+!!! `wrap!` in src/lib.rs would be another macro of that name, which the move brings there
+
+##### a star brings a macro with a name of the language
+matches: src/report.rs -> src/store.rs
+=== src/lib.rs
+pub mod report;
+pub mod store;
+=== src/report.rs
+use crate::store::*;
+
+macro_rules! matches {
+    () => { 1 };
+}
+
+pub fn f() -> u8 {
+    g();
+    matches!()
+}
+=== src/store.rs
+pub fn g() {}
+>>> src/report.rs
+use crate::store::*;
+use crate::store::matches;
+
+pub fn f() -> u8 {
+    g();
+    matches!()
+}
+>>> src/store.rs
+pub fn g() {}
+
+macro_rules! matches {
+    () => { 1 };
+}
+pub(crate) use matches;
+
+##### the new file calls the macro above its place
+pick: src/text.rs -> src/parser.rs
+=== src/lib.rs
+#[macro_use]
+mod text;
+mod parser;
+=== src/text.rs
+macro_rules! pick {
+    () => { 1 };
+}
+=== src/parser.rs
+pub fn f() -> u8 {
+    pick!()
+}
+>>> src/parser.rs
+pub fn f() -> u8 {
+    pick!()
+}
+
+macro_rules! pick {
+    () => { 1 };
+}
+pub(crate) use pick;
+>>> src/text.rs
+
+##### the new file calls the macro by its path beside another one of its name
+one: src/util/deep.rs -> src/util.rs
+=== src/lib.rs
+pub mod util;
+=== src/util.rs
+pub mod deep;
+#[macro_use]
+pub mod token;
+
+pub fn f() -> u8 {
+    crate::util::deep::one!()
+}
+=== src/util/deep.rs
+macro_rules! one {
+    () => { 1 };
+}
+pub(crate) use one;
+=== src/util/token.rs
+macro_rules! one {
+    ($it:expr) => { $it };
+}
+>>> src/util.rs
+pub mod deep;
+#[macro_use]
+pub mod token;
+
+pub fn f() -> u8 {
+    crate::util::one!()
+}
+
+macro_rules! one {
+    () => { 1 };
+}
+pub(crate) use one;
+>>> src/util/deep.rs
+
+##### the line of the new module gives macros to others and cannot go behind the macro
+f: src/deep.rs -> src/deep/order.rs
+=== src/lib.rs
+pub mod deep;
+=== src/deep.rs
+#[macro_use]
+pub mod order;
+#[macro_use]
+pub mod util;
+
+fn f() -> u8 {
+    one!()
+}
+=== src/deep/order.rs
+macro_rules! two {
+    () => { 2 };
+}
+=== src/deep/util.rs
+macro_rules! one {
+    () => { two!() };
+}
+>>> src/deep.rs
+#[macro_use]
+pub mod order;
+#[macro_use]
+pub mod util;
+>>> src/deep/order.rs
+use crate::deep::util::one;
+
+macro_rules! two {
+    () => { 2 };
+}
+
+pub(super) fn f() -> u8 {
+    one!()
+}
+>>> src/deep/util.rs
+macro_rules! one {
+    () => { two!() };
+}
+pub(crate) use one;
+
+##### the code of another macro calls the one that goes
+pick: src/order.rs -> src/token.rs
+=== src/lib.rs
+#[macro_use]
+mod parser;
+mod token;
+pub mod order;
+=== src/order.rs
+#[macro_use]
+mod inner;
+macro_rules! pick {
+    () => { 1 };
+}
+pub fn f() -> u8 {
+    wrap!()
+}
+=== src/order/inner.rs
+macro_rules! wrap {
+    () => { pick!() + 2 };
+}
+=== src/parser.rs
+macro_rules! pick {
+    () => { 3 };
+}
+=== src/token.rs
+pub fn g() {}
+!!! `pick!` in src/order.rs would be another macro of that name, which the move brings there
+
+##### the root has a macro of its own beside an exported one
+f: src/parser.rs -> src/util.rs
+=== src/lib.rs
+pub mod util;
+macro_rules! wrap {
+    () => { 1 };
+}
+pub mod parser;
+=== src/parser.rs
+pub fn f() -> u8 {
+    wrap!()
+}
+=== src/util.rs
+#[macro_export]
+macro_rules! wrap {
+    () => { 2 };
+}
+!!! `wrap` is another one in src/util.rs than in src/parser.rs, and the item uses it
+
+##### the star of a block brings something private of the old module
+f: src/text.rs -> src/util.rs
+=== src/lib.rs
+pub mod text;
+pub mod util;
+=== src/text.rs
+const C: u8 = 1;
+pub fn f() -> u8 {
+    use crate::*;
+    text::C
+}
+pub fn g() -> u8 {
+    C
+}
+=== src/util.rs
+pub fn h() {}
+>>> src/text.rs
+pub(crate) const C: u8 = 1;
+pub fn g() -> u8 {
+    C
+}
+>>> src/util.rs
+pub fn h() {}
+
+pub fn f() -> u8 {
+    use crate::*;
+    text::C
 }

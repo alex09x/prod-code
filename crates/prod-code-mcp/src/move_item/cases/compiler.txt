@@ -485,7 +485,7 @@ mod tests {
 pub fn other() {}
 ??? src/a.rs | Write} | unused_imports | unused import: `Write` | src/a.rs: fn take
 >>> src/a.rs
-use std::io::{self};
+use std::io;
 
 pub fn stay() -> io::Result<()> {
     Ok(())
@@ -1301,7 +1301,7 @@ pub fn raw(it: &str) -> String {
 pub fn other() {}
 === src/b.rs
 pub fn more() {}
-??? src/a.rs | std::convert::From | unused_imports | unused import: `std::convert::From` | src/a.rs! use std::convert::From;
+??? src/a.rs | std::convert::From | unused_imports | unused import: `std::convert::From` | src/a.rs! use std::convert::From; | src/a.rs: String::from
 >>> src/a.rs
 pub fn other() {}
 >>> src/b.rs
@@ -1731,3 +1731,19 @@ use gone::Thing;
 pub fn other() {}
 
 pub fn take(it: Thing) {}
+
+##### the new file forbids `unsafe` code
+first: src/a.rs -> src/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod b;
+=== src/a.rs
+#[cfg(feature = "fast")]
+pub fn first(it: &[u8]) -> u8 {
+    unsafe { *it.get_unchecked(0) }
+}
+=== src/b.rs
+#![forbid(unsafe_code)]
+
+pub fn other() {}
+!!! src/b.rs has `#![forbid(unsafe_code)]`, and `first` has `unsafe` code

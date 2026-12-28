@@ -9,7 +9,6 @@
  */
 
 use super::syntax::*;
-use crate::move_item::ModulePath;
 
 #[test]
 fn a_declaration_is_found_with_its_attributes_and_nothing_nested() {
@@ -28,12 +27,14 @@ fn a_declaration_is_found_with_its_attributes_and_nothing_nested() {
 
 #[test]
 fn a_block_is_declared_where_a_bare_one_would_go() {
-    let out = declare_block(
-        "pub mod x;\n\nfn f() {}\n",
-        "b",
-        "#[cfg(test)]\npub mod b;\n",
-    );
+    let block = "#[cfg(test)]\npub mod b;\n";
+    let out = declare_block("pub mod x;\n\nfn f() {}\n", block);
     assert_eq!(out, "pub mod x;\n#[cfg(test)]\npub mod b;\n\nfn f() {}\n");
+    let out = declare_block("pub mod x; // of x\nfn f() {}\n", block);
+    assert_eq!(
+        out,
+        "pub mod x; // of x\n#[cfg(test)]\npub mod b;\nfn f() {}\n"
+    );
 }
 
 #[test]
@@ -86,11 +87,6 @@ fn the_declaring_file_and_the_files_below_a_directory() {
     assert_eq!(declaring_file(&src.join("a.rs")), Some(src.join("lib.rs")));
     let found = files_under(&src.join("a/b"));
     assert_eq!(found.len(), 3, "{found:?}");
-    let parent = parent_of(&ModulePath {
-        krate: "k".into(),
-        segments: vec!["a".into(), "b".into()],
-    });
-    assert_eq!(parent.segments, vec!["a".to_string()]);
 }
 
 mod report {
@@ -99,6 +95,7 @@ mod report {
     fn moved(root: &std::path::Path) -> ModuleMove {
         ModuleMove {
             carried: Vec::new(),
+            was: Default::default(),
             module: "util".into(),
             root: root.to_path_buf(),
             from_module: "demo::a".into(),
@@ -184,5 +181,21 @@ mod report {
             !root.join("a").exists(),
             "the directory the module left is gone"
         );
+    }
+
+    /// `src/a/` stayed behind without a file, and the module could not move back into it.
+    #[test]
+    fn the_empty_directories_above_the_old_files_are_gone_too() {
+        let dir = tempfile::Builder::new().prefix("mm").tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        for file in ["src/a/b/mod.rs", "src/a/b/c/deep.rs", "src/lib.rs"] {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), "fn f() {}\n").unwrap();
+        }
+        let mut m = moved(&root);
+        m.removed = vec!["src/a/b/mod.rs".into(), "src/a/b/c/deep.rs".into()];
+        m.write(false).unwrap();
+        assert!(!root.join("src/a").exists());
+        assert!(root.join("src/lib.rs").exists());
     }
 }

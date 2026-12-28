@@ -166,11 +166,10 @@ const MOD_A: &str = "pub mod b;\n";
 const MOD_B: &str = "pub fn f() -> u32 {\n    1\n}\n";
 const MOD_C: &str = "pub fn g() -> u32 {\n    crate::a::b::f()\n}\n";
 
-/// A path to a module at a position where the file names something else (`g`, not `b`) is not a
-/// path the move can respell. The base revision passed over it and wrote the move, forced or not;
-/// now the plan names it and the write is refused with every file where it was.
+/// The paths to a module are those that the sources have. A position at which the file names something
+/// else (`g`, not `b`) kept a move from being written, as the analyzer had listed the paths.
 #[tokio::test]
-async fn a_module_move_does_not_pass_over_a_stale_position() {
+async fn a_module_move_goes_by_the_sources() {
     let files = [
         ("Cargo.toml", CARGO),
         ("src/lib.rs", MOD_LIB),
@@ -183,29 +182,16 @@ async fn a_module_move_does_not_pass_over_a_stale_position() {
     let c = ws.path("src/c.rs");
     // (2, 15) is the `b` of `crate::a::b::f()`; (1, 8) is `g`.
     let remote = gateway(answers::locations(&c, &[(2, 15), (1, 8)]), Vec::new()).await;
-    for force in [false, true] {
-        let mut plan = prod_code_mcp::move_module::move_module(
-            remote,
-            &root,
-            &ws.path("src/a/b.rs"),
-            &root.join("src/c/b.rs"),
-        )
-        .await
-        .expect("the dry run reports");
-        let written = plan.write(force);
-        let Err(err) = written else {
-            panic!(
-                "the move was written past src/c.rs:1:8 (force {force}); src/c.rs now:\n{}",
-                ws.read("src/c.rs")
-            );
-        };
-        assert!(
-            format!("{err:#}").contains("src/c.rs:1:8"),
-            "force {force}: {err:#}"
-        );
-        assert_untouched(&ws, &files, &format!("a stale position, force {force}"));
-        assert!(!root.join("src/c/b.rs").exists(), "force {force}");
-    }
+    let (from, to) = (ws.path("src/a/b.rs"), root.join("src/c/b.rs"));
+    let plan = prod_code_mcp::move_module::move_module(remote, &root, &from, &to);
+    let mut plan = plan.await.expect("the dry run reports");
+    assert_untouched(&ws, &files, "a dry run");
+    plan.write(false).expect("a clean move writes");
+    assert_eq!(
+        ws.read("src/c.rs"),
+        "pub mod b;\n\npub fn g() -> u32 {\n    b::f()\n}\n"
+    );
+    assert_eq!(ws.read("src/c/b.rs"), MOD_B);
 }
 
 const ORDER: &str = "pub mod tax;\n\npub struct Order {\n    pub total: u32,\n}\n\nimpl Order {\n    pub fn price_with(&self, tax: &tax::Tax, extra: u32) -> u32 {\n        self.total + self.total * tax.rate / 100 + extra\n    }\n}\n\npub fn checkout(o: &Order, t: &tax::Tax) -> u32 {\n    o.price_with(t, 1)\n}\n";

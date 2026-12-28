@@ -11,10 +11,22 @@
 //! The paths of an item that start with `self`, `super` or `crate`, and the names that macros write in
 //! its module.
 
-use super::names::Used;
+use super::names::{Names, Role, Used};
 use super::{Moving, Needs};
-use crate::move_item::world::{By, Found, InMacro, Place, TYPE};
+use crate::move_item::world::{By, Found, InMacro, MACRO, Place, TYPE, Target};
 use std::collections::BTreeSet;
+
+/// The same name where nobody can write another one, as a macro says it.
+fn unwritten(used: &Used) -> Used {
+    let role = match used.role {
+        Role::Plain | Role::Import => Role::Import,
+        _ => Role::Text,
+    };
+    Used {
+        role,
+        ..used.clone()
+    }
+}
 
 impl Moving<'_> {
     /// A path from `self`, `super` or `crate` on.
@@ -111,18 +123,39 @@ impl Moving<'_> {
         }
     }
 
-    /// The names that macros which the item calls have from its module.
-    pub(super) fn of_macros(&self, all: &[InMacro], needs: &mut Needs) {
+    /// The names that the macros which the item calls have from its module: those that they write, and
+    /// the ones of other macros.
+    pub(super) fn of_macros(&self, names: &Names, all: &[InMacro], needs: &mut Needs) {
         for used in all.iter().flat_map(|it| &it.used) {
             let name = used.parts[0].as_str();
-            let there = |place: &Place| self.world.lookup(place, name, used.kinds);
-            // The new module can have another one, and the compiler knows whether that is right.
-            if used.is_global || there(self.old).is_empty() || !there(self.new).is_empty() {
+            let is_itself = name == self.item.name && used.kinds & self.item.kinds != 0;
+            let is_path = matches!(name, "self" | "super" | "crate") || used.is_global;
+            if is_path || is_itself {
                 continue;
             }
-            let is_itself = name == self.item.name && used.kinds & self.item.kinds != 0;
-            if !matches!(name, "self" | "super" | "crate") && !is_itself {
-                self.name(name, (used.kinds, std::slice::from_ref(used)), needs);
+            let there = |place: &Place| self.world.lookup(place, name, used.kinds);
+            let (before, after) = (there(self.old), there(self.new));
+            if after.is_empty() {
+                self.name(name, (used.kinds, &[unwritten(used)]), needs);
+                continue;
+            }
+            // Of another crate or of a word in tokens the compiler knows whether that is right.
+            let is_known = |it: &Found| !matches!(it.target, Target::Other(_));
+            let is_other = |it: &Found| !before.iter().any(|one| one.target.is(&it.target));
+            let is_sure = used.role == Role::Plain && before.iter().chain(&after).all(is_known);
+            if is_sure && !before.is_empty() && after.iter().any(is_other) {
+                let (old, new) = self.called;
+                needs.problems.push(format!(
+                    "`{name}` is another one in {new} than in {old}, and a macro that the item calls \
+                     uses it"
+                ));
+            }
+        }
+        let calls = names.used.iter().chain(&names.by_import);
+        for call in calls.filter(|it| it.is_called(names)) {
+            for own in self.world.inner_calls(self.old, call) {
+                let name = own.parts[0].clone();
+                self.name(&name, (MACRO, &[unwritten(&own)]), needs);
             }
         }
     }

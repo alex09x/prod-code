@@ -92,7 +92,7 @@ pub(super) fn split(
 }
 
 /// `text` without the blanks `step` in front of its lines. What stands in a text stays as it is.
-pub(super) fn outdented(text: &str, step: &str, edition: Edition) -> String {
+pub(crate) fn outdented(text: &str, step: &str, edition: Edition) -> String {
     let tree = super::rust_syntax::parse(text, edition);
     let texts = tree.syntax().descendants_with_tokens();
     let texts = texts.filter_map(|it| it.into_token()).filter(|it| {

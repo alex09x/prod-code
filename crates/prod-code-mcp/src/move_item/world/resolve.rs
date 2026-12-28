@@ -187,6 +187,11 @@ impl World<'_> {
     /// The macro of `macro_rules!` that stands in front of the module at `place`, in one of those
     /// above it or in a module with `#[macro_use]`. There can be one for each kind of build.
     pub(super) fn macro_above(&self, place: &Place, name: &str) -> Vec<Found> {
+        self.by_order(place, usize::MAX, name)
+    }
+
+    /// The same for the code at the place `at` of the module. The last one in front of it counts.
+    pub fn by_order(&self, place: &Place, at: usize, name: &str) -> Vec<Found> {
         let module = place.module();
         let mut found: Vec<Found> = Vec::new();
         for end in (0..=module.len()).rev() {
@@ -196,6 +201,11 @@ impl World<'_> {
                 let mut last = items.filter(|it| it.is_module && Some(&it.name) == below);
                 // The new file gets its `mod x;` last.
                 let end = last.next().map_or(usize::MAX, |it| it.span.start);
+                let end = if below.is_none() && above.is(place) {
+                    at
+                } else {
+                    end
+                };
                 self.macros_of(&above, name, (end, 0), &mut found);
             }
             if is_there_always(&found) {
@@ -236,9 +246,15 @@ impl World<'_> {
             if is_there_always(found) {
                 return;
             }
+            // This one is there for the builds that none of the later ones has.
+            let later = found.iter().map(|it| condition_of(&it.conditions));
+            let left = later.fold(Condition::False, |all, it| all.or(&it)).not();
+            let is_told = left != Condition::True && left.is_plain();
+            let others = is_told.then(|| format!("#[cfg({left})]"));
             if item.name == name && item.is_by_order() {
+                let own = conditions(&item.attributes).cloned();
                 found.push(Found {
-                    conditions: conditions(&item.attributes).cloned().collect(),
+                    conditions: own.chain(others).collect(),
                     target: Target::Item(place.clone(), index),
                     by: By::Crate,
                 });
@@ -250,7 +266,14 @@ impl World<'_> {
             }
             let below = [place.module(), std::slice::from_ref(&item.name)].concat();
             for it in self.places(place.krate(), &below) {
-                self.macros_of(&it, name, (usize::MAX, depth + 1), found);
+                let mut inner = Vec::new();
+                self.macros_of(&it, name, (usize::MAX, depth + 1), &mut inner);
+                let around = conditions(&item.attributes).chain(it.conditions());
+                let around: Vec<String> = around.chain(&others).cloned().collect();
+                for one in &mut inner {
+                    one.conditions.extend(around.iter().cloned());
+                }
+                found.append(&mut inner);
             }
         }
     }

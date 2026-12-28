@@ -95,9 +95,16 @@ pub(super) fn lost(owner: &Owner, wanted: &Wanted, (with, without): (&World, &Wo
     // What a macro writes has the names of the code that calls it.
     let calls = code.used.iter().filter(|it| it.is_called(&code));
     let written = calls.filter(|it| wanted.is_written(it)).flat_map(|call| {
-        let module = module_at(&modules, call.places[0]);
-        let found = module.map(|it| with.written_by(it, call));
-        found.into_iter().flatten().flat_map(|it| it.used)
+        let Some(module) = module_at(&modules, call.places[0]) else {
+            return Vec::new();
+        };
+        let found = with.written_by(module, call).into_iter();
+        let found = found.flat_map(|it| it.used);
+        let inner = with.inner_calls(module, call).into_iter().map(|it| Used {
+            role: Role::Plain,
+            ..it
+        });
+        found.chain(inner).collect()
     });
     let written: Vec<Used> = written.collect();
     let all = code.used.iter().cloned().chain(in_rules(tree.syntax()));
@@ -125,7 +132,7 @@ pub(super) fn lost(owner: &Owner, wanted: &Wanted, (with, without): (&World, &Wo
         };
         let mut own = with.conditions_of(module);
         own.extend(it.around.conditions.iter().cloned());
-        own.extend(view.conditions_at(it.places[0]));
+        own.extend(with.told(module.krate(), view.conditions_at(it.places[0])));
         let given = (it.role == Role::Tokens).then(|| {
             let at = (it.places[0] as u32).into();
             given(
@@ -174,6 +181,7 @@ fn in_rules(tree: &SyntaxNode) -> Vec<Used> {
             is_global: false,
             places: it.places,
             kinds: u8::MAX,
+            last: u8::MAX,
             role: Role::Plain,
             depth: 0,
             imported: 0,

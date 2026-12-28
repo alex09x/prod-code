@@ -12,12 +12,12 @@
 
 use super::ways::{Way, declared, way};
 use super::{Moving, Needs};
-use crate::move_item::callers::doc_links::{Form, Spelled, links};
+use crate::move_item::callers::doc_links::{Form, Link, Spelled, links};
 use crate::move_item::callers::doc_text::pages;
-use crate::move_item::world::{Found, Target};
+use crate::move_item::world::{Found, Place, Target};
 use ra_ap_syntax::SyntaxKind::ITEM_LIST;
 use ra_ap_syntax::{Edition, SyntaxNode};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 impl Moving<'_> {
@@ -47,74 +47,83 @@ impl Moving<'_> {
             if known {
                 continue;
             }
-            let place = |it: Range<usize>| start + it.start..start + it.end;
-            needs.edits.push(match link.form {
-                Form::Short(end) => (place(end..end), format!("({path})")),
-                Form::Named(brackets) => (place(brackets), format!("({path})")),
-                Form::Inline => (place(link.path), path),
-            });
+            let (span, by) = by_path(link, path);
+            needs.edits.push((start + span.start..start + span.end, by));
         }
     }
 
     /// The path for the new module, when `written` leads from the old one only.
     fn path_of(&self, written: &str) -> Option<String> {
-        let spelled = Spelled::new(written);
-        let sign = match spelled.sign {
-            "" if written.ends_with("()") => "fn",
-            "" if written.ends_with('!') => "macro",
-            sign => sign,
+        let follow = |place: &Place, parts: &[String]| {
+            let world = self.world;
+            world.follow_in_code(place, parts, false, u8::MAX)
         };
-        let parts = spelled.names();
-        let keys = |found: &[Found]| -> Vec<String> {
-            let mut keys: Vec<String> = found.iter().map(|it| it.target.key()).collect();
-            keys.sort();
-            keys.dedup();
-            keys
-        };
-        // `Shop::open` goes by `Shop`, and leads to that here.
-        let follow = |count: usize| {
-            self.world
-                .follow_in_code(self.old, &parts[..count], false, u8::MAX)
-        };
-        let known = (1..=parts.len()).rev().find_map(|count| {
-            let found = follow(count);
-            let is_same = count > 1 && keys(&follow(count - 1)) == keys(&found);
-            (!found.is_empty() && !is_same).then_some((count, found))
-        });
-        let (count, was) = known?;
-        // `slice::sort` beside a `mod slice` that has none is that of the language.
-        let is_module = |it: &Found| matches!(it.target, Target::Module(_));
-        if count < parts.len() && was.iter().any(is_module) {
-            return None;
-        }
-        let is = self
-            .world
-            .follow_in_code(self.new, &parts[..count], false, u8::MAX);
-        if keys(&was) == keys(&is) {
-            return None;
-        }
         let is_itself = |it: &Found| match &it.target {
             Target::Item(place, index) => {
                 place.is(self.old) && place.scope().items[*index].span == self.item.span
             }
             _ => false,
         };
-        if was.iter().any(is_itself) {
-            return None;
-        }
-        let first = was.first()?;
-        let path = match way(self, parts.get(count - 1)?, first) {
-            Way::Path(path) => path.split(" as ").next().map(String::from)?,
-            Way::Free => return None,
-            Way::Closed => declared(&first.target)?,
+        let stays = |parts: &[String], was: &[Found]| {
+            keys(was) == keys(&follow(self.new, parts)) || was.iter().any(is_itself)
         };
-        let path = path.trim_start_matches("::");
-        let rest = parts[count..].iter().map(|it| format!("::{it}"));
-        let sign = match sign {
-            "" => String::new(),
-            sign => format!("{sign}@"),
+        let path = |name: &str, found: &Found| match way(self, name, found) {
+            Way::Path(path) => path.split(" as ").next().map(String::from),
+            Way::Free => None,
+            Way::Closed => declared(&found.target),
         };
-        Some(format!("{sign}{path}{}", rest.collect::<String>()))
+        path_for(written, &|it| follow(self.old, it), &stays, &path)
+    }
+}
+
+/// What these are called, each once.
+pub(in crate::move_item) fn keys(found: &[Found]) -> BTreeSet<String> {
+    found.iter().map(|it| it.target.key()).collect()
+}
+
+/// The path for a link `written` that leads somewhere else in its new place. What it led to in the old
+/// one tells `follow`, `stays` whether it goes on doing so, and `path` how to call something by name.
+pub(in crate::move_item) fn path_for(
+    written: &str,
+    follow: &dyn Fn(&[String]) -> Vec<Found>,
+    stays: &dyn Fn(&[String], &[Found]) -> bool,
+    path: &dyn Fn(&str, &Found) -> Option<String>,
+) -> Option<String> {
+    let spelled = Spelled::new(written);
+    let sign = match spelled.sign {
+        "" if written.ends_with("()") => "fn",
+        "" if written.ends_with('!') => "macro",
+        sign => sign,
+    };
+    let parts = spelled.names();
+    // `Shop::open` goes by `Shop`, and leads to that here.
+    let known = (1..=parts.len()).rev().find_map(|count| {
+        let found = follow(&parts[..count]);
+        let is_same = count > 1 && keys(&follow(&parts[..count - 1])) == keys(&found);
+        (!found.is_empty() && !is_same).then_some((count, found))
+    });
+    let (count, was) = known?;
+    // `slice::sort` beside a `mod slice` that has none is that of the language.
+    let is_module = |it: &Found| matches!(it.target, Target::Module(_));
+    if (count < parts.len() && was.iter().any(is_module)) || stays(&parts[..count], &was) {
+        return None;
+    }
+    let path = path(parts.get(count - 1)?, was.first()?)?;
+    let path = path.trim_start_matches("::");
+    let rest = parts[count..].iter().map(|it| format!("::{it}"));
+    let sign = match sign {
+        "" => String::new(),
+        sign => format!("{sign}@"),
+    };
+    Some(format!("{sign}{path}{}", rest.collect::<String>()))
+}
+
+/// What to write where for the `link` to go by the `path`.
+pub(in crate::move_item) fn by_path(link: Link, path: String) -> (Range<usize>, String) {
+    match link.form {
+        Form::Short(end) => (end..end, format!("({path})")),
+        Form::Named(brackets) => (brackets, format!("({path})")),
+        Form::Inline => (link.path, path),
     }
 }
 

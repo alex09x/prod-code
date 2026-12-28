@@ -20,6 +20,21 @@ pub(crate) struct Disk {
 }
 
 impl Disk {
+    /// The disk after a change: with these texts, and without the files that have none.
+    pub fn after(changed: impl IntoIterator<Item = (PathBuf, Option<String>)>) -> Self {
+        let texts = changed.into_iter();
+        let texts = texts.map(|(file, text)| (file, text.map(Arc::from)));
+        Self {
+            texts: Mutex::new(texts.collect()),
+        }
+    }
+
+    pub fn has(&self, file: &Path) -> bool {
+        let texts = self.texts.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = texts.get(file).map(Option::is_some);
+        known.unwrap_or_else(|| file.is_file())
+    }
+
     /// `None` for a file that is not there or no text.
     pub fn text(&self, file: &Path) -> Option<Arc<str>> {
         let mut texts = self.texts.lock().unwrap_or_else(PoisonError::into_inner);

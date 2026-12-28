@@ -109,7 +109,18 @@ pub(super) fn arrive(
     let here = world.conditions_of(&new_place);
     // Those of its module and of the `cfg_if!` around it, as far as its text does not have them.
     let first = rust_syntax::behind_comments(&node);
-    let mut missing = rust_syntax::unwrapped(text, edition).conditions_at(first);
+    let view = rust_syntax::unwrapped(text, edition);
+    let around = view.conditions_at(first);
+    let krate = old_place.krate();
+    let handing = |it: &String| match rust_syntax::is_known(it) {
+        true => None,
+        false => Some(plan.graph.handing(krate, it)),
+    };
+    let is_other = |it: &&String| handing(it).is_some_and(|it| it.is_none());
+    let made_by = around.iter().find(is_other).cloned();
+    let dress = around.iter().filter_map(|it| handing(it).flatten());
+    let dress: Vec<String> = dress.flat_map(|it| it.dress.clone()).collect();
+    let mut missing = world.told(krate, around);
     for it in world.conditions_of(&old_place) {
         if !missing.contains(&it) {
             missing.push(it);
@@ -122,6 +133,10 @@ pub(super) fn arrive(
     let own = ast::AssocItem::cast(node.clone()).map(|it| super::world::attributes(&it));
     let written = [written, own.unwrap_or_default()].concat();
     missing.retain(|it| !here.contains(it) && !written.contains(it));
+    let dress: Vec<String> = dress
+        .into_iter()
+        .filter(|it| !written.contains(it))
+        .collect();
     let unknown = missing
         .iter()
         .find(|it| !rust_syntax::is_known(it))
@@ -137,6 +152,7 @@ pub(super) fn arrive(
         called,
         conditions: &missing,
         different,
+        is_placed: false,
     };
     let around = node.ancestors().skip(1).find_map(ast::Impl::cast);
     let around = around.filter(|_| is_method);
@@ -147,9 +163,9 @@ pub(super) fn arrive(
     let head = around.filter(|_| known.is_none());
     let mut needs = moving.needs(&node, head.as_ref());
     let head = head.and_then(|it| block::head(text, &it, &missing));
-    if let Some(it) = unknown {
-        let called_by = rust_syntax::macro_of(&it);
-        let problem = match called_by.trim_end_matches('!').ends_with("_local") {
+    if let Some(it) = made_by.as_ref().or(unknown.as_ref()) {
+        let called_by = rust_syntax::macro_of(it);
+        let problem = match made_by.is_some() {
             true => format!(
                 "`{name}` is made by `{called_by} {{ .. }}`, and is no item that can move on its own. \
                  Move the whole call by hand"
@@ -179,11 +195,17 @@ pub(super) fn arrive(
     let indent = &item_text[..item_text.len() - item_text.trim_start_matches([' ', '\t']).len()];
     let item_text = match is_method {
         true => item_text.clone(),
-        false => super::inline::outdented(&item_text, indent, edition),
+        false => {
+            let above = view.with_call(text, first_of(text, start)..first_of(text, end + 1));
+            above.1 + &super::inline::outdented(&item_text, indent, edition)
+        }
     };
     // The `impl` of a method has them.
-    let more: &[String] = if is_method { &[] } else { &missing };
-    let item_text = super::visibility::with_conditions(&item_text, more, edition);
+    let more = match is_method {
+        true => Vec::new(),
+        false => [missing.as_slice(), &dress].concat(),
+    };
+    let item_text = super::visibility::with_conditions(&item_text, &more, edition);
     if !missing.is_empty() {
         notes.push(format!(
             "`{}` has {} of its old module",
@@ -303,6 +325,10 @@ fn emptied(moving: &Moving, target: &str, needs: &mut Needs) -> (String, Vec<Str
     let mut leaves: Vec<usize> = ours.filter_map(|it| leaf(it.by, new)).collect();
     leaves.sort_unstable();
     leaves.dedup();
+    // `use crate::five;` is right wherever that macro stands.
+    if item.is_exported() {
+        leaves.clear();
+    }
     let mut kept = Vec::new();
     // The one of that name for the other builds stays in the old module.
     let here = moving.world.conditions_of(new);

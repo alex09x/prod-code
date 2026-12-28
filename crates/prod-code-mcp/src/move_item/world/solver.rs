@@ -295,13 +295,15 @@ impl<'w> Solver<'_, 'w> {
         let is_old = place.file.edition == Edition::Edition2015;
         let mut starts: Vec<Found> = match first.as_str() {
             "crate" | "self" | "super" => {
-                let supers = parts.iter().take_while(|it| *it == "super").count();
+                // `self::super::a` is `super::a`.
+                let own = usize::from(first == "self");
+                let supers = parts[own..].iter().take_while(|it| *it == "super").count();
+                rest = (own + supers).max(1);
                 let own = match first.as_str() {
                     "crate" => &[],
                     _ if supers <= module.len() => &module[..module.len() - supers],
                     _ => return Vec::new(),
                 };
-                rest = supers.max(1);
                 let places = world.places(place.krate(), own);
                 places
                     .into_iter()

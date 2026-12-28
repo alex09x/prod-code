@@ -630,7 +630,7 @@ pub mod source;
 #[cfg(feature = "open")]
 pub mod value;
 
-pub use crate::kv::value::open;
+pub use self::value::open;
 >>> src/kv/source.rs
 use crate::kv::value::open;
 
@@ -670,7 +670,7 @@ mod b;
 mod c;
 
 pub mod prelude {
-    pub use crate::c::take;
+    pub use super::c::take;
 }
 
 ##### a new module of the crate root
@@ -1034,7 +1034,7 @@ pub(super) use one::one;
 #[cfg(test)]
 mod tests;
 >>> src/a/one.rs
-use crate::a::unknown::common;
+use super::unknown::common;
 
 pub(in crate::a) fn two() -> u8 {
     common(2)
@@ -1053,7 +1053,7 @@ pub(in super::super) fn common(it: u8) -> u8 {
     it
 }
 >>> src/check.rs
-use crate::a::unknown::common;
+use super::a::unknown::common;
 
 pub fn go() -> u8 {
     common(1)

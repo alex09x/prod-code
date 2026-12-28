@@ -146,12 +146,45 @@ fn field_at(tree: &SyntaxNode, at: usize) -> Option<(String, String, SyntaxNode)
     Some((plain(of.text()), name, field))
 }
 
+/// Code that moves, in a file as it is.
+pub(super) struct Source {
+    file: PathBuf,
+    /// The item, or all of the file.
+    pub node: SyntaxNode,
+    pub old: Place,
+}
+
+/// That of the item, or of all files of a module.
+pub(super) fn sources(job: &Job, before: &World) -> Vec<Source> {
+    let Some(later) = &job.plan.later else {
+        let node = item_at(job.source, job.line, Some(&job.name), job.edition);
+        let own = node.zip(old_place(job, before)).map(|(node, old)| Source {
+            file: job.file.to_path_buf(),
+            node,
+            old,
+        });
+        return own.into_iter().collect();
+    };
+    let files = later.moved.values().filter_map(|file| {
+        let mut nodes = before.nodes_of(file).filter(|it| it.scope.start == 0);
+        let old = before.top(nodes.next()?)?;
+        let tree = unwrapped(&old.file.text, old.file.edition).tree;
+        Some(Source {
+            file: file.clone(),
+            node: tree.syntax().clone(),
+            old,
+        })
+    });
+    files.collect()
+}
+
 /// Asks what the names behind the dots of the item lead to, as far as something private can be meant.
 pub(in crate::move_item) async fn meant(job: &Job<'_>) -> Meant {
     let mut answers = Vec::new();
-    for it in asked(job) {
-        let place = position_at(job.source, it.at).unwrap_or_default();
-        let ask = resolve_type_def(job.remote, job.root, job.file, place);
+    for (file, it) in asked(job) {
+        let text = job.plan.before().text(&file).unwrap_or_default();
+        let place = position_at(&text, it.at).unwrap_or_default();
+        let ask = resolve_type_def(job.remote, job.root, &file, place);
         let ask = async { Ok(ask.await) };
         let known = job.budget.run("asking for private fields", ask).await;
         answers.push((it, known.ok().flatten()));
@@ -166,28 +199,41 @@ fn old_place(job: &Job, before: &World) -> Option<Place> {
     places.into_iter().find(|it| it.file.owner.file == job.file)
 }
 
-/// The names to ask about.
-fn asked(job: &Job) -> Vec<Access> {
-    let before = World::new(&job.plan.graph, BTreeMap::new(), &[]);
-    let node = item_at(job.source, job.line, Some(&job.name), job.edition);
-    let (Some(node), Some(old)) = (node, old_place(job, &before)) else {
-        return Vec::new();
-    };
-    let view = unwrapped(job.source, job.edition);
-    let here = before.conditions_of(&old);
-    let all = accesses(&node, |at| {
-        [here.as_slice(), &view.conditions_at(at)].concat()
-    });
+/// The names to ask about, each with its file.
+fn asked(job: &Job) -> Vec<(PathBuf, Access)> {
+    let before = job.plan.before();
+    let sources = sources(job, &before);
     let own = before
         .nodes()
-        .filter(|it| it.scope.start == 0 && it.identity == old.krate());
+        .filter(|it| it.scope.start == 0 && it.identity == job.plan.from[0].identity);
+    // What is private to a module those below it can have, and no others.
+    let (old, new) = (
+        &job.plan.from[0].module.segments,
+        &job.plan.to[0].module.segments,
+    );
+    let is_left = |it: &&Owner| {
+        let modules = before.top(it).map_or(Vec::new(), |it| it.siblings());
+        let mut modules = modules.iter().map(|it| it.module());
+        modules.any(|it| old.starts_with(it) && !new.starts_with(it))
+    };
+    let own = own.filter(|it| job.plan.later.is_none() || is_left(it));
     let texts: Vec<_> = own.filter_map(|it| before.text(&it.file)).collect();
     let can_be = |it: &Access| {
         texts
             .iter()
             .any(|text| declares(text, &it.name, it.is_call))
     };
-    all.into_iter().filter(can_be).take(MOST_ASKED).collect()
+    let all = sources.iter().flat_map(|source| {
+        let view = unwrapped(&source.old.file.text, source.old.file.edition);
+        let here = before.conditions_of(&source.old);
+        let all = accesses(&source.node, |at| {
+            let own = before.told(source.old.krate(), view.conditions_at(at));
+            [here.as_slice(), &own].concat()
+        });
+        let all = all.into_iter().filter(can_be);
+        all.map(|it| (source.file.clone(), it)).collect::<Vec<_>>()
+    });
+    all.take(MOST_ASKED).collect()
 }
 
 /// A file, and the place in it, from 0 on.
@@ -196,17 +242,14 @@ type Declared = (String, u64, u64);
 /// What the answers say.
 fn told(job: &Job, answers: Vec<(Access, Option<Declared>)>) -> Meant {
     let mut meant = Meant::default();
-    let before = World::new(&job.plan.graph, BTreeMap::new(), &[]);
-    let Some(old) = old_place(job, &before) else {
-        return meant;
-    };
-    let node = item_at(job.source, job.line, Some(&job.name), job.edition);
-    let span = node.map_or(0..0, |it| range(&it));
+    let before = job.plan.before();
+    let sources = sources(job, &before);
+    let krate = &job.plan.from[0].identity;
     let own: Vec<&Owner> = before
         .nodes()
-        .filter(|it| it.scope.start == 0 && it.identity == old.krate())
+        .filter(|it| it.scope.start == 0 && it.identity == *krate)
         .collect();
-    let to = before.places(old.krate(), &job.plan.to[0].module.segments);
+    let to = before.places(krate, &job.plan.to[0].module.segments);
     for (it, known) in answers {
         let Some((uri, line, column)) = known else {
             if it.is_conditional {
@@ -227,7 +270,8 @@ fn told(job: &Job, answers: Vec<(Access, Option<Declared>)>) -> Meant {
         let Some(at) = offset_of(&text, line as u32 + 1, column as u32 + 1) else {
             continue;
         };
-        if owner.file == job.file && span.contains(&at) {
+        let mut moving = sources.iter();
+        if moving.any(|it| it.file == owner.file && range(&it.node).contains(&at)) {
             continue;
         }
         let tree = unwrapped(&text, owner.edition).tree;

@@ -10,13 +10,17 @@
 
 //! The lints that the old module allows for all of its code. The item goes on having that.
 
+mod denied;
+
 use super::check::Finding;
 use super::execute::{Job, Written};
-use super::rust_syntax::{range, unwrapped};
+use super::rust_syntax::{line_start, range, unwrapped};
 use super::visibility::with_conditions;
 use super::world::{World, scopes};
+pub(super) use denied::unsafe_code;
 use ra_ap_syntax::{AstNode, ast};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 /// Those of `unused` that have other names.
 const UNUSED: [&str; 6] = [
@@ -56,6 +60,41 @@ fn covers(known: &str, lint: &str) -> bool {
     }
 }
 
+/// The condition and the rest of `#![cfg_attr(not(unix), allow(dead_code))]`.
+fn conditional(attribute: &str) -> Option<(String, String)> {
+    let text = attribute.trim_start_matches(['#', '!', '[', ' ']);
+    let inside = text
+        .strip_prefix("cfg_attr")?
+        .trim_start()
+        .strip_prefix('(')?;
+    let mut depth = 0;
+    let comma = inside.char_indices().find(|(_, it)| {
+        match it {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        depth == 0 && *it == ','
+    })?;
+    let (condition, rest) = inside.split_at(comma.0);
+    let rest = rest[1..].trim();
+    Some((condition.trim().to_string(), rest.to_string()))
+}
+
+/// The lints that an attribute allows, each with the condition for that.
+fn allowed_when(attribute: &str) -> Vec<(String, Option<String>)> {
+    match conditional(attribute) {
+        Some((condition, rest)) => {
+            let all = allowed(&rest).into_iter();
+            all.map(|it| (it, Some(condition.clone()))).collect()
+        }
+        None => allowed(attribute)
+            .into_iter()
+            .map(|it| (it, None))
+            .collect(),
+    }
+}
+
 /// `dead_code` and `unused` of `#![allow(dead_code, unused)]`.
 fn allowed(attribute: &str) -> Vec<String> {
     let text: String = attribute.split_whitespace().collect();
@@ -69,14 +108,11 @@ fn allowed(attribute: &str) -> Vec<String> {
     names.map(String::from).collect()
 }
 
-/// What the modules around the item allowed in its old place.
-fn known(job: &Job) -> BTreeSet<String> {
-    let world = World::new(&job.plan.graph, BTreeMap::new(), &[]);
-    let owner = &job.plan.from[0];
-    let path = &owner.module.segments;
-    let mut all = BTreeSet::new();
+/// The attributes of a module and of those around it, from the crate on, each with its file.
+fn around(world: &World, identity: &str, path: &[String]) -> Vec<(PathBuf, String)> {
+    let mut all = Vec::new();
     for end in 0..=path.len() {
-        for place in world.places(&owner.identity, &path[..end]) {
+        for place in world.places(identity, &path[..end]) {
             let modules = place.scope().items.iter();
             let below = path.get(end);
             let modules = modules.filter(|it| it.is_module && Some(&it.name) == below);
@@ -93,17 +129,105 @@ fn known(job: &Job) -> BTreeSet<String> {
                     })
             });
             let inner = inner.map(|it| it.syntax().text().to_string());
-            all.extend(outer.chain(inner).flat_map(|it| allowed(&it)));
+            let own: Vec<String> = inner.chain(outer).collect();
+            let file = &place.file.owner.file;
+            all.extend(own.into_iter().map(|it| (file.clone(), it)));
         }
     }
     all
 }
 
+/// What the modules around the item allowed in its old place.
+fn known(job: &Job) -> BTreeSet<(String, Option<String>)> {
+    let owner = &job.plan.from[0];
+    let all = around(&job.plan.before(), &owner.identity, &owner.module.segments);
+    all.iter().flat_map(|(_, it)| allowed_when(it)).collect()
+}
+
 /// Lets the item and its imports go on doing what was allowed in the old file. True when the compiler
 /// has told of something such.
 pub(super) fn kept(job: &Job, written: &mut Written, found: &[Finding]) -> bool {
+    if job.plan.later.is_some() {
+        return of_module(job, written, found);
+    }
     let imports = of_imports(job, written, found);
     of_item(job, written, found) || imports
+}
+
+fn is_lint(code: &str) -> bool {
+    !code.is_empty() && code.chars().all(|it| it.is_lowercase() || it == '_')
+}
+
+/// `#[allow(dead_code)]` for those of the lints that the old place of the code allowed.
+fn line_for(job: &Job, told: BTreeSet<&str>) -> Option<String> {
+    if told.is_empty() {
+        return None;
+    }
+    let known = known(job);
+    // One without a condition comes first.
+    let when = |lint: &str| {
+        known
+            .iter()
+            .find(|(it, _)| covers(it, lint))
+            .map(|it| &it.1)
+    };
+    let when = |lint: &str| {
+        let mut always = known.iter().filter(|it| it.1.is_none());
+        let is_always = always.any(|(it, _)| covers(it, lint));
+        if is_always { Some(&None) } else { when(lint) }
+    };
+    let first = told.iter().find_map(|it| when(it))?;
+    let wanted = told.iter().filter(|it| when(it) == Some(first));
+    let wanted: Vec<&str> = wanted.copied().collect();
+    let allow = format!("allow({})", wanted.join(", "));
+    Some(match first {
+        Some(condition) => format!("#[cfg_attr({condition}, {allow})]"),
+        None => format!("#[{allow}]"),
+    })
+}
+
+/// The same for a module that has its files along: the `mod x;` for it gets the line.
+fn of_module(job: &Job, written: &mut Written, found: &[Finding]) -> bool {
+    let files: BTreeSet<_> = job.plan.moved().into_iter().map(|(new, _)| new).collect();
+    let told = found.iter().filter(|it| files.contains(&it.file));
+    let told: BTreeSet<&str> = told
+        .map(|it| it.code.as_str())
+        .filter(|it| is_lint(it))
+        .collect();
+    let Some(line) = line_for(job, told) else {
+        return false;
+    };
+    let above = &job.plan.to[0];
+    let after = job.plan.after(&written.texts);
+    let mut spans = BTreeSet::new();
+    for place in after.places(&above.identity, &above.module.segments) {
+        let items = place.scope().items.iter();
+        let own = items.filter(|it| it.is_module && it.name == job.name);
+        let own = own.map(|it| (it.span.start, it.span.end));
+        spans.extend(own.filter(|_| place.file.owner.file == above.file));
+    }
+    let Some(mut text) = after.text(&above.file).map(|it| it.to_string()) else {
+        return false;
+    };
+    for (start, end) in spans.into_iter().rev() {
+        let start = line_start(&text, start);
+        let own = with_conditions(&text[start..end], std::slice::from_ref(&line), job.edition);
+        let own = match text.contains("\r\n") {
+            true => own.replace("\r\n", "\n").replace('\n', "\r\n"),
+            false => own,
+        };
+        text.replace_range(start..end, &own);
+    }
+    if after.text(&above.file).is_some_and(|it| *it == *text) {
+        return false;
+    }
+    let called = job.called(&above.file);
+    written.notes.push(format!(
+        "{called}: `mod {}` has `{line}`, as its old parent allows that for all of its code",
+        job.name
+    ));
+    written.texts.insert(above.file.clone(), text);
+    true
 }
 
 /// `#[allow(deprecated)] use crate::old::Old;`
@@ -147,20 +271,10 @@ fn of_item(job: &Job, written: &mut Written, found: &[Finding]) -> bool {
     let own = found
         .iter()
         .filter(|it| it.file == job.target && lines.contains(&it.line));
-    let is_lint = |it: &&str| !it.is_empty() && it.chars().all(|it| it.is_lowercase() || it == '_');
-    let told: BTreeSet<&str> = own.map(|it| it.code.as_str()).filter(is_lint).collect();
-    if told.is_empty() {
+    let told = own.map(|it| it.code.as_str()).filter(|it| is_lint(it));
+    let Some(line) = line_for(job, told.collect()) else {
         return false;
-    }
-    let known = known(job);
-    let wanted = told
-        .into_iter()
-        .filter(|lint| known.iter().any(|it| covers(it, lint)));
-    let wanted: Vec<&str> = wanted.collect();
-    if wanted.is_empty() {
-        return false;
-    }
-    let line = format!("#[allow({})]", wanted.join(", "));
+    };
     let item = with_conditions(&written.item, std::slice::from_ref(&line), job.edition);
     let is_done = written.change_item(job.target, item);
     if is_done {
@@ -175,7 +289,7 @@ fn of_item(job: &Job, written: &mut Written, found: &[Finding]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{allowed, covers};
+    use super::{allowed, allowed_when, covers};
 
     #[test]
     fn an_attribute_tells_which_lints_it_allows() {
@@ -185,6 +299,10 @@ mod tests {
         );
         assert_eq!(allowed("#[expect(unused, reason = \"later\")]"), ["unused"]);
         assert!(allowed("#![deny(unused)]").is_empty());
+        let when = allowed_when("#![cfg_attr(not(any(unix, wasm)), allow(dead_code))]");
+        let condition = Some("not(any(unix, wasm))".to_string());
+        assert_eq!(when, [("dead_code".to_string(), condition)]);
+        assert!(allowed_when("#![cfg_attr(unix, deny(unused))]").is_empty());
         assert!(allowed("#[cfg(unix)]").is_empty());
         for (known, lint) in [
             ("unused", "dead_code"),

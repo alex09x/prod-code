@@ -11,10 +11,13 @@
 //! Moving a whole module to another parent: `a::b` becomes `c::b`, with its file and its
 //! submodules.
 
+mod beside;
+mod block;
 mod declarations;
 mod descendants;
 pub mod execute;
 mod imports;
+mod parent;
 mod plan;
 pub mod syntax;
 pub mod types;

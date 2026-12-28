@@ -12,10 +12,11 @@
 //! beside it.
 
 use super::execute::{Job, Written};
-use super::needs::{import_at, negated, without};
-use super::rust_syntax::{declarations, item_start, parse, range};
+use super::needs::{import_at, names, negated, without};
+use super::ownership::Owner;
+use super::rust_syntax::{item_start, parse, range, unwrapped};
 use super::visibility;
-use super::world::{MACRO, Use, World, scopes};
+use super::world::{By, Found, MACRO, Named, Place, Target, Use, World, module_at, scopes};
 use ra_ap_syntax::AstNode;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -99,10 +100,56 @@ pub(super) fn put_before(job: &Job, written: &mut Written) {
     if written.macros.is_empty() {
         return;
     }
-    let owner = &job.plan.to[0];
-    let path = &owner.module.segments;
+    for owner in &job.plan.to {
+        put_before_in(job, owner, written);
+    }
+}
+
+/// Whether the item of the module at `parent` gives a macro of the name to all code behind it.
+fn gives(world: &World, parent: &Place, item: &Named, name: &str) -> bool {
+    (item.is_by_order() && item.name == name) || world.brings_macro(parent, item, name)
+}
+
+/// The line `mod name;` of the module when it can stand behind the others there.
+fn movable<'p>(parent: &'p Place, name: &str) -> Option<&'p Named> {
+    let items = &parent.scope().items;
+    let mut own = items.iter().filter(|it| it.is_module && it.name == name);
+    // One of several is for some builds, and so is one in what a macro gets.
+    let (Some(module), None) = (own.next(), own.next()) else {
+        return None;
+    };
+    let (text, edition) = (&parent.file.text, parent.file.edition);
+    let shows = |it: &String| it.contains("macro_use");
+    let is_line = text[module.span.clone()].ends_with(';');
+    let top = parse(text, edition);
+    let mut top = top.syntax().children();
+    let is_plain = is_line && !module.attributes.iter().any(shows);
+    (is_plain && top.any(|it| range(&it).end == module.span.end)).then_some(module)
+}
+
+/// Whether the module `new` can have a macro of the name by its place, when one of the lines on the way to
+/// it goes behind that.
+pub(super) fn can_stand_behind(world: &World, new: &Place, name: &str) -> bool {
+    let path = new.module();
+    (0..path.len()).any(|end| {
+        let parents = world.places(new.krate(), &path[..end]);
+        parents.iter().any(|parent| {
+            let items = &parent.scope().items;
+            let mut own = items.iter().filter(|it| gives(world, parent, it, name));
+            // The line of a new module comes last.
+            let is_new = !items.iter().any(|it| it.is_module && it.name == path[end]);
+            own.next().is_some() && (is_new || movable(parent, &path[end]).is_some())
+        })
+    })
+}
+
+/// The same in one crate.
+fn put_before_in(job: &Job, owner: &Owner, written: &mut Written) {
+    // A module that goes with its files has a line of its own as well.
+    let own = job.plan.later.iter().map(|_| job.name.clone());
+    let path: Vec<String> = owner.module.segments.iter().cloned().chain(own).collect();
     for end in 0..path.len() {
-        let world = World::new(&job.plan.graph, written.texts.clone(), &job.plan.added);
+        let world = job.plan.after(&written.texts);
         for parent in world.places(&owner.identity, &path[..end]) {
             let file = &parent.file.owner.file;
             let is_top = parent.scope().span.start == 0;
@@ -111,34 +158,14 @@ pub(super) fn put_before(job: &Job, written: &mut Written) {
             };
             let items = &parent.scope().items;
             let own = items.iter().filter_map(|it| {
-                let is_it = |name: &&String| {
-                    (it.is_by_order() && it.name == **name) || world.brings_macro(&parent, it, name)
-                };
+                let is_it = |name: &&String| gives(&world, &parent, it, name);
                 Some((it, written.macros.iter().find(is_it)?))
             });
             let Some((last, called)) = own.max_by_key(|(it, _)| it.span.end) else {
                 continue;
             };
-            let mut modules = items.iter().filter(|it| {
-                let gives = |it: &String| it.contains("macro_use");
-                let is_it = it.is_module && it.name == path[end] && it.span.end <= last.span.start;
-                is_it && !it.attributes.iter().any(gives) && text[it.span.clone()].ends_with(';')
-            });
-            // One of several is for some builds, and so is one in what a macro gets.
-            let is_one = items
-                .iter()
-                .filter(|it| it.is_module && it.name == path[end])
-                .count()
-                == 1;
-            let top = parse(&text, job.edition)
-                .syntax()
-                .children()
-                .map(|it| range(&it).end);
-            let top: Vec<usize> = top.collect();
-            let module = modules
-                .next()
-                .filter(|it| is_one && top.contains(&it.span.end));
-            let Some(module) = module else {
+            let module = movable(&parent, &path[end]);
+            let Some(module) = module.filter(|it| it.span.end <= last.span.start) else {
                 continue;
             };
             let line = |at: usize| text[..at].matches('\n').count() as u32 + 1;
@@ -153,22 +180,79 @@ pub(super) fn put_before(job: &Job, written: &mut Written) {
                 rest.replace_range(at..end, "");
             }
             let name = module.name.as_str();
-            let put =
-                super::module::declare_module_behind(&rest, name, "", &written.macros, job.edition);
-            let declared = declarations(&put, 0..put.len(), job.edition);
-            let Some(declared) = declared.into_iter().find(|it| it.name == name) else {
-                continue;
-            };
-            let mut put = put;
-            put.replace_range(declared.span, own.trim());
+            let macros = &written.macros;
+            let put = super::module::declare_lines_behind(&rest, own.trim(), macros, job.edition);
             let note = format!(
-                "{}: `mod {name};` stands behind `{called}!` now, which the item calls",
-                job.called(file)
+                "{}: `mod {name};` stands behind `{called}!` now, which {} calls",
+                job.called(file),
+                if job.plan.later.is_some() {
+                    "the module"
+                } else {
+                    "the item"
+                }
             );
             written.notes.push(note);
             written.texts.insert(file.clone(), put);
         }
     }
+}
+
+/// Lets the code of the new file go on calling the macro above its new place, which it did by the old
+/// one: with `crate::five!` for an exported one, and with `pub(crate) use five;` for another one.
+pub(super) fn called_above(job: &Job, conditions: &[String], written: &mut Written) -> Option<()> {
+    let text = written.texts.get(job.target)?;
+    let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let item = written.item.replace("\r\n", "\n").replace('\n', ending);
+    let end = text.find(&item)?;
+    let owner = &job.plan.to[0];
+    let (before, after) = (job.plan.before(), job.plan.after(&written.texts));
+    let now = after.top(owner)?.siblings();
+    let was = before.places(&owner.identity, &owner.module.segments);
+    let was = was
+        .into_iter()
+        .find(|it| it.file.owner.file == job.target)?;
+    let was = was.siblings();
+    let tree = unwrapped(text, job.edition).tree;
+    let code = names(tree.syntax(), &|_| false);
+    let calls = code.used.iter().filter(|it| {
+        let is_it = it.parts.len() == 1 && it.parts[0] == job.name && !it.is_global;
+        is_it && it.is_called(&code) && it.places[0] < end
+    });
+    let has_all = |at: usize, is_it: &dyn Fn(&Found) -> bool| {
+        let own = module_at(&now, at).map(|it| it.module());
+        let place = own.and_then(|own| was.iter().find(|it| it.module() == own));
+        let all = place.map(|it| before.lookup(it, &job.name, MACRO));
+        all.is_some_and(|all| !all.is_empty() && all.iter().all(is_it))
+    };
+    let from = &job.plan.from[0];
+    let is_old = |it: &Found| match &it.target {
+        Target::Item(home, _) => {
+            let is_plain = |it: &Named| it.is_by_order() && !it.is_exported();
+            it.target.item().is_some_and(is_plain)
+                && home.krate() == from.identity
+                && home.module() == from.module.segments
+        }
+        _ => false,
+    };
+    let is_top = |at: usize| module_at(&now, at).is_some_and(|it| it.scope().span.start == 0);
+    let mut own = calls.clone().map(|it| it.places[0]);
+    if own.any(|it| is_top(it) && has_all(it, &is_old)) && !is_shown(job, written) {
+        let texts = shown(job, conditions, &written.item, written.texts.clone())?;
+        written.texts = texts;
+        return Some(());
+    }
+    let is_exported =
+        |it: &Found| it.by == By::Crate && it.target.item().is_some_and(Named::is_exported);
+    let calls = calls.filter(|it| has_all(it.places[0], &is_exported));
+    let mut places: Vec<usize> = calls.map(|it| it.places[0]).collect();
+    places.sort_unstable();
+    places.dedup();
+    let mut out = text.clone();
+    for at in places.into_iter().rev() {
+        out.insert_str(at, "crate::");
+    }
+    written.texts.insert(job.target.to_path_buf(), out);
+    Some(())
 }
 
 /// Whether an import beside the macro gives it a path.

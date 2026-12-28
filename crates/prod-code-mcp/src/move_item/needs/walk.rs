@@ -190,16 +190,27 @@ impl Walker<'_> {
             }
             return;
         }
-        let stars = std::mem::take(&mut self.stars);
+        // A star is no way to its own statement.
+        let statement = tree.syntax().ancestors().find_map(ast::Use::cast);
+        let end = statement.map(|it| self.at(range(it.syntax()).end));
+        let stars = self.stars.clone();
+        let all = &self.found.stars;
+        self.stars.retain(|it| Some(all[*it].end) != end);
+        // `cast` of `use shop::cast::*;` is the module, also beside a function of the name.
+        let last = if tree.star_token().is_some() {
+            TYPE
+        } else {
+            u8::MAX
+        };
         match whole.len() {
             0 => {}
             // It is not what the block has by this very import.
             1 => {
                 let locals = std::mem::take(&mut self.locals);
-                self.add((whole, places), is_global, (u8::MAX, Role::Import));
+                self.add((whole, places), is_global, (last, Role::Import));
                 self.locals = locals;
             }
-            _ => self.add((whole, places), is_global, (TYPE, Role::Import)),
+            _ => self.add((whole, places), is_global, (last, Role::Import)),
         }
         self.stars = stars;
     }
@@ -216,11 +227,14 @@ impl Walker<'_> {
         if let Some(last) = last.filter(|_| of && kinds == VALUE) {
             self.member(last.text().to_string(), range(last.syntax()).start);
         }
-        let kinds = match (parts.len() > 1, kinds) {
-            (true, _) => TYPE,
+        let is_called = || {
+            let around = path.syntax().parent().and_then(|it| it.parent());
+            parts.len() > 1 && around.is_some_and(|it| ast::CallExpr::can_cast(it.kind()))
+        };
+        let kinds = match kinds {
             // A macro can get a type by its name alone.
-            (false, VALUE) if self.is_unsure => TYPE | VALUE,
-            (false, kinds) => kinds,
+            VALUE if self.is_unsure && !is_called() => TYPE | VALUE,
+            kinds => kinds,
         };
         // `<Item as Take>::take` starts with a type.
         let places = places_of(path);

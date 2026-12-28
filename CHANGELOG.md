@@ -3,7 +3,8 @@
 ## Unreleased
 
 ### Changed
-- `code_move` in Rust works on the syntax trees of all crates in the checkout. It resolves imports, stars, preludes, re-exports and macros with the `#[cfg]` of each, as they are before the move and after it, so it also follows code that the node does not compile. v0.9.0 compared lines of text and followed the uses that the analyzer lists for one set of features. Of the same 569 moves in 43 published crates it wrote 229, and 26 of these broke a build and 103 left a new warning. The new version writes 511 of them, and all builds are as they were.
+- `code_move` resolves Rust references across all crates in the checkout, including imports, glob imports, preludes, re-exports and macros behind `#[cfg]`. In a sample of 569 item moves across 43 published crates, v0.9.0 applied 229 moves. Of those, 26 broke a build and 103 introduced warnings. The new version applied 513 moves without new build failures or warnings.
+- `code_move_module` uses the same Rust syntax trees as `code_move`. In a sample of 495 module moves across 43 published crates, v0.9.0 applied 65 moves. Ten broke a build or test and four introduced warnings. The new planner applied 282 moves with matching build and test results. It refused the other 213, including 168 where the destination was missing from some builds that used the module.
 - A refactoring in Rust is checked faster. All changed files of a crate are compiled at once, and the state before the change only when the result has errors. Moving a private helper of prod-code itself to a new file takes 30 s, and took 56 s.
 - `code_move` in Python, TypeScript and JavaScript works on the syntax tree, and plays through the order in which the files load each other before anything is written. Before, it looked at single lines that begin with `import` or `from`, and asked the type checker, which runs no code.
 
@@ -19,7 +20,11 @@
 - `code_move` says that a move is not checked when nothing on the node compiles the code, as with a feature that is off, and `force` writes it.
 - A move that comes while the index is behind, as after the one before it, waits for the index up to a minute. It ended with an error that asked to try again.
 - A Rust item in a file that several programs compile, such as `tests/common/mod.rs` or a module that `build.rs` includes, is changed in all of them by `code_rename`, `code_change_signature` and other refactorings. Only the uses in one of the programs were found, and the others no longer compiled.
-- `code_move_module` gives a private module `pub(crate)` when it is used from outside of its new parent. The move was refused.
+- Rust module moves update references in other workspace crates, tests, build scripts, documentation links and examples, including code for features and platforms outside the current build. The preview flags links to private items.
+- Moving a module declared with `#[macro_use]` preserves macro scope through attributes or explicit imports. The planner refuses a move that would change which macro a call resolves to.
+- A module can move into a new parent or its own directory (`--to src/c/b/mod.rs`). The move adjusts paths for `#[path]` and `include!`, shows edits inside moved files and removes empty directories.
+- Rust moves recognize configuration wrappers such as `cfg_net!` at the source and destination. Moving an item out of a wrapper preserves its configuration. The planner refuses to extract an item if the wrapper transforms it.
+- Sync keeps files restored with `git add -N` and files still present after a modify/delete conflict. Previously the build node treated them as deleted.
 - In a file of more than about 1,400 lines, errors that it had before no longer count as new ones of a refactoring.
 - A refactoring that changes a test of a crate whose library has an error no longer waits for a check that cannot come. It took 110 s and was refused. Now it is written after 7 s, and the answer names the test as not checked.
 - `port::parse` means the function in the module `port`, and `Port::parse` the method. A plain name in `code_move` means the item at the top of the file before a method or a test of the same name, and `prod-code move --line N` picks one of several.

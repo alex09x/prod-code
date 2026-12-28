@@ -105,6 +105,19 @@ pub(in crate::move_item) fn paths(tokens: &[SyntaxToken]) -> Vec<TokenPath> {
     found
 }
 
+/// Whether the sign at `at` calls the macro whose name stands in front of it, as in `vec![1]`.
+pub(super) fn is_call(tokens: &[SyntaxToken], at: usize) -> bool {
+    let kind = |at: usize| tokens.get(at).map(|it| it.kind());
+    kind(at) == Some(T![!]) && matches!(kind(at + 1), Some(T!['('] | T!['['] | T!['{']))
+}
+
+/// Whether the `for` in front of these tokens is that of a loop: `impl Take for Shelf` has one as well.
+fn is_loop(tokens: &[SyntaxToken]) -> bool {
+    let kinds = tokens.iter().map(|it| it.kind());
+    let mut head = kinds.take_while(|it| !matches!(it, T!['{'] | T![;]));
+    head.any(|it| it == T![in])
+}
+
 /// The indexes of the small names that something else is meant by than an item: `size` in
 /// `size: 1` and `size = 1`, and where `|size|` or `let size` has declared it.
 pub(super) fn declared(tokens: &[SyntaxToken]) -> BTreeSet<usize> {
@@ -122,7 +135,8 @@ pub(super) fn declared(tokens: &[SyntaxToken]) -> BTreeSet<usize> {
                 });
                 is_closure = is_start && kind(at + 1) != Some(T![|]);
             }
-            T![let] | T![for] => is_let = true,
+            T![let] => is_let = true,
+            T![for] => is_let = is_loop(&tokens[at..]),
             T![=] | T![in] | T![;] => is_let = false,
             _ => {}
         }
@@ -132,7 +146,7 @@ pub(super) fn declared(tokens: &[SyntaxToken]) -> BTreeSet<usize> {
         }
         let is_above = sign_at(tokens, at + 1).is_some();
         let is_below = before == Some(T![:]) || before == Some(T![::]);
-        if is_above || is_below {
+        if is_above || is_below || is_call(tokens, at + 1) {
             continue;
         }
         let is_label = kind(at + 1) == Some(T![:]);

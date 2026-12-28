@@ -38,6 +38,8 @@ pub(super) struct Moved<'m> {
     conditions: Vec<String>,
     /// The module that it goes to, when that is new.
     added: &'m [Added],
+    /// The crates after the move, when files go along.
+    after: &'m Graph,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -94,7 +96,13 @@ impl<'m> Moved<'m> {
             is_module: matches!(item, ast::Item::Module(_)),
             conditions,
             added,
+            after: graph,
         })
+    }
+
+    /// The same for a move after which the crates have the files of this graph.
+    pub fn along(self, after: &'m Graph) -> Self {
+        Self { after, ..self }
     }
 
     /// Whether more than the old module and those below can name it.
@@ -115,10 +123,10 @@ impl<'m> Moved<'m> {
         let mut done = Followed::default();
         // No other crate has one that is not `pub`, and in this one all who use it are known.
         let sources = match self.is_public() {
-            true => self.sources(&World::new(self.graph, texts.clone(), self.added)),
+            true => self.sources(&World::new(self.after, texts.clone(), self.added)),
             false => Vec::new(),
         };
-        let world = World::new(self.graph, texts.clone(), self.added);
+        let world = World::new(self.after, texts.clone(), self.added);
         let before = World::new(self.graph, BTreeMap::new(), &[]);
         let mut wanting: Vec<(&Source, &Place, &Use)> = Vec::new();
         let old = &self.from[0];

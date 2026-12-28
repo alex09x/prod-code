@@ -11,7 +11,7 @@
 //! The names in attributes.
 
 use super::names::{Role, Walker};
-use super::tokens::{TokenPath, paths, split, tokens};
+use super::tokens::{paths, split, tokens};
 use crate::move_item::world::{MACRO, TYPE, VALUE};
 use ra_ap_syntax::{AstNode, SyntaxKind, SyntaxToken, T, ast};
 
@@ -35,6 +35,35 @@ const NAMING: &[&str] = &[
     "skip_serializing_if",
     "try_from",
     "with",
+];
+
+/// The keys whose value is a text for people or for a file, also when it looks like a path.
+const TELLING: &[&str] = &[
+    "about",
+    "alias",
+    "code",
+    "display",
+    "doc",
+    "error",
+    "expected",
+    "feature",
+    "help",
+    "ignore",
+    "label",
+    "long_about",
+    "message",
+    "name",
+    "note",
+    "reason",
+    "rename",
+    "rename_all",
+    "since",
+    "suggestion",
+    "tag",
+    "text",
+    "url",
+    "value_name",
+    "version",
 ];
 
 /// `all(unix, feature = "net")`
@@ -78,10 +107,9 @@ impl Walker<'_> {
             Some(T!['(']) => &tokens[name.end + 1..tokens.len() - 1],
             _ => &tokens[name.end..],
         };
-        let how = |path: &TokenPath, role: Role| match path.parts.len() {
-            1 if role == Role::Plain => (MACRO, role),
-            1 => (TYPE | VALUE, role),
-            _ => (TYPE, role),
+        let how = |role: Role| match role {
+            Role::Plain => (MACRO, role),
+            _ => (TYPE | VALUE, role),
         };
         match name.parts.join("::").as_str() {
             "cfg" | "doc" | "allow" | "expect" | "warn" | "deny" | "forbid" | "repr" => {}
@@ -97,28 +125,25 @@ impl Walker<'_> {
             }
             "derive" => {
                 for it in paths(inside) {
-                    let how = how(&it, Role::Plain);
-                    self.add((it.parts, it.places), it.is_global, how);
+                    self.add((it.parts, it.places), it.is_global, how(Role::Plain));
                 }
             }
             _ => {
-                let own = how(&name, Role::Plain);
-                self.add((name.parts, name.places), name.is_global, own);
-                self.values(inside, how);
+                self.add((name.parts, name.places), name.is_global, how(Role::Plain));
+                self.values(inside, how(Role::Tokens));
             }
         }
     }
 
     /// `PORT` of `value_t = PORT` and `port` of `default = "port"`. The word in front is none, and one
     /// that stands alone is one for the macro in most cases, unless it starts as `LIMIT` does.
-    fn values(&mut self, tokens: &[SyntaxToken], how: impl Fn(&TokenPath, Role) -> (u8, Role)) {
+    fn values(&mut self, tokens: &[SyntaxToken], how: (u8, Role)) {
         for it in paths(tokens) {
             let is_value = tokens[..it.start]
                 .last()
                 .is_some_and(|it| it.kind() == T![=]);
             let is_large = it.parts[0].starts_with(char::is_uppercase);
             if is_value || is_large || it.parts.len() > 1 {
-                let how = how(&it, Role::Tokens);
                 self.add((it.parts, it.places), it.is_global, how);
             }
         }
@@ -129,18 +154,25 @@ impl Walker<'_> {
             let Some(parts) = written(text.text()) else {
                 continue;
             };
-            let is_naming = index > 1 && NAMING.contains(&tokens[index - 2].text());
-            if parts.len() == 1 && !is_naming {
+            // `with = "a::write"`. One that stands alone is a path when it says so.
+            let is_value = index > 1 && tokens[index - 1].kind() == T![=];
+            let key = if is_value {
+                tokens[index - 2].text()
+            } else {
+                ""
+            };
+            let is_whole = matches!(parts[0].as_str(), "crate" | "self" | "super");
+            let is_told = TELLING.contains(&key) || (!is_value && !is_whole);
+            if is_told || (parts.len() == 1 && !NAMING.contains(&key)) {
                 continue;
             }
-            let kinds = if parts.len() > 1 { TYPE } else { TYPE | VALUE };
             let mut at = usize::from(text.text_range().start()) + 1;
             let mut places = Vec::new();
             for part in &parts {
                 places.push(at);
                 at += part.len() + 2;
             }
-            self.add((parts, places), false, (kinds, Role::Text));
+            self.add((parts, places), false, (TYPE | VALUE, Role::Text));
         }
     }
 }

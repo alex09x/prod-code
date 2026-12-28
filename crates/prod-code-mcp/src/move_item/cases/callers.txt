@@ -487,7 +487,7 @@ mod describe;
 mod traits;
 
 pub use describe::plain;
-pub use crate::traits::Describe;
+pub use traits::Describe;
 pub use kit_derive::Describe;
 pub use traits::other;
 >>> kit/src/traits.rs
@@ -861,7 +861,7 @@ pub fn close() -> usize {
     0
 }
 >>> src/lib.rs
-//! A shop. Start with [`crate::disk::open`].
+//! A shop. Start with [`disk::open`].
 
 pub mod disk;
 pub mod files;
@@ -1610,7 +1610,7 @@ pub fn x(it: Pair) -> u8 {
 #[cfg(feature = "fast")]
 pub mod fast {
     use super::super::a::Pair;
-    use crate::c::Kind::{self, *};
+    use super::super::c::Kind::{self, *};
 
     pub fn y() -> Kind {
         Pair(One).0
@@ -2224,7 +2224,7 @@ pub unsafe fn walk(_: u8) {}
 >>> src/lib.rs
 mod deep;
 
-pub use crate::deep::walk::walk;
+pub use self::deep::walk::walk;
 
 ##### the condition stands behind the documentation
 walk: src/deep.rs -> src/deep/walk.rs
@@ -2258,7 +2258,7 @@ pub fn walk(it: u8) {}
 >>> src/lib.rs
 mod deep;
 
-pub use crate::deep::walk::walk;
+pub use self::deep::walk::walk;
 
 ##### another star brings the name for the tests
 take: src/a.rs -> src/b.rs
@@ -2651,3 +2651,283 @@ fn main() {
     b::take(1);
     println!("{}", b::take(2));
 }
+
+##### the paths of the edition of 2015 begin in the root
+take: src/lib.rs -> src/b.rs
+=== Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2015"
+=== src/lib.rs
+pub mod a;
+pub mod b;
+
+pub fn take() -> u8 {
+    1
+}
+=== src/a.rs
+pub fn go() -> u8 {
+    ::take()
+}
+=== src/b.rs
+pub fn other() -> u8 {
+    ::take()
+}
+>>> src/a.rs
+pub fn go() -> u8 {
+    crate::b::take()
+}
+>>> src/b.rs
+pub fn other() -> u8 {
+    take()
+}
+
+pub fn take() -> u8 {
+    1
+}
+>>> src/lib.rs
+pub mod a;
+pub mod b;
+
+##### a macro has the trait by an import that nothing names
+Go: src/left.rs -> src/right.rs
+=== src/lib.rs
+pub mod left;
+pub mod right;
+
+#[macro_export]
+macro_rules! nine {
+    () => {{
+        use $crate::left::Go;
+        1u8.go()
+    }};
+}
+
+#[macro_export]
+macro_rules! ten {
+    () => {{
+        use $crate::left::{Go as _, four};
+        1u8.go() + four()
+    }};
+}
+=== src/left.rs
+pub trait Go {
+    fn go(&self) -> u8;
+}
+
+pub fn four() -> u8 {
+    4
+}
+=== src/right.rs
+pub fn other() {}
+>>> src/left.rs
+pub use crate::right::Go;
+
+pub fn four() -> u8 {
+    4
+}
+>>> src/lib.rs
+pub mod left;
+pub mod right;
+
+#[macro_export]
+macro_rules! nine {
+    () => {{
+        use $crate::right::Go;
+        1u8.go()
+    }};
+}
+
+#[macro_export]
+macro_rules! ten {
+    () => {{
+        use $crate::left::{Go as _, four};
+        1u8.go() + four()
+    }};
+}
+>>> src/right.rs
+pub fn other() {}
+
+pub trait Go {
+    fn go(&self) -> u8;
+}
+
+##### a macro calls the trait that a star brings it
+Go: src/left.rs -> src/right.rs
+=== src/lib.rs
+pub mod left;
+pub mod right;
+
+#[macro_export]
+macro_rules! nine {
+    () => {{
+        use $crate::left::*;
+        1u8.go()
+    }};
+}
+=== src/left.rs
+pub trait Go {
+    fn go(&self) -> u8;
+}
+=== src/right.rs
+pub fn other() {}
+>>> src/left.rs
+pub use crate::right::Go;
+>>> src/right.rs
+pub fn other() {}
+
+pub trait Go {
+    fn go(&self) -> u8;
+}
+
+##### a macro goes by its own import in the file that declares the module
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+pub mod left;
+pub mod right;
+
+#[macro_export]
+macro_rules! nine {
+    () => {{
+        use $crate::left;
+        left::four() + left::five()
+    }};
+}
+=== src/left.rs
+pub fn four() -> u8 {
+    4
+}
+
+pub fn five() -> u8 {
+    5
+}
+=== src/right.rs
+pub fn other() {}
+>>> src/left.rs
+pub fn five() -> u8 {
+    5
+}
+>>> src/lib.rs
+pub mod left;
+pub mod right;
+
+#[macro_export]
+macro_rules! nine {
+    () => {{
+        use $crate::left;
+        $crate::right::four() + left::five()
+    }};
+}
+>>> src/right.rs
+pub fn other() {}
+
+pub fn four() -> u8 {
+    4
+}
+
+##### a star in a block brings the first name of a path to the item
+go: src/num/cast.rs -> src/math.rs
+=== src/lib.rs
+pub mod math;
+pub mod num;
+pub mod user;
+=== src/num.rs
+pub mod cast;
+=== src/num/cast.rs
+pub fn go() {}
+pub fn stay() {}
+=== src/math.rs
+pub fn other() {}
+=== src/user.rs
+pub fn u() {
+    use super::*;
+    num::cast::go();
+    num::cast::stay();
+}
+
+pub fn v() {
+    mod inner {
+        pub fn h() {
+            super::super::num::cast::go()
+        }
+    }
+    inner::h()
+}
+>>> src/math.rs
+pub fn other() {}
+
+pub fn go() {}
+>>> src/num/cast.rs
+pub fn stay() {}
+>>> src/user.rs
+pub fn u() {
+    use super::*;
+    math::go();
+    num::cast::stay();
+}
+
+pub fn v() {
+    mod inner {
+        pub fn h() {
+            crate::math::go()
+        }
+    }
+    inner::h()
+}
+
+##### a macro declares the module of a file that uses the item
+t: src/parser.rs -> src/util.rs
+=== src/lib.rs
+macro_rules! mods {
+    ($($m:ident),*) => { $( pub mod $m; )* };
+}
+mods!(build);
+pub mod parser;
+pub mod util;
+=== src/build.rs
+pub fn run() {
+    crate::parser::t()
+}
+=== src/parser.rs
+pub fn t() {}
+=== src/util.rs
+pub fn other() {}
+&&& src/build.rs | crate::parser::t
+!!! src/build.rs uses `t`, and no `mod` line declares that file
+
+##### links lead to something private, there and back
+f: src/store/order.rs -> src/util.rs
+=== src/lib.rs
+pub mod store;
+pub mod util;
+=== src/store.rs
+mod order;
+pub mod other;
+=== src/store/order.rs
+fn hidden() {}
+
+/// See [`hidden`].
+fn f() {}
+
+/// After [`f`].
+pub fn g() {
+    hidden()
+}
+=== src/store/other.rs
+pub fn h() {}
+=== src/util.rs
+pub fn u() {}
++++ src/util.rs: a link in its documentation leads to `crate::store::order::hidden`, which is private there
+>>> src/store/order.rs
+fn hidden() {}
+
+/// After [`f`].
+pub fn g() {
+    hidden()
+}
+>>> src/util.rs
+pub fn u() {}
+
+/// See [`hidden`](crate::store::order::hidden).
+fn f() {}

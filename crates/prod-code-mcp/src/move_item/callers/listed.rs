@@ -13,7 +13,7 @@
 
 use super::{Callers, Texts};
 use crate::move_item::item::{display, offset_of};
-use crate::move_item::needs::{names, paths, tokens};
+use crate::move_item::needs::{Role, names, paths, tokens};
 use crate::move_item::rust_syntax::unwrapped;
 use crate::move_item::uses::{Position, requalify};
 use crate::move_item::world::{Place, TYPE, Target, module_at};
@@ -105,10 +105,7 @@ impl Callers<'_> {
                         self.name,
                         display(self.root, &by)
                     )),
-                    None => found.notes.push(format!(
-                        "{called}: is in no crate, and its uses of `{}` stay as they are",
-                        self.name
-                    )),
+                    None => found.problems.push(super::is_unknown(&called, self.name)),
                 }
                 continue;
             }
@@ -178,6 +175,43 @@ impl Callers<'_> {
                     .any(|it| !matches!(it.target, Target::Other(_)))
             };
             !is_known && !leads()
+        })
+    }
+
+    /// Whether code has the name from somewhere that nobody here knows: `b::take()` in a function that
+    /// calls a macro with an import in it, or that has a module in its body.
+    pub(super) fn is_unknown(&self, modules: &[Place], text: &str) -> bool {
+        let Some(first) = modules.first() else {
+            return false;
+        };
+        let tree = unwrapped(text, first.file.edition).tree;
+        let name = self.name;
+        let key = format!("::{name}");
+        let used = names(tree.syntax(), &|_| false).used;
+        let places = self.places_of_name(modules, text);
+        let mut inside = used.iter().filter(|it| {
+            let place = module_at(modules, it.places[0]).unwrap_or(first);
+            it.depth > place.module().len() - first.module().len()
+        });
+        let is_lost = inside.any(|it| {
+            let parts = it.parts.iter().zip(&it.places);
+            let mut own = parts.filter(|(part, _)| *part == name);
+            own.any(|(_, at)| !places.0.iter().any(|it| it.at == *at))
+        });
+        if is_lost || !text.contains('!') {
+            return is_lost;
+        }
+        let mut own = used.iter().filter(|it| {
+            let is_head = it.parts[0] == name && it.role != Role::Import && !it.is_global;
+            is_head && (it.parts.len() > 1 || !self.shape.is_module)
+        });
+        own.any(|it| {
+            let place = module_at(modules, it.places[0]).unwrap_or(first);
+            let kinds = if it.parts.len() > 1 { TYPE } else { it.kinds };
+            let found = self
+                .before
+                .follow_in_code(place, &it.parts[..1], false, kinds);
+            found.iter().all(|it| it.target.key() == key)
         })
     }
 

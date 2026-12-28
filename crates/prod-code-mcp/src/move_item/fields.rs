@@ -21,11 +21,11 @@ use super::check::Finding;
 use super::execute::{Job, Written};
 use super::ownership::Owner;
 use super::rust_syntax::{parse, range};
-use super::world::World;
-pub(super) use meant::meant;
+pub(super) use meant::{Meant, meant};
 pub(super) use own::known as open_own;
 use ra_ap_syntax::ast::{self, HasName, HasVisibility};
 use ra_ap_syntax::{AstNode, Edition};
+pub(super) use stays::wider;
 use std::collections::BTreeSet;
 use used::{Struct, used};
 
@@ -167,8 +167,8 @@ pub(super) fn open_known(job: &Job, written: &mut Written) {
     if private.is_empty() {
         return;
     }
-    let graph = &job.plan.graph;
-    let world = World::new(graph, written.texts.clone(), &job.plan.added);
+    let graph = job.plan.graph_after();
+    let world = job.plan.after(&written.texts);
     let of = Struct {
         name: &job.name,
         private: &private,

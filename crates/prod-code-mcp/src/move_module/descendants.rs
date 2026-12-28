@@ -11,6 +11,7 @@
 //! Check descendant bindings against the complete filesystem plan before any edits.
 
 use crate::move_item::ownership::{Graph, Owner, normalize};
+use crate::move_item::rust_syntax::files_of;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -32,16 +33,11 @@ fn module_dir(owner: &Owner, new_file: &Path, transfers: &[super::plan::Transfer
                             .declaration
                             .as_ref()
                             .is_some_and(|(_, d)| d.path.is_some())
-                        || (t.destination.file
-                            != t.parent.module_dir.join(format!(
-                                "{}.rs",
-                                t.destination.module.segments.last().unwrap()
-                            ))
-                            && t.destination.file
-                                != t.parent
-                                    .module_dir
-                                    .join(t.destination.module.segments.last().unwrap())
-                                    .join("mod.rs")))
+                        || !files_of(
+                            &t.parent.module_dir,
+                            t.destination.module.segments.last().unwrap(),
+                        )
+                        .contains(&t.destination.file))
             })
         });
     if new_file.file_name().is_some_and(|n| n == "mod.rs")
@@ -57,10 +53,12 @@ fn module_dir(owner: &Owner, new_file: &Path, transfers: &[super::plan::Transfer
     }
 }
 
+/// `all` has each declaration in the files of `graph`.
 pub(super) fn ensure_preserved(
+    root: &Path,
     graph: &Graph,
-    moves: &[(PathBuf, PathBuf)],
-    transfers: &[super::plan::Transfer],
+    all: &[Owner],
+    (moves, transfers): (&[(PathBuf, PathBuf)], &[super::plan::Transfer]),
 ) -> Result<()> {
     let destination = |file: &Path| {
         moves
@@ -68,7 +66,8 @@ pub(super) fn ensure_preserved(
             .find(|(old, _)| old == file)
             .map(|(_, new)| new)
     };
-    for child in &graph.nodes {
+    let called = |file: &Path| crate::move_module::types::display(root, file);
+    for child in all {
         let Some((containing_file, decl)) = &child.declaration else {
             continue;
         };
@@ -84,10 +83,21 @@ pub(super) fn ensure_preserved(
         );
         // An external descendant also keeps lexical paths whose meaning would change
         // when its parent moves. The whole-file transfer cannot safely leave it behind.
-        let expected = destination(&child.file).context(
-            "descendant module lies outside the moved files; its path and lexical scope cannot be preserved; nothing was written",
-        )?;
+        let expected = destination(&child.file).with_context(|| {
+            format!(
+                "`mod {}` of {} has its file at {}, outside of what moves, and its paths would mean \
+                 something else there. Move that file into the folder of the module first; nothing was \
+                 written",
+                decl.name,
+                called(containing_file),
+                called(&child.file)
+            )
+        })?;
         let parent = graph.parent(child)?;
+        // It stays where it is, and gets a new path.
+        if *expected == child.file && decl.path.is_some() {
+            continue;
+        }
         let file_owner = graph
             .nodes
             .iter()
@@ -102,10 +112,10 @@ pub(super) fn ensure_preserved(
                 &new_dir
             };
             normalize(&base.join(path))
-        } else if child.file.file_name().is_some_and(|n| n == "mod.rs") {
-            new_dir.join(&decl.name).join("mod.rs")
         } else {
-            new_dir.join(format!("{}.rs", decl.name))
+            let is_folder = child.file.file_name().is_some_and(|n| n == "mod.rs");
+            let [file, folder] = files_of(&new_dir, &decl.name);
+            if is_folder { folder } else { file }
         };
         anyhow::ensure!(
             resolved == *expected,

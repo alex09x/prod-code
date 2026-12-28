@@ -706,7 +706,7 @@ cfg_if::cfg_if! {
     } else {
         mod slow;
         pub use self::{a::stay, slow::x};
-        pub use crate::c::take;
+        pub use self::c::take;
     }
 }
 
@@ -1136,4 +1136,95 @@ pub fn go() -> u8 {
     #[cfg(not(feature = "x"))]
     use crate::b::take;
     take(2)
+}
+
+##### an item in a macro of the crate that asks for a feature
+open: src/a.rs -> src/b.rs
+=== src/lib.rs
+macro_rules! cfg_net {
+    ($($item:item)*) => {
+        $( #[cfg(feature = "net")] $item )*
+    }
+}
+
+pub mod a;
+pub mod b;
+=== src/a.rs
+cfg_net! {
+    use std::net::TcpStream;
+
+    /// Opens.
+    pub fn open() -> Option<TcpStream> {
+        None
+    }
+
+    pub fn go() {
+        open();
+    }
+}
+=== src/b.rs
+pub fn other() {}
+>>> src/a.rs
+#[cfg(feature = "net")]
+use crate::b::open;
+
+cfg_net! {
+    pub fn go() {
+        open();
+    }
+}
+>>> src/b.rs
+#[cfg(feature = "net")]
+use std::net::TcpStream;
+
+pub fn other() {}
+
+/// Opens.
+#[cfg(feature = "net")]
+pub fn open() -> Option<TcpStream> {
+    None
+}
+
+##### a macro in a function has the path, and the new one is longer
+take: src/a.rs -> src/deep/below/b.rs
+=== src/lib.rs
+pub mod a;
+pub mod deep;
+
+pub fn go() -> u8 {
+    macro_rules! twice {
+        ($($it:expr),*) => {
+            $( crate::a::take($it) + <u8 as Into<u8>>::into(crate::a::take(1)) )+*
+        };
+    }
+    twice!(1, 2)
+}
+=== src/a.rs
+pub fn take(it: u8) -> u8 {
+    it
+}
+=== src/deep.rs
+pub mod below;
+=== src/deep/below.rs
+pub mod b;
+=== src/deep/below/b.rs
+pub fn other() {}
+>>> src/a.rs
+>>> src/deep/below/b.rs
+pub fn other() {}
+
+pub fn take(it: u8) -> u8 {
+    it
+}
+>>> src/lib.rs
+pub mod a;
+pub mod deep;
+
+pub fn go() -> u8 {
+    macro_rules! twice {
+        ($($it:expr),*) => {
+            $( crate::deep::below::b::take($it) + <u8 as Into<u8>>::into(crate::deep::below::b::take(1)) )+*
+        };
+    }
+    twice!(1, 2)
 }

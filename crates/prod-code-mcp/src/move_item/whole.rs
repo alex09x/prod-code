@@ -15,7 +15,7 @@ use super::callers::methods::Calls;
 use super::callers::{Callers, Hole};
 use super::execute::{Job, Written};
 use super::globs::Moved;
-use super::item::{cut, display, resolve_type_def, with_item};
+use super::item::{cut, display, lines_of, resolve_type_def, with_item};
 use super::macros;
 use super::needs::Doubt;
 use super::visibility;
@@ -28,8 +28,8 @@ use std::path::PathBuf;
 pub(super) async fn moved(job: &Job<'_>) -> Result<Written> {
     let plan = job.plan;
     let (graph, from, to) = (&plan.graph, &plan.from, &plan.to);
-    let end = job.end + blanks_below(job);
-    let (mut rest, _) = cut(job.source, job.start, end);
+    let (start, end) = lines_of(job);
+    let (mut rest, _) = cut(job.source, start, end);
     let below = job.source.lines().skip(end as usize);
     let is_left = !super::rust_syntax::without_mark(&rest).trim().is_empty();
     if is_left && below.into_iter().all(|it| it.trim().is_empty()) {
@@ -37,7 +37,7 @@ pub(super) async fn moved(job: &Job<'_>) -> Result<Written> {
         rest.truncate(rest.trim_end().len());
         rest.push_str(ending);
     }
-    let gone = end - job.start + 1;
+    let gone = end - start + 1;
     let target = super::own_uses::text(job)?;
     let arrived = arrived(job, &target, job.end).await?;
     let mut written = Written {
@@ -92,7 +92,7 @@ pub(super) async fn moved(job: &Job<'_>) -> Result<Written> {
 
     let hole = Hole {
         file: job.file,
-        start: job.start,
+        start,
         lines: gone,
     };
     let callers = callers(job, how, shown.as_ref());
@@ -135,6 +135,7 @@ pub(super) async fn moved(job: &Job<'_>) -> Result<Written> {
     callers.methods(&calls, &mut written.texts, &mut followed);
     callers.clashes(arrived.shape.kinds, &written.texts, &mut followed, true);
     callers.documentation(&calls, &mut written.texts, &mut followed);
+    callers.lost_links(&written.item, &written.texts, &mut followed);
     written.others = followed.others;
     written.notes.extend(followed.notes);
     written.problems.extend(followed.problems);
@@ -154,6 +155,8 @@ pub(super) async fn moved(job: &Job<'_>) -> Result<Written> {
     }
     super::opened::seen(job, &mut written);
     included(job, &mut written);
+    let denied = super::lints::unsafe_code(job, &written);
+    written.problems.extend(denied);
     declare(job, &mut written)?;
     Ok(written)
 }
@@ -253,11 +256,12 @@ pub(super) fn callers<'c>(
         name: &job.name,
         shape,
         conditions,
-        before: World::new(&plan.graph, BTreeMap::new(), &[]),
+        before: plan.before(),
         added: &plan.added,
         shown,
         known: Default::default(),
         macros: Default::default(),
+        later: plan.later.as_ref(),
     }
 }
 
@@ -295,19 +299,6 @@ async fn calls(job: &Job<'_>) -> Result<Calls> {
         }
     }
     Ok(calls)
-}
-
-/// The number of blank lines below the item that go with it, as one is above it too.
-fn blanks_below(job: &Job) -> u32 {
-    let lines: Vec<&str> = job.source.lines().collect();
-    let above = (job.start as usize).checked_sub(2).map(|it| lines[it]);
-    let is_blank = |it: &str| it.trim().is_empty();
-    // The first one of a block has none above it.
-    if !above.is_none_or(|it| is_blank(it) || it.trim_end().ends_with('{')) {
-        return 0;
-    }
-    let below = lines[lines.len().min(job.end as usize)..].iter();
-    below.take_while(|it| is_blank(it)).count() as u32
 }
 
 /// Those of the doubtful names that the analyzer takes for different things.
@@ -377,7 +368,8 @@ pub(super) fn declare(job: &Job, written: &mut Written) -> Result<()> {
         let conditions = job.plan.added.iter().take(1).flat_map(|it| &it.conditions);
         let conditions: Vec<&str> = conditions.map(String::as_str).collect();
         if !conditions.is_empty() {
-            let name = job.target.file_stem().unwrap_or_default().to_string_lossy();
+            let name = job.plan.to[0].module.segments.last();
+            let name = name.map_or("", String::as_str);
             written.notes.push(format!(
                 "{}: `mod {name};` has {}, as the old module does",
                 job.called(parent),
@@ -386,5 +378,16 @@ pub(super) fn declare(job: &Job, written: &mut Written) -> Result<()> {
         }
     }
     macros::put_before(job, written);
+    let conditions = scopes(&written.item, &[], job.edition);
+    let conditions = conditions.iter().flat_map(|it| &it.items).take(1);
+    let conditions: Vec<String> = conditions
+        .flat_map(|it| {
+            super::world::conditions(&it.attributes)
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    macros::called_above(job, &conditions, written);
+    super::macro_order::told(job, written);
     Ok(())
 }

@@ -96,9 +96,13 @@ impl MoveBudget {
         remote: SocketAddr,
         root: &Path,
         edits: &[(PathBuf, String)],
-        callers: &[PathBuf],
+        (callers, moved): (&[PathBuf], &[(PathBuf, PathBuf)]),
     ) -> Result<Vec<Finding>> {
-        let reports = crate::diagnostics::validate_texts(remote, root, edits, callers);
+        // One that stays and is a part of the move all the same is no file of another place.
+        let moved = moved.iter().filter(|(new, old)| new != old);
+        let moved: Vec<(PathBuf, PathBuf)> = moved.cloned().collect();
+        let reports =
+            crate::diagnostics::validate_moved_texts(remote, root, edits, callers, &moved);
         let stage = "validating proposed files";
         let reports = until((self.checked, ALL), stage, reports).await?;
         let found = reports.into_iter().map(|it| {
@@ -108,16 +112,20 @@ impl MoveBudget {
         Ok(found.flatten().collect())
     }
 
-    /// What the compiler finds in a file as it is.
-    pub(super) async fn known(&self, remote: SocketAddr, root: &Path, file: &Path) -> Vec<Finding> {
-        let files = [file.to_path_buf()];
-        let reports = crate::diagnostics::validate_texts(remote, root, &[], &files);
-        let reports = until((self.checked, ALL), "looking at the old file", reports).await;
-        let found = reports.unwrap_or_default().into_iter().map(|it| {
+    /// What the compiler finds in the files as they are. `None` when it does not say so.
+    pub(super) async fn known(
+        &self,
+        remote: SocketAddr,
+        root: &Path,
+        files: &[PathBuf],
+    ) -> Option<Vec<Finding>> {
+        let reports = crate::diagnostics::validate_texts(remote, root, &[], files);
+        let reports = until((self.checked, ALL), "looking at the old files", reports).await;
+        let found = reports.ok()?.into_iter().map(|it| {
             let all = [it.items, it.preexisting].concat();
-            findings(file.to_path_buf(), all)
+            findings(normalize(&root.join(&it.file)), all)
         });
-        found.flatten().collect()
+        Some(found.flatten().collect())
     }
 }
 

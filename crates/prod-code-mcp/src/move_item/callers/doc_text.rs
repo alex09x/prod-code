@@ -12,7 +12,7 @@
 
 use crate::move_item::ownership::normalize;
 use crate::move_item::rust_syntax::parse;
-use ra_ap_syntax::{AstNode, Edition, SyntaxKind, SyntaxToken, ast};
+use ra_ap_syntax::{AstNode, Edition, SyntaxKind, SyntaxNode, SyntaxToken, ast};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -33,9 +33,19 @@ fn lines_of(token: &SyntaxToken) -> Vec<Range<usize>> {
     let place = |from: usize, line: &str| start + from..start + from + line.trim_end().len();
     if token.kind() == SyntaxKind::STRING {
         // `#[doc = "One."]`
-        let inside = text.trim_matches('"');
-        let is_plain = !inside.contains('\\') && text.len() >= 2;
-        return is_plain.then(|| place(1, inside)).into_iter().collect();
+        let open = text.find('"').map_or(text.len(), |it| it + 1);
+        let inside = text.get(open..text.rfind('"').unwrap_or(0));
+        let is_plain = |it: &&str| text.starts_with('r') || !it.contains('\\');
+        let Some(inside) = inside.filter(is_plain) else {
+            return Vec::new();
+        };
+        let mut at = open;
+        let lines = inside.split('\n').map(|line| {
+            let own = place(at, line);
+            at += line.len() + 1;
+            own
+        });
+        return lines.collect();
     }
     if text.starts_with("//") {
         return vec![place(3, &text[3..])];
@@ -76,26 +86,37 @@ fn is_page(token: &SyntaxToken) -> bool {
     }
 }
 
-/// The pages in the source `text`, each with its lines.
+/// What the documentation with this token is about, and whether it stands in that, as `//!` does. The
+/// tokens of a macro tell nothing of the kind.
+fn subject(token: &SyntaxToken) -> Option<(SyntaxNode, bool)> {
+    let mut around = token.parent_ancestors();
+    let own = around.find(|it| ast::AnyAttr::can_cast(it.kind()))?;
+    let start = own.text().to_string();
+    let is_inside = ["//!", "/*!", "#!"].iter().any(|it| start.starts_with(it));
+    Some((own.parent()?, is_inside))
+}
+
+/// The pages in the source `text`, each with its lines. All comments and attributes of one item are one.
 pub(in crate::move_item) fn pages(text: &str, edition: Edition) -> Vec<Vec<Range<usize>>> {
     let tree = parse(text, edition);
     let tokens = tree.syntax().descendants_with_tokens();
     let mut pages: Vec<Vec<Range<usize>>> = Vec::new();
-    let mut last: Option<SyntaxToken> = None;
+    let mut last: Option<(SyntaxToken, Option<(SyntaxNode, bool)>)> = None;
     for token in tokens.filter_map(|it| it.into_token()).filter(is_page) {
         let sign = |it: &SyntaxToken| it.text().get(..3).map(String::from);
-        let is_next = last.as_ref().is_some_and(|it| {
+        let own = subject(&token);
+        let is_next = last.as_ref().is_some_and(|(it, known)| {
             let between = it.text_range().end().into()..token.text_range().start().into();
             let between: &str = &text[between];
             let is_near = between.trim().is_empty() && between.matches('\n').count() == 1;
-            is_near && sign(it) == sign(&token)
+            (own.is_some() && *known == own) || (is_near && sign(it) == sign(&token))
         });
         let lines = lines_of(&token);
         match pages.last_mut().filter(|_| is_next) {
             Some(page) => page.extend(lines),
             None => pages.push(lines),
         }
-        last = Some(token);
+        last = Some((token, own));
     }
     pages
 }
@@ -134,6 +155,13 @@ pub(in crate::move_item) fn parts(text: &str, lines: &[Range<usize>]) -> Vec<Par
     let mut parts = Vec::new();
     let mut open: Option<(String, bool)> = None;
     let mut known: Vec<Range<usize>> = Vec::new();
+    // `#![cfg_attr(not(feature = "std"), doc = "```ignore")]`
+    let is_choice = |line: &Range<usize>| {
+        let before = &text[..line.start];
+        let own = before.rfind("cfg_attr").map(|it| &before[it..]);
+        own.is_some_and(|it| !it.contains(']'))
+    };
+    let mut is_first_choice = false;
     for line in lines {
         let content = text[line.clone()].trim_start();
         let sign = content.chars().next().filter(|it| matches!(it, '`' | '~'));
@@ -142,11 +170,21 @@ pub(in crate::move_item) fn parts(text: &str, lines: &[Range<usize>]) -> Vec<Par
         });
         let words = &content[count..];
         let is_end = |fence: &str| content.starts_with(fence) && words.trim().is_empty();
-        match &open {
+        match &mut open {
             None if count >= 3 && !words.contains('`') => {
+                is_first_choice = is_choice(line);
                 known.push(line.clone());
                 parts.push(Part::Prose(std::mem::take(&mut known)));
                 open = Some((content[..count].to_string(), is_rust(words)));
+            }
+            // The other builds have this one in the place of the one before it.
+            Some((_, is_example))
+                if count >= 3 && known.is_empty() && is_first_choice && is_choice(line) =>
+            {
+                *is_example |= is_rust(words);
+                if let Some(Part::Prose(above)) = parts.last_mut() {
+                    above.push(line.clone());
+                }
             }
             Some((fence, is_example)) if is_end(fence) => {
                 let own = std::mem::take(&mut known);
@@ -213,10 +251,52 @@ mod tests {
             lines.collect::<Vec<_>>().join("|")
         });
         let told: Vec<String> = told.collect();
-        assert_eq!(
-            told,
-            [" One.| Two.", " Three.", " Four| five", "Six.", " Seven."]
-        );
+        assert_eq!(told, [" One.| Two.", " Three.| Four| five|Six.", " Seven."]);
+    }
+
+    #[test]
+    fn a_page_goes_on_behind_another_attribute() {
+        let text = "//! One.\n#![allow(a)]\n#![doc = \"Two.\nThree.\"]\n#![doc = r#\"\\Four\"#]\n\n//! Five.\n\n\
+                    /// Six.\n#[inline]\n/// Seven.\nfn f() {\n    //! Eight.\n}\n/// Nine.\nfn g() {}\n\
+                    bitflags! {\n    /// Ten.\n    const A = 1;\n    /// Eleven.\n    const B = 2;\n}\n";
+        let told = pages(text, Edition::CURRENT).into_iter().map(|page| {
+            let lines = page.into_iter().map(|it| &text[it]);
+            lines.collect::<Vec<_>>().join("|")
+        });
+        let told: Vec<String> = told.collect();
+        let wanted = [
+            " One.|Two.|Three.|\\Four| Five.",
+            " Six.| Seven.",
+            " Eight.",
+            " Nine.",
+            " Ten.",
+            " Eleven.",
+        ];
+        assert_eq!(told, wanted);
+    }
+
+    #[test]
+    fn two_attributes_can_begin_one_example() {
+        let text = "//! One.\n#![cfg_attr(a, doc = \"```\")]\n#![cfg_attr(not(a), doc = \"```ignore\")]\n\
+                    //! let a = 1;\n//! ```\n//! Two.\n//! ```\n//! ```\n//! Three.\n";
+        let page = pages(text, Edition::CURRENT).remove(0);
+        let told = parts(text, &page).into_iter().map(|it| {
+            let (sign, lines) = match it {
+                Part::Prose(it) => ("-", it),
+                Part::Example(it) => ("!", it),
+                Part::Code(it) => ("?", it),
+            };
+            let lines = lines.into_iter().map(|it| text[it].trim());
+            format!("{sign}{}", lines.collect::<Vec<_>>().join("|"))
+        });
+        let told: Vec<String> = told.collect();
+        let wanted = [
+            "-One.|```|```ignore",
+            "!let a = 1;",
+            "-```|Two.|```",
+            "-```|Three.",
+        ];
+        assert_eq!(told, wanted);
     }
 
     #[test]
