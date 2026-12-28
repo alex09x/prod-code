@@ -1788,20 +1788,24 @@ use crate::ext::One;
 pub fn other() -> u32 {
     3u32.size()
 }
-+++ `Two` is new there and has `size`, which src/b.rs calls too
->>> src/a.rs
-use crate::ext::Two;
->>> src/b.rs
-use crate::ext::One;
-use crate::ext::Two;
+!!! importing `Two` into src/b.rs could change which `size` method is called
 
-pub fn other() -> u32 {
-    3u32.size()
-}
-
-pub fn take() -> u32 {
-    3u32.size()
-}
+##### moving to a by-value method must not change the borrowed call (#2441)
+four: src/left.rs -> src/right.rs
+=== src/lib.rs
+pub mod left;
+pub mod right;
+=== src/left.rs
+pub trait Tag { fn tag(&self) -> u32; }
+impl Tag for u32 { fn tag(&self) -> u32 { *self } }
+pub fn four() -> u32 { 4u32.tag() }
+#[test]
+fn t() { assert_eq!(four() + crate::right::other(), 104); }
+=== src/right.rs
+pub trait Mark { fn tag(self) -> u32; }
+impl Mark for u32 { fn tag(self) -> u32 { 100 } }
+pub fn other() -> u32 { 1u32.tag() }
+!!! importing `Tag` into src/right.rs could change which `tag` method is called
 
 ##### conditions that others say already
 take: src/a.rs -> src/b.rs

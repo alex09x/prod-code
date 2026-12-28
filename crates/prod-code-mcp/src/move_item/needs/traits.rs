@@ -234,10 +234,14 @@ impl Moving<'_> {
             conditions,
             from: Some(index).filter(|it| *it < usize::MAX && !is_taken),
         };
-        if let Some(function) = self.met_there(one).filter(|_| brings == Brings::One) {
-            needs.notes.push(format!(
-                "`{own}` is new there and has `{function}`, which {} calls too: see that this is still \
-                 the one that it was",
+        // A by-value receiver can win over an autoref without any compiler error.
+        // Even a subsequently removed import can change what the moved call means.
+        if brings == Brings::One
+            && let Some(function) = self.met_there(one, methods)
+        {
+            needs.problems.push(format!(
+                "importing `{own}` into {} could change which `{function}` method is called. \
+                 Qualify the call with its trait before moving the item",
                 self.called.1
             ));
         }
@@ -265,8 +269,22 @@ impl Moving<'_> {
 impl Moving<'_> {
     /// A function of a trait of the checkout that the code of the new module calls, of another one as
     /// it does not have this.
-    fn met_there(&self, one: &Found) -> Option<String> {
+    fn met_there(&self, one: &Found, methods: &[Member]) -> Option<String> {
         let item = one.target.item()?;
+        // A different trait can already supply the method even if the destination
+        // has no call to it yet.
+        for other in &self.new.scope().items {
+            if other.members.is_empty() {
+                continue;
+            }
+            for member in methods {
+                if item.members.iter().any(|(name, _)| *name == member.name)
+                    && other.members.iter().any(|(name, _)| *name == member.name)
+                {
+                    return Some(member.name.clone());
+                }
+            }
+        }
         let file = &self.new.file;
         let tree = unwrapped(&file.text, file.edition).tree;
         let there = names(tree.syntax(), &|_| false).members;

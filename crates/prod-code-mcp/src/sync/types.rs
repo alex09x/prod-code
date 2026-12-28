@@ -168,7 +168,7 @@ pub(crate) enum RoundResult {
 }
 
 #[derive(Default)]
-pub(crate) struct SyncStageTracker {
+pub struct SyncStageTracker {
     stage: std::sync::Mutex<Option<&'static str>>,
     parent: Option<std::sync::Arc<SyncStageTracker>>,
 }
@@ -178,7 +178,7 @@ tokio::task_local! {
 }
 
 impl SyncStageTracker {
-    pub(crate) fn new() -> std::sync::Arc<Self> {
+    pub fn new() -> std::sync::Arc<Self> {
         let parent = ACTIVE_SYNC_STAGE.try_with(std::sync::Arc::clone).ok();
         std::sync::Arc::new(Self {
             stage: std::sync::Mutex::new(None),
@@ -186,7 +186,7 @@ impl SyncStageTracker {
         })
     }
 
-    pub(crate) fn get(&self) -> Option<&'static str> {
+    pub fn get(&self) -> Option<&'static str> {
         *self.stage.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -198,7 +198,7 @@ impl SyncStageTracker {
     }
 }
 
-pub(crate) fn scope_sync_stage<F: std::future::Future>(
+pub fn scope_sync_stage<F: std::future::Future>(
     tracker: std::sync::Arc<SyncStageTracker>,
     fut: F,
 ) -> impl std::future::Future<Output = F::Output> {
