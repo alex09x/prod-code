@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- With Rust Intelligence 0.7.0 a move of a Rust module no longer stops at an error that its next step repairs, such as an import without a use under `deny(warnings)`. That version compiles no test while the library has an error, and the whole move was refused as not checked.
+- Looking up a name in a directory without `.git` and without a project no longer reads the directories above it up to `/`. Where `/usr/src` holds kernel headers, a few lookups took over a minute, and an edit by `symbol` could be refused as ambiguous.
+
 ## v0.9.1
 
 ### Changed

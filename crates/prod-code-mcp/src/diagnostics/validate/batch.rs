@@ -17,6 +17,7 @@ use super::budget::{INCOMPLETE, ValidationBudget, incomplete_report};
 use super::engine::validate_texts_single_engine;
 use super::progress::ValidationProgress;
 use super::uncompiled::Proposal;
+use super::unreached::UNREACHED;
 use crate::diagnostics::filter::recount;
 use crate::diagnostics::reexport::display;
 use crate::diagnostics::syntax::{
@@ -63,8 +64,12 @@ pub(crate) async fn validate_moved_texts(
     let unchecked: Vec<&DocDiagnostic> = items().filter(|item| is_unchecked(item)).collect();
     if let Some(item) = unchecked.first() {
         // The compiler gives up at some errors, such as a name that is imported twice, and Rust
-        // Intelligence has no word on the other files then. The error tells what is wrong.
-        let is_given_up = |item: &&DocDiagnostic| item.message.contains(r#""notChecked""#);
+        // Intelligence has no word on the other files then. With an error in a library it has none
+        // on the tests that need it. The error tells what is wrong.
+        let is_given_up = |item: &&DocDiagnostic| {
+            let signs = [r#""notChecked""#, UNREACHED];
+            signs.iter().any(|sign| item.message.contains(sign))
+        };
         let has_error = items().any(|item| item.severity == "error" && !is_unchecked(item));
         anyhow::ensure!(
             has_error && unchecked.iter().all(is_given_up),

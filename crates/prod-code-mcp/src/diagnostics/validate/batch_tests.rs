@@ -102,6 +102,59 @@ async fn an_error_is_told_when_the_compiler_stops_at_it() {
     assert!(nothing.contains("src/a.rs was not validated"), "{nothing}");
 }
 
+/// The first step of a move left an import in the library without a use, which `deny(warnings)` makes
+/// an error, and the next one takes it out. Rust Intelligence 0.7.0 does not compile the test before
+/// that, and the move was refused as not checked.
+#[tokio::test]
+async fn an_error_of_the_library_is_told_when_its_test_is_not_compiled() {
+    let (library, test) = ("src/lib.rs", "tests/t.rs");
+    let ws = Workspace::new(&[
+        ("Cargo.toml", "[package]\nname = \"shop\"\n"),
+        (library, "pub fn a() {}\n"),
+        (test, "fn b() {}\n"),
+    ]);
+    let edits = [
+        (library, "use std::fmt;\npub fn a() {}\n"),
+        (test, "fn c() {}\n"),
+    ];
+    // Each session has its own texts: the saved ones, or those of the change.
+    let is_changed = std::sync::atomic::AtomicBool::new(false);
+    let gateway = ScriptedGateway::start(move |method, params| {
+        use std::sync::atomic::Ordering::SeqCst;
+        let document = &params["textDocument"];
+        let uri = document["uri"].as_str().unwrap_or_default();
+        let clean = json!({ "kind": "full", "items": [] });
+        match method {
+            "textDocument/didOpen" => {
+                let text = document["text"].as_str().unwrap_or_default();
+                is_changed.store(edits.iter().any(|(_, new)| *new == text), SeqCst);
+                json!([])
+            }
+            "textDocument/diagnostic" if !is_changed.load(SeqCst) => clean,
+            "textDocument/diagnostic" if uri.ends_with(library) => {
+                answers::error_at(1, 5, "unused_imports", "unused import: `std::fmt`")
+            }
+            "textDocument/diagnostic" => answers::failure(
+                "the index has no data for the test `t` of shop (shop does not compile), and the \
+                 compiler does not get to this file",
+            ),
+            _ => json!([]),
+        }
+    })
+    .await;
+    let edits = edits.map(|(file, text)| (ws.path(file), text.to_string()));
+    let reports = validate_texts(gateway.addr(), &ws.root(), &edits, &[]).await;
+    let reports = reports.expect("the error of the library says what is wrong");
+    let told = reports.iter().flat_map(|report| &report.items);
+    assert_eq!(
+        told.map(|item| item.message.as_str()).collect::<Vec<_>>(),
+        [
+            "unused import: `std::fmt`",
+            "not checked, for the compiler stops at the other errors: tests/t.rs",
+        ]
+    );
+}
+
 #[tokio::test]
 async fn runtime_paths_2_batch_parser_only_empty_and_refusals() {
     let ws = Workspace::new(&[("caller.json", "[]")]);
