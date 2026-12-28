@@ -66,75 +66,68 @@ pub(crate) fn code_declarations(text: &str, path: &Path, name: &str) -> Vec<(usi
 /// (`fn`, `struct`, `func`, `class`, `def`, ...) or after a Go method's receiver
 /// (`func (s *T) name`). `None` for a line that only uses it.
 pub(crate) fn declared_at(line: &str, name: &str) -> Option<usize> {
-    let chars: Vec<char> = line.chars().collect();
-    let wanted: Vec<char> = name.chars().collect();
-    let is_name = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '_');
-    (0..chars.len()).find(|&col| {
-        if !chars[col..].starts_with(&wanted)
-            || (col > 0 && is_name(chars.get(col - 1)))
-            || is_name(chars.get(col + wanted.len()))
-        {
-            return false;
-        }
-        let before: String = chars[..col].iter().collect();
-        let trimmed = before.trim_end();
-        if trimmed.len() == before.len() {
-            return false;
-        }
-        let last = trimmed
-            .rsplit(|c: char| c.is_whitespace() || c == '(')
-            .next()
-            .unwrap_or("");
-        // In `let Kind::Variant = value`, Kind is a use of the enum.
-        // Counting it as a second declaration blocks the cold lookup (#2256).
-        if last == "let"
-            && line[before.len() + name.len()..]
-                .trim_start()
-                .starts_with("::")
-        {
-            return false;
-        }
-        if KEYWORDS.contains(&last)
-            || (trimmed.ends_with(')') && trimmed.trim_start().starts_with("func"))
-        {
-            return true;
-        }
-        // Binding modes are part of a Rust pattern, not part of its identifier (#1148).
-        let mut words = trimmed.split_whitespace().rev();
-        let mut word = words.next();
-        if word == Some("mut") {
-            word = words.next();
-        }
-        if word == Some("ref") {
-            word = words.next();
-        }
-        if word == Some("let") {
-            return true;
-        }
-        let after: Vec<char> = chars[col + wanted.len()..]
-            .iter()
-            .copied()
-            .skip_while(|c| c.is_whitespace())
-            .collect();
-        if after.first() == Some(&':') && after.get(1) != Some(&':') {
-            let before_trimmed = trimmed.trim_start();
-            if before_trimmed.is_empty()
-                || before_trimmed == "pub"
-                || before_trimmed.starts_with("pub(")
-                || before_trimmed == "mut"
-                || before_trimmed == "val"
-                || before_trimmed == "var"
-                || before_trimmed == "let"
-                || before_trimmed == "public"
-                || before_trimmed == "private"
-                || before_trimmed == "protected"
-                || before_trimmed == "readonly"
-            {
-                return true;
-            }
-        }
-        false
+    if name.is_empty() {
+        return None;
+    }
+    line.match_indices(name).find_map(|(start, _)| {
+        declares(&line[..start], &line[start + name.len()..]).then(|| line[..start].chars().count())
     })
+}
+
+/// Test the identifier at the known byte boundaries without rescanning the line.
+fn declares(before: &str, after: &str) -> bool {
+    if after.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+        return false;
+    }
+    let trimmed = before.trim_end();
+    if trimmed.len() == before.len() {
+        return false;
+    }
+    let last = trimmed
+        .rsplit(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or("");
+    // In `let Kind::Variant = value`, Kind is a use of the enum.
+    // Counting it as a second declaration blocks the cold lookup (#2256).
+    let after = after.trim_start();
+    if last == "let" && after.starts_with("::") {
+        return false;
+    }
+    if KEYWORDS.contains(&last)
+        || (trimmed.ends_with(')') && trimmed.trim_start().starts_with("func"))
+    {
+        return true;
+    }
+    // Binding modes are part of a Rust pattern, not part of its identifier (#1148).
+    let mut words = trimmed.split_whitespace().rev();
+    let mut word = words.next();
+    if word == Some("mut") {
+        word = words.next();
+    }
+    if word == Some("ref") {
+        word = words.next();
+    }
+    if word == Some("let") {
+        return true;
+    }
+    if after.starts_with(':') && !after.starts_with("::") {
+        let before_trimmed = trimmed.trim_start();
+        if before_trimmed.is_empty()
+            || before_trimmed == "pub"
+            || before_trimmed.starts_with("pub(")
+            || before_trimmed == "mut"
+            || before_trimmed == "val"
+            || before_trimmed == "var"
+            || before_trimmed == "let"
+            || before_trimmed == "public"
+            || before_trimmed == "private"
+            || before_trimmed == "protected"
+            || before_trimmed == "readonly"
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether the name at the 0-based column `col` of `line` is that of an item (`fn`, `struct`,
@@ -189,6 +182,7 @@ pub(super) fn scan_declarations(
     if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
         return Some(hits);
     }
+    let _stage = crate::sync::types::local_scan_stage();
     let deadline = std::time::Instant::now() + SCAN_TIME;
     for path in collect_candidate_files(root, hint, true) {
         if is_enough(&hits) {
@@ -206,10 +200,16 @@ pub(super) fn scan_declarations(
         use crate::tools::references::across::{mask_executable_code, masked_code_string};
         let code = masked_code_string(&text, &mask_executable_code(&text, &path));
         for (index, (line, original)) in code.lines().zip(text.lines()).enumerate() {
+            if std::time::Instant::now() >= deadline {
+                return None;
+            }
             if !line.contains(name) {
                 continue;
             }
-            for (ident, col) in declared_identifiers_on_line(line) {
+            for (ident, col) in identifiers(line, Some(deadline))? {
+                if std::time::Instant::now() >= deadline {
+                    return None;
+                }
                 if ident.eq_ignore_ascii_case(name)
                     || (name.len() >= 3
                         && ident
@@ -246,25 +246,33 @@ pub(super) fn scan_declarations(
 }
 
 pub(crate) fn declared_identifiers_on_line(line: &str) -> Vec<(String, usize)> {
+    identifiers(line, None).unwrap_or_default()
+}
+
+fn identifiers(line: &str, deadline: Option<std::time::Instant>) -> Option<Vec<(String, usize)>> {
     let mut out = Vec::new();
-    let chars: Vec<char> = line.chars().collect();
-    let mut i = 0usize;
-    while i < chars.len() {
-        if chars[i].is_alphabetic() || chars[i] == '_' {
-            let start = i;
-            i += 1;
-            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
-                i += 1;
+    let mut seen = std::collections::HashSet::new();
+    let mut start = None;
+    let end = std::iter::once((line.len(), ' '));
+    for (col, (byte, ch)) in line.char_indices().chain(end).enumerate() {
+        if col % 1024 == 0 && deadline.is_some_and(|end| std::time::Instant::now() >= end) {
+            return None;
+        }
+        if ch.is_alphabetic() || ch == '_' {
+            start.get_or_insert((byte, col));
+        } else if !ch.is_alphanumeric()
+            && let Some((at, column)) = start.take()
+        {
+            let ident = &line[at..byte];
+            if !KEYWORDS.contains(&ident)
+                && declares(&line[..at], &line[byte..])
+                && seen.insert(ident)
+            {
+                out.push((ident.to_owned(), column));
             }
-            let ident: String = chars[start..i].iter().collect();
-            if !KEYWORDS.contains(&ident.as_str()) && declared_at(line, &ident) == Some(start) {
-                out.push((ident, start));
-            }
-        } else {
-            i += 1;
         }
     }
-    out
+    Some(out)
 }
 
 /// Returns `true` when `path` is a standard Cargo target root (`src/lib.rs`, `src/main.rs`,
@@ -324,96 +332,4 @@ pub(crate) fn is_cargo_target_root(path: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn cargo_target_root_detection_recognizes_integration_tests_and_rejects_unlinked_modules() {
-        let dir = tempdir().unwrap();
-        let root = dir.path();
-        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::create_dir_all(root.join("tests")).unwrap();
-        let lib = root.join("src/lib.rs");
-        let unlinked = root.join("src/orphan.rs");
-        let int_test = root.join("tests/lsp_reconnect.rs");
-        std::fs::write(&lib, "").unwrap();
-        std::fs::write(&unlinked, "").unwrap();
-        std::fs::write(&int_test, "").unwrap();
-
-        assert!(is_cargo_target_root(&lib));
-        assert!(is_cargo_target_root(&int_test));
-        assert!(!is_cargo_target_root(&unlinked));
-    }
-
-    #[test]
-    fn scan_timeout_fallback_declarations_matches_rust_prefix_and_exact_symbols() {
-        let dir = tempdir().unwrap();
-        let root = dir.path();
-        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("src/lib.rs"),
-            "pub fn reserve_for_worktree() {}\npub(crate) fn reserve_memory() {}\nfn unrelated() {}\n",
-        )
-        .unwrap();
-
-        let hits = scan_timeout_fallback_declarations(root, "reserve_", None, 10).unwrap();
-        let names: Vec<&str> = hits.iter().map(|h| h.name.as_str()).collect();
-        assert_eq!(names, vec!["reserve_for_worktree", "reserve_memory"]);
-    }
-
-    /// Variables and fields of the name were listed in the order of the files, and the function
-    /// behind them was cut off.
-    #[test]
-    fn a_function_comes_before_the_variables_of_its_name() {
-        let dir = tempdir().unwrap();
-        let root = dir.path();
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let locals = "fn a() {\n    let platform = 1;\n}\nstruct S {\n    platform: u8,\n}\n";
-        std::fs::write(root.join("src/a.rs"), locals.repeat(9)).unwrap();
-        let last = "fn platform_of() {}\npub fn platform() {}\n";
-        std::fs::write(root.join("src/z.rs"), last).unwrap();
-        for limit in [1, 3, 30] {
-            let hits = scan_timeout_fallback_declarations(root, "platform", None, limit).unwrap();
-            assert_eq!(hits.len(), limit.min(20), "{hits:?}");
-            let first = (hits[0].name.as_str(), hits[0].line, hits[0].col);
-            assert_eq!(first, ("platform", 2, 8));
-            assert!(limit < 2 || hits[1].name == "platform_of", "{hits:?}");
-        }
-        for (line, name) in [
-            ("pub(crate) fn run() {}", "run"),
-            ("func (s *Server) Run() error {", "Run"),
-            ("class Run:", "Run"),
-        ] {
-            assert!(names_item(line, line.find(name).unwrap()), "{line}");
-        }
-        for line in [
-            "let run = 1;",
-            "    run: u8,",
-            "let mut run = 1;",
-            "var run = 1",
-        ] {
-            assert!(!names_item(line, line.find("run").unwrap()), "{line}");
-        }
-    }
-
-    #[test]
-    fn timeout_fallback_ignores_comments_and_string_literals() {
-        let dir = tempdir().unwrap();
-        let root = dir.path();
-        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("src/lib.rs"),
-            "// fn compile_check_comment() {}\nconst FIXTURE: &str = r#\"\npub mod compile_check_string;\n\"#;\n/* 💡 */ pub mod compile_check_real;\n",
-        )
-        .unwrap();
-
-        let hits = scan_timeout_fallback_declarations(root, "compile_check", None, 10).unwrap();
-        let names: Vec<&str> = hits.iter().map(|h| h.name.as_str()).collect();
-        assert_eq!(names, vec!["compile_check_real"]);
-        assert_eq!((hits[0].line, hits[0].col), (5, 17));
-    }
-}
+mod tests;

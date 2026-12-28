@@ -209,6 +209,19 @@ pub(crate) fn set_active_sync_stage(stage: Option<&'static str>) {
     let _ = ACTIVE_SYNC_STAGE.try_with(|tracker| tracker.set(stage));
 }
 
+pub(crate) struct LocalScan;
+
+pub(crate) fn local_scan_stage() -> LocalScan {
+    set_active_sync_stage(Some("scanning local source declarations"));
+    LocalScan
+}
+
+impl Drop for LocalScan {
+    fn drop(&mut self) {
+        set_active_sync_stage(None);
+    }
+}
+
 /// Stage of a call that waits for the checkout's pooled session, owned by another query (#1814).
 pub(crate) const QUEUED_FOR_SESSION: &str = "waiting for another query in this workspace";
 /// Stage of a call that waits for a workspace write (an apply, a command) to release the checkout.
