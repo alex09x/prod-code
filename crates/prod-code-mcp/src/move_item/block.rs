@@ -12,9 +12,11 @@
 
 use super::item::with_item;
 use super::needs::names;
-use super::rust_syntax::{behind_comments, item_at, line_start, range, start_of, unwrapped};
+use super::rust_syntax::{
+    behind_comments, behind_docs, item_at, line_start, range, start_of, unwrapped,
+};
 use super::world::{Place, World, attributes};
-use ra_ap_syntax::{AstNode, Edition, SyntaxElement, SyntaxKind, SyntaxToken, ast};
+use ra_ap_syntax::{AstNode, Edition, SyntaxKind, SyntaxToken, ast};
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -63,7 +65,7 @@ impl Old {
 /// documentation and the comments above it go with the last item alone.
 pub(super) fn head(text: &str, of: &ast::Impl, conditions: &[String]) -> Option<Head> {
     let list = of.assoc_item_list()?;
-    let own = usize::from(first(of)?.text_range().start());
+    let own = behind_docs(of.syntax());
     let start = match is_last(of) {
         true => start_of(text, of.syntax()),
         false => own,
@@ -85,17 +87,6 @@ pub(super) struct Head {
     pub more: (usize, String),
 }
 
-/// The first part of the `impl` behind its documentation.
-fn first(of: &ast::Impl) -> Option<SyntaxElement> {
-    let mut parts = of.syntax().children_with_tokens();
-    parts.find(|it| {
-        let is_text = ["///", "/**"]
-            .iter()
-            .any(|sign| it.to_string().starts_with(sign));
-        !it.kind().is_trivia() && !is_text
-    })
-}
-
 /// Whether the `impl` has nothing but the item that moves.
 fn is_last(of: &ast::Impl) -> bool {
     let list = of.assoc_item_list();
@@ -106,7 +97,7 @@ fn is_last(of: &ast::Impl) -> bool {
 /// for one that goes as a whole and has a remark.
 pub(super) fn known(world: &World, (old, new): (&Place, &Place), of: &ast::Impl) -> Option<usize> {
     let start = start_of(&old.file.text, of.syntax());
-    let has_remark = first(of).is_some_and(|it| usize::from(it.text_range().start()) > start);
+    let has_remark = behind_docs(of.syntax()) > start;
     if is_last(of) && has_remark {
         return None;
     }
@@ -126,6 +117,7 @@ pub(super) fn known(world: &World, (old, new): (&Place, &Place), of: &ast::Impl)
 fn meaning(world: &World, place: &Place, of: &ast::Impl) -> (BTreeSet<String>, String) {
     let at = behind_comments(of.syntax());
     let around = unwrapped(&place.file.text, place.file.edition).conditions_at(at);
+    let around = world.told(place.krate(), around);
     let around = around.into_iter().chain(world.conditions_of(place));
     let own = attributes(of).into_iter().chain(around).collect();
     let used = names(of.syntax(), &|_| false).used;

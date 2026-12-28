@@ -16,12 +16,8 @@ use ra_ap_syntax::{AstNode, Edition, NodeOrToken, SyntaxKind, SyntaxNode, Syntax
 
 use super::rust_syntax::{parse, range};
 
-/// `item` with `pub(crate) ` in front of its first keyword (after attributes and doc comments),
-/// or `None` when it has a visibility already or takes none (`impl`, `macro_rules!`).
-pub(crate) fn with_crate_visibility(item: &str, edition: Edition) -> Option<String> {
-    with_visibility(item, "pub(crate)", edition)
-}
-
+/// `item` with this `visibility` in front of its first keyword (after attributes and doc comments), or
+/// `None` when it has one already or takes none (`impl`, `macro_rules!`).
 pub(super) fn with_visibility(item: &str, visibility: &str, edition: Edition) -> Option<String> {
     let file = parse(item, edition);
     let node = file
@@ -72,7 +68,7 @@ pub(super) fn opened(item: &str, visibility: &str, edition: Edition) -> Option<S
 }
 
 /// `item` with the `conditions` in front of its attributes, behind its documentation.
-pub(super) fn with_conditions(item: &str, conditions: &[String], edition: Edition) -> String {
+pub(crate) fn with_conditions(item: &str, conditions: &[String], edition: Edition) -> String {
     let file = parse(item, edition);
     let mut nodes = file.syntax().children();
     let node = nodes.find(|it| ast::Item::can_cast(it.kind()));
@@ -104,7 +100,7 @@ fn is_comment(element: &NodeOrToken<SyntaxNode, SyntaxToken>) -> bool {
 /// `item` for another folder, when it has a `pub(super)` that means another module there. With
 /// `pub(crate)` those who could name it still can. A module that `is_used` goes on showing its old
 /// one what it has for that alone.
-pub(super) fn elsewhere(
+pub(crate) fn elsewhere(
     item: &str,
     (old, new): (&[String], &[String]),
     is_used: bool,
@@ -153,18 +149,17 @@ mod tests {
 
     #[test]
     fn a_private_item_gets_pub_crate_after_its_attributes_and_docs() {
-        let edition = Edition::Edition2021;
+        let in_crate = |item| with_visibility(item, "pub(crate)", Edition::Edition2021);
         assert_eq!(
-            with_crate_visibility("fn helper() {}\n", edition).as_deref(),
+            in_crate("fn helper() {}\n").as_deref(),
             Some("pub(crate) fn helper() {}\n")
         );
         assert_eq!(
-            with_crate_visibility("/// Docs.\n#[inline]\nasync fn helper() {}\n", edition)
-                .as_deref(),
+            in_crate("/// Docs.\n#[inline]\nasync fn helper() {}\n").as_deref(),
             Some("/// Docs.\n#[inline]\npub(crate) async fn helper() {}\n")
         );
         assert_eq!(
-            with_crate_visibility("struct Shape;\n", edition).as_deref(),
+            in_crate("struct Shape;\n").as_deref(),
             Some("pub(crate) struct Shape;\n")
         );
         for already in [
@@ -173,7 +168,7 @@ mod tests {
             "impl Shape {}\n",
             "macro_rules! m { () => {} }\n",
         ] {
-            assert_eq!(with_crate_visibility(already, edition), None, "{already}");
+            assert_eq!(in_crate(already), None, "{already}");
         }
     }
 
@@ -187,7 +182,7 @@ mod tests {
 fn f() {}
 ";
         assert_eq!(
-            with_crate_visibility(item, edition).as_deref(),
+            with_visibility(item, "pub(crate)", edition).as_deref(),
             Some(
                 "/// One.
 /// Two.

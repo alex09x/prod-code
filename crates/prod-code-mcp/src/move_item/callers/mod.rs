@@ -10,30 +10,34 @@
 
 //! The code that uses an item, and how it goes on having it when the item moves.
 
+mod called;
 pub(super) mod clashes;
 pub(super) mod doc_links;
 pub(super) mod doc_text;
 mod documentation;
 mod examples;
 mod imports;
-mod in_macros;
+pub(super) mod in_macros;
 mod leads;
 mod library;
 mod listed;
+mod lost_links;
 pub(super) mod methods;
 pub(super) mod occurrences;
 mod rewrite;
+pub(super) mod stars;
 
 use super::arrive::Shape;
 use super::globs::Moved;
 use super::item::display;
 use super::needs::Used;
 use super::ownership::{Graph, Owner};
-use super::world::{Added, Found, Place, TYPE, Target, World, sum};
+use super::plan::Later;
+use super::world::{Added, Place, World, sum};
 use anyhow::Result;
+pub(super) use called::keys;
 pub(super) use listed::Hole;
 use occurrences::{Occurrence, Wanted, occurrences};
-use ra_ap_syntax::Edition;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -63,6 +67,8 @@ pub(super) struct Callers<'c> {
     pub known: Known,
     /// The macros that name it where they are called.
     pub macros: OnceCell<BTreeSet<String>>,
+    /// The checkout after the move, when files go along.
+    pub later: Option<&'c Later>,
 }
 
 /// The places of a name in the text of a file.
@@ -93,15 +99,12 @@ struct User {
     path: Option<String>,
 }
 
-/// What a world calls the item in one of its modules, once for each crate that has the file.
-pub(super) fn keys(owners: &[Owner], name: &str, is_module: bool) -> BTreeSet<String> {
-    let key = |owner: &Owner| {
-        let parts = owner.module.segments.iter().map(String::as_str);
-        let path: Vec<&str> = ["crate"].into_iter().chain(parts).chain([name]).collect();
-        let end = if is_module { "::" } else { "" };
-        format!("{} {}{end}", owner.identity, path.join("::"))
-    };
-    owners.iter().map(key).collect()
+/// A macro such as `mods!(build, clean)` can declare a module, and then no source tells which one it is.
+pub(super) fn is_unknown(file: &str, name: &str) -> String {
+    format!(
+        "{file} uses `{name}`, and no `mod` line declares that file: a macro can do so, and its paths \
+         cannot be followed. Change it by hand"
+    )
 }
 
 fn parts_of(path: &str) -> (Vec<String>, bool) {
@@ -135,7 +138,7 @@ impl Callers<'_> {
                 .iter()
                 .any(|it| {
                     let path = user.path.as_ref();
-                    !path.is_some_and(|path| self.is_open(&self.after(texts), &it.place, path))
+                    !path.is_some_and(|path| self.is_open(&self.after(texts), it, path))
                 });
         }
         let is_private = !self.shown.is_some_and(|it| it.is_open());
@@ -207,12 +210,16 @@ impl Callers<'_> {
 
     fn text(&self, texts: &Texts, file: &Path) -> String {
         let changed = texts.get(file).cloned();
-        let on_disk = || self.graph.disk.text(file);
+        let on_disk = || self.graph_after().disk.text(file);
         changed.unwrap_or_else(|| on_disk().as_deref().unwrap_or_default().to_string())
     }
 
     fn after<'w>(&'w self, texts: &Texts) -> World<'w> {
-        World::new(self.graph, texts.clone(), self.added)
+        World::new(self.graph_after(), texts.clone(), self.added)
+    }
+
+    fn graph_after(&self) -> &Graph {
+        self.later.map_or(self.graph, |it| &it.graph)
     }
 
     /// The modules of a file, in the order of their numbers.
@@ -220,22 +227,37 @@ impl Callers<'_> {
         world.top(owner).map_or(Vec::new(), |it| it.siblings())
     }
 
+    /// Those that the file of `owner` had before the move.
+    fn modules_before(&self, owner: &Owner) -> Vec<Place> {
+        let file = self.later.and_then(|it| it.moved.get(&owner.file));
+        let was = file.and_then(|file| {
+            let mut all = self.graph.of_file(file);
+            all.find(|it| it.scope.start == 0 && it.identity == owner.identity)
+        });
+        self.modules(&self.before, was.unwrap_or(owner))
+    }
+
     /// The files that name the item, besides that of the new module.
     fn users(&self, texts: &Texts, bare: &BTreeSet<PathBuf>, done: &mut Followed) -> Vec<User> {
-        let files: BTreeSet<&PathBuf> = self.before.nodes().map(|it| &it.file).collect();
+        let nodes = self.graph_after().nodes.iter();
+        let files: BTreeSet<&PathBuf> = nodes.map(|it| &it.file).collect();
         let mut users = Vec::new();
-        for file in files.into_iter().filter(|it| **it != self.to[0].file) {
+        // What the new module had of a single item is known already.
+        let is_known = |it: &Path| self.later.is_none() && *it == self.to[0].file;
+        for file in files.into_iter().filter(|it| !is_known(it)) {
             let text = self.text(texts, file);
-            // `cfg_if! { if .. { pub use a::*; } }` does not name it.
-            let has_star = text.contains("::*") && text.contains("! {");
+            // `cfg_if! { if .. { pub use a::*; } }` does not name it, and neither does a macro.
+            let has_macro = text.contains("! {") || text.contains("macro_rules!");
+            let has_star = text.contains("::*") && has_macro;
             if !text.contains(self.name) && !has_star && !self.calls_macro(&text) {
                 continue;
             }
-            let owners = match self.graph.users(file, self.to) {
+            let owners = match self.graph_after().users(file, self.to) {
                 Ok(owners) => owners,
                 Err(error) => {
-                    let top = self.graph.of_file(file).find(|it| it.scope.start == 0);
-                    let modules = top.map_or(Vec::new(), |it| self.modules(&self.before, it));
+                    let mut tops = self.graph_after().of_file(file);
+                    let top = tops.find(|it| it.scope.start == 0);
+                    let modules = top.map_or(Vec::new(), |it| self.modules_before(it));
                     if !self.occurrences(&modules, &text).is_empty() {
                         let called = display(self.root, file);
                         let problem = format!("{called} uses `{}`: {error:#}", self.name);
@@ -244,9 +266,10 @@ impl Callers<'_> {
                     continue;
                 }
             };
-            let modules = self.modules(&self.before, &owners[0]);
-            // The compiler can tell what `call!(a::take)` makes of the name.
-            if self.is_in_tokens(&modules, &text) {
+            let modules = self.modules_before(&owners[0]);
+            // The compiler can tell what `call!(a::take)` makes of the name, and where one comes from
+            // that nobody here knows.
+            if self.is_in_tokens(&modules, &text) || self.is_unknown(&modules, &text) {
                 done.users.insert(file.clone());
             }
             if self.occurrences(&modules, &text).is_empty() && !bare.contains(file) {
@@ -273,54 +296,23 @@ impl Callers<'_> {
         macros.iter().any(|it| text.contains(&format!("{it}!")))
     }
 
-    /// What a world calls the item in its old place, and in its new one.
-    fn was(&self) -> BTreeSet<String> {
-        self.keys(self.from)
-    }
-
-    fn is(&self) -> BTreeSet<String> {
-        self.keys(self.to)
-    }
-
-    fn keys(&self, owners: &[Owner]) -> BTreeSet<String> {
-        keys(&self.homes(owners), self.name, self.shape.is_module)
-    }
-
-    /// The modules that have the item for others. `#[macro_export]` puts a macro into the root of its
-    /// crate.
-    fn homes(&self, owners: &[Owner]) -> Vec<Owner> {
-        let homes = owners.iter().cloned().map(|mut it| {
-            if self.shape.is_exported {
-                it.module.segments.clear();
-            }
-            it
-        });
-        homes.collect()
-    }
-
-    /// What a file calls the item in its new place, if its crate knows the other one.
-    fn path_for(&self, owners: &[Owner]) -> Option<String> {
-        let module = self.graph.caller_spelling(owners, &self.homes(self.to));
-        let path = format!("{}::{}", module.ok()?, self.name);
-        // `::kit::take` is `kit::take` where nothing else is called `kit`.
-        let is_other = |it: &Found| match &it.target {
-            Target::Module(it) => it.krate() != self.to[0].identity || !it.module().is_empty(),
-            _ => true,
-        };
-        let is_plain = |krate: &str| {
-            let places = self.modules(&self.before, &owners[0]);
-            let mut names = places
-                .iter()
-                .flat_map(|it| self.before.lookup(it, krate, TYPE));
-            owners[0].edition != Edition::Edition2015 && !names.any(|it| is_other(&it))
-        };
-        let plain = path.strip_prefix("::");
-        let plain = plain.filter(|it| is_plain(it.split("::").next().unwrap_or(it)));
-        Some(plain.map_or(path.clone(), String::from))
-    }
-
     fn occurrences(&self, modules: &[Place], text: &str) -> Vec<Occurrence> {
         self.places_of_name(modules, text).0.clone()
+    }
+
+    /// The functions of the item, when that is a trait.
+    fn functions(&self) -> Vec<String> {
+        let owner = &self.from[0];
+        let places = self
+            .before
+            .places(&owner.identity, &owner.module.segments)
+            .into_iter();
+        let found = places.flat_map(|place| {
+            let items = place.scope().items.iter();
+            let own = items.filter(|it| it.name == self.name).cloned();
+            own.flat_map(|it| it.members).collect::<Vec<_>>()
+        });
+        found.map(|(name, _)| name).collect()
     }
 
     /// The places that name the item, and those that have its name for something else.
@@ -333,27 +325,12 @@ impl Callers<'_> {
         let wanted = Wanted {
             name: self.name,
             is_constant: self.shape.is_constant,
+            functions: self.functions(),
             keys: self.was(),
         };
         let found = Rc::new(occurrences(&self.before, (text, modules), &wanted));
         self.known.borrow_mut().insert(key, found.clone());
         found
-    }
-
-    fn is_closed(&self, user: &User, after: &World) -> String {
-        let to = display(self.root, &self.to[0].file);
-        let from = after.top(&user.owners[0]);
-        let module = from.and_then(|it| after.closed_to(&self.to[0], &it));
-        let why = module.map(|(module, file)| {
-            let file = display(self.root, &file);
-            format!(": `mod {module}` in {file} is closed to it")
-        });
-        format!(
-            "{} uses `{}`, and cannot have it from {to}{}",
-            display(self.root, &user.file),
-            self.name,
-            why.unwrap_or_default()
-        )
     }
 
     /// Adds the lines by which others go on showing the item.

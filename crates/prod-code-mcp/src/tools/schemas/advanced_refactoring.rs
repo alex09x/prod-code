@@ -243,16 +243,16 @@ pub fn advanced_refactoring_tools() -> Vec<McpTool> {
         },
         McpTool {
             name: "code_move_module".to_string(),
-            description: "Move a whole module to another parent: `a::b` becomes `c::b`. Give the module's file (`path`, e.g. `src/a/b.rs` or `src/a/b/mod.rs`) and where its file goes (`to`, e.g. `src/c/b.rs`); the name stays. The file moves with the directory of its submodules; the `mod b;` declaration (with its attributes and doc comment) leaves the old parent and is declared in the new one with the same visibility; every path the analyzer lists as naming the module is spelled anew (a qualified path gets the new parent, a bare use in the old parent gets an import, a grouped import is narrowed and the module imported on its own line, an import in the new parent that would clash with the declaration is dropped); `super::` in the moved file becomes the old parent's absolute path. The whole change is type-checked in one overlay first, so something private to the old parent that the module used is reported, not written. `verify: \"compile\"` adds the project's Rust check (`mitts check` by default, `cargo check` with `[rust] runner = \"cargo\"`). Nothing is written without `apply`. Rust, ordinary crate layout only."
+            description: "Move a Rust module from one parent to another without renaming it. Set `path` to the current file (e.g. `src/a/b.rs` or `src/a/b/mod.rs`) and `to` to the destination (e.g. `src/c/b.rs` or `src/c/b/mod.rs`). The move can create one missing parent. It moves the submodule directory, preserves attributes and documentation, and updates references across the checkout, including imports, re-exports, tests, documentation examples and code behind `#[cfg]`. It adjusts `super` and relative file paths, reports visibility changes and flags links to private items. It follows declarations in `cfg_if!` and simple configuration wrappers such as `cfg_net!` at either end. It preserves `#[macro_use]` scope with imports or attributes and refuses moves that would change macro resolution, require rewriting a wrapper that transforms an item, introduce a name conflict or make the module unavailable in some builds. The default is a preview with a diff and type check. Set `apply` to write changes. Code outside the node's build configuration needs `force`. Set `verify` to \"compile\" to run the project's Rust check (`mitts check` by default or `cargo check` with `[rust] runner = \"cargo\"`)."
                 .to_string(),
             input_schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "The module's file, e.g. `src/a/b.rs` or `src/a/b/mod.rs`" },
-                    "to": { "type": "string", "description": "Where the module's file goes, e.g. `src/c/b.rs`; its parent module must exist" },
+                    "to": { "type": "string", "description": "Where the module's file goes, e.g. `src/c/b.rs` or `src/c/b/mod.rs`; one missing parent is created" },
                     "verify": { "type": "string", "enum": ["compile"], "description": "`compile`: also run the project's Rust check (`mitts check` by default, `cargo check` with `[rust] runner = \"cargo\"`) on the result in a shadow of the workspace before writing it" },
                     "apply": { "type": "boolean", "description": "Write the move (default false: report the diff and the type check only)" },
-                    "force": { "type": "boolean", "description": "Write even when the result does not compile" }
+                    "force": { "type": "boolean", "description": "Write even when the result does not compile, or when nothing on the node compiles that code" }
                 },
                 "required": ["path", "to"]
             }),

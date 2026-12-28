@@ -11,7 +11,7 @@
 //! The names in what a macro gets. That is code in most cases: `vec![a, b]`, `assert!(a > b)`.
 
 use super::names::{Role, Walker};
-use super::tokens::{captured, conditional, declared, imports, paths, split, tokens};
+use super::tokens::{captured, conditional, declared, imports, is_call, paths, split, tokens};
 use super::walk::is_type;
 use crate::move_item::world::{MACRO, TYPE, VALUE, scopes};
 use ra_ap_syntax::{AstNode, Edition, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, T, ast};
@@ -190,18 +190,16 @@ impl Walker<'_> {
             }
             self.conditions.truncate(known);
             self.under(&conditional, path.start);
-            let is_macro = tokens.get(path.end).is_some_and(|it| it.kind() == T![!])
-                && tokens
-                    .get(path.end + 1)
-                    .is_some_and(|it| [T!['('], T!['['], T!['{']].contains(&it.kind()));
+            let is_macro = is_call(tokens, path.end);
             if is_macro {
                 let last = path.places.last().map(|it| self.at(*it));
                 self.found.calls.extend(last);
             }
+            let is_called = tokens.get(path.end).is_some_and(|it| it.kind() == T!['(']);
             let kinds = match path.parts.len() {
-                1 if is_macro => MACRO,
-                1 => TYPE | VALUE,
-                _ => TYPE,
+                _ if is_macro => MACRO,
+                2.. if is_called => VALUE,
+                _ => TYPE | VALUE,
             };
             if let [.., of, last] = path.parts.as_slice()
                 && !is_macro

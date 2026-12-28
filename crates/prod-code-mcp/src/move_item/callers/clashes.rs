@@ -26,7 +26,7 @@ impl Callers<'_> {
             false => {
                 let owner = &self.to[0];
                 let module = self
-                    .graph
+                    .graph_after()
                     .of_module(&owner.identity, &owner.module.segments)
                     .next();
                 let file = module.map_or(&owner.file, |it| &it.file);
@@ -152,7 +152,10 @@ impl Callers<'_> {
         let tree = unwrapped(&file.text, file.edition).tree;
         let used = names(tree.syntax(), &|it| is_constant && it == self.name).used;
         let mut places = used.iter().filter(|it| {
-            it.parts.len() == 1 && it.parts[0] == self.name && it.role != Role::Import
+            // `b::take` goes by the module `b`, and so does `use b::take;`.
+            let is_head = self.shape.is_module && it.parts.len() > 1 && !it.is_global;
+            let is_alone = it.parts.len() == 1 && it.role != Role::Import;
+            it.parts[0] == self.name && (is_alone || is_head)
         });
         places.any(|it| {
             let at = it.places[0];

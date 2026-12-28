@@ -10,8 +10,10 @@
 
 //! Whether a path in some file leads to the item in its new place.
 
+use super::imports::Lack;
 use super::occurrences::Occurrence;
-use super::{Callers, parts_of};
+use super::{Callers, User, parts_of};
+use crate::move_item::item::display;
 use crate::move_item::needs::{Role, negated};
 use crate::move_item::rust_syntax::{Condition, condition_of, is_never};
 use crate::move_item::world::{By, Found, Place, World};
@@ -55,6 +57,12 @@ impl Callers<'_> {
     /// The same for a path that the code has already.
     pub(super) fn goes_on(&self, after: &World, place: &Place, one: &Occurrence) -> bool {
         let found = match one.role {
+            _ if one.whole.is_some() => {
+                let whole = one.whole.iter();
+                let leads =
+                    whole.map(|(it, is_global)| after.follow(place, it, *is_global, u8::MAX));
+                leads.flatten().collect()
+            }
             Role::Import if one.is_shown => after.follow_for_all(place, &one.parts, one.is_global),
             _ if one.is_by_import => after.follow(place, &one.parts, one.is_global, u8::MAX),
             Role::Import => after.follow(place, &one.parts, one.is_global, u8::MAX),
@@ -100,9 +108,27 @@ impl Callers<'_> {
         found.iter().any(is_whole) || (!found.is_empty() && condition_of(&known).implies(&all))
     }
 
-    /// Whether code in `place` can name the item by `path`.
-    pub(super) fn is_open(&self, after: &World, place: &Place, path: &str) -> bool {
+    /// Why a file that uses the item cannot have it from its new place.
+    pub(super) fn is_closed(&self, user: &User, after: &World) -> String {
+        let to = display(self.root, &self.to[0].file);
+        let from = after.top(&user.owners[0]);
+        let module = from.and_then(|it| after.closed_to(&self.to[0], &it));
+        let why = module.map(|(module, file)| {
+            let file = display(self.root, &file);
+            format!(": `mod {module}` in {file} is closed to it")
+        });
+        format!(
+            "{} uses `{}`, and cannot have it from {to}{}",
+            display(self.root, &user.file),
+            self.name,
+            why.unwrap_or_default()
+        )
+    }
+
+    /// Whether the code that lacks the item can name it by `path`, in all of its builds.
+    pub(super) fn is_open(&self, after: &World, lack: &Lack, path: &str) -> bool {
         let (parts, is_global) = parts_of(path);
-        self.leads(after, place, (&parts, is_global))
+        let found = after.follow(&lack.place, &parts, is_global, u8::MAX);
+        self.is_there(after, &lack.place, &self.mine(&found), &lack.conditions)
     }
 }

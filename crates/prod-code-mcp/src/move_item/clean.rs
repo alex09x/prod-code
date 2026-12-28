@@ -11,6 +11,7 @@
 //! Takes the imports out that a move leaves without a use, or has brought for nothing. Those that only
 //! some builds go on needing become imports for these.
 
+mod back;
 mod fate;
 mod told;
 
@@ -25,7 +26,7 @@ use super::world::{Place, TYPE, Target, Use, World, conditions, scopes};
 use fate::{Fate, Word, fate};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use told::{compact, is_told};
+use told::is_told;
 
 type Texts = BTreeMap<PathBuf, String>;
 
@@ -53,6 +54,9 @@ pub(super) struct Cleaner<'c> {
     placed: Vec<(PathBuf, Vec<String>, String)>,
     /// Those that have gone, and that the tests can need all the same.
     doubtful: Vec<(PathBuf, Spare)>,
+    /// What the compiler said of the imports before the move, and of which files it was asked.
+    old: Option<Vec<Finding>>,
+    asked: BTreeSet<PathBuf>,
 }
 
 impl<'c> Cleaner<'c> {
@@ -62,16 +66,18 @@ impl<'c> Cleaner<'c> {
             build: PlainBuild::of(&job.plan.from[0]),
             placed: Vec::new(),
             doubtful: Vec::new(),
+            old: None,
+            asked: BTreeSet::new(),
         }
     }
 
     fn world(&self, texts: &Texts) -> World<'c> {
-        World::new(&self.job.plan.graph, texts.clone(), &self.job.plan.added)
+        self.job.plan.after(texts)
     }
 
     /// The files as they were before the move.
     fn before(&self) -> World<'c> {
-        World::new(&self.job.plan.graph, Texts::new(), &[])
+        self.job.plan.before()
     }
 
     pub fn clean(&mut self, written: &mut Written, found: &[Finding]) -> Cleaned {
@@ -134,7 +140,7 @@ impl<'c> Cleaner<'c> {
         before: &World,
     ) -> BTreeMap<PathBuf, BTreeMap<usize, Spare>> {
         let mut spare: BTreeMap<PathBuf, BTreeMap<usize, Spare>> = BTreeMap::new();
-        let graph = &self.job.plan.graph;
+        let graph = self.job.plan.graph_after();
         let after = self.world(&written.texts);
         // The graph does not have a new file.
         let module = |file: &Path| {
@@ -144,11 +150,6 @@ impl<'c> Cleaner<'c> {
         for it in found.iter().filter(|it| it.code == "unused_imports") {
             let text = self.text(written, &it.file);
             let at = crate::signature::offset_of(&text, it.line, it.column).unwrap_or(0);
-            let told = it.message.split('`').skip(1).step_by(2).map(compact);
-            let told: Vec<String> = told.collect();
-            let is_empty_star = it
-                .message
-                .starts_with("glob import doesn't reexport anything");
             let scopes = scopes(
                 &text,
                 &module(&it.file).unwrap_or_default(),
@@ -158,8 +159,7 @@ impl<'c> Cleaner<'c> {
                 let same = scopes[..index].iter();
                 let twin = same.filter(|it| it.module == scope.module).count();
                 for one in scope.uses.iter().filter(|it| it.span.contains(&at)) {
-                    let is_star = one.local.is_none();
-                    if !is_told(&text, one, &told) && !(is_star && is_empty_star) {
+                    if !is_told(&text, one, &it.message) {
                         continue;
                     }
                     let own = Spare {
@@ -251,26 +251,24 @@ impl<'c> Cleaner<'c> {
         };
         let mut texts = written.texts.clone();
         texts.insert(file.to_path_buf(), rest);
-        let import = Import {
-            file,
-            module: &spare.module,
-            twin: spare.twin,
-            one,
-        };
+        let import = spare.of(file);
         let (with, without) = (self.world(&written.texts), self.world(&texts));
         let Some(rest) = import.relinked(&with, &without) else {
             return;
         };
         texts.insert(file.to_path_buf(), rest);
         let needs = import.needs(&with, &without, before);
-        let was = import.needs_before(job.plan, before);
-        let path = one.parts.join("::");
-        let is_ours = match &was {
-            None => true,
-            Some(was) => {
-                let is_carried = is_told && written.went_by.contains(&path);
-                !was.is_empty() || is_carried || import.brought(job.plan, before, &job.name)
-            }
+        let was = import.needs_before(job.plan, (before, &with));
+        let is_carried = is_told && written.went_by.contains(&one.parts.join("::"));
+        let is_sure = self.is_sure(was.as_deref());
+        // The compiler told of it before the move as well, or nobody here has seen who went by it.
+        let is_ours = is_sure || is_carried || {
+            let has_any = was.as_ref().is_some_and(|it| !it.is_empty());
+            let is_ours = has_any || import.brought(job.plan, before, &job.name);
+            let old = self.old.as_ref().filter(|_| is_told);
+            old.map_or(is_ours, |old| {
+                !back::was_told(&import, job, old, (before, &with))
+            })
         };
         if !is_ours || import.is_shown(&with, &without) {
             return;
@@ -360,7 +358,7 @@ impl<'c> Cleaner<'c> {
             let test = Condition::Atom("test".to_string());
             let texts = Texts::from([(file.clone(), self.text(written, file))]);
             // It is gone already, with all that stood around it.
-            let gone = World::new(&self.job.plan.graph, Texts::new(), &[]);
+            let gone = self.job.plan.before();
             let how = (&gone, &texts);
             let import = Import {
                 one: &Use {

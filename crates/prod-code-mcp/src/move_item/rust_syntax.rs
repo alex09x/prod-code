@@ -21,10 +21,12 @@ mod paths;
 mod truth;
 mod unwrapped;
 pub(crate) use conditions::{
-    are_apart, exclude, is_never, of as condition_of, opposite, without_implied,
+    are_apart, either, exclude, is_never, of as condition_of, opposite, without_implied,
 };
 pub(crate) use configuration::{Condition, active_path_literals, condition_at};
-pub(crate) use modules::{Declaration, Part, declaration, declaration_in, declarations, parts};
+pub(crate) use modules::{
+    Declaration, Part, all_declarations, declaration, declarations, files_of, module_name, parts,
+};
 pub(super) use paths::in_visibility;
 pub(crate) use paths::rebase_super;
 pub(crate) use unwrapped::{Unwrapped, is_known, macro_of, unwrapped};
@@ -187,6 +189,33 @@ pub(crate) fn start_of(text: &str, item: &SyntaxNode) -> usize {
     start
 }
 
+/// Where a declaration starts in the file `text` with the comments that are about it. The tree of code in
+/// a macro does not have that, so the text tells what stands between them. The notice of the file stays.
+pub(crate) fn own_start(text: &str, item: &SyntaxNode) -> usize {
+    let mut start = behind_comments(item);
+    let leading = item.children_with_tokens();
+    let leading = leading.map_while(|it| it.into_token());
+    let leading: Vec<_> = leading.take_while(|it| it.kind().is_trivia()).collect();
+    let comments = leading.iter().rev();
+    for token in comments.filter(|it| it.kind() == SyntaxKind::COMMENT) {
+        let span: Range<usize> = token.text_range().into();
+        let between = &text[span.end..start];
+        let is_near = between.trim().is_empty() && between.matches('\n').count() <= 1;
+        let is_first = text[line_start(text, span.start)..span.start]
+            .trim()
+            .is_empty();
+        if !is_near || !is_first {
+            break;
+        }
+        start = span.start;
+    }
+    let head = super::preamble::notice(text).map_or(0, |it| {
+        let at = text.find(&it).unwrap_or(0);
+        at + it.len()
+    });
+    start.max(head.min(behind_comments(item)))
+}
+
 /// Where the `impl` whose word is at `at` starts, with its attributes and comments.
 pub(crate) fn start_of_impl(text: &str, at: usize) -> usize {
     let tree = unwrapped(text, Edition::CURRENT).tree;
@@ -288,10 +317,28 @@ pub(crate) fn behind_remark(text: &str, at: usize) -> usize {
     if is_one { at + rest.len() } else { at }
 }
 
+/// The item in `text` whose attributes start at `at`.
+pub(crate) fn item_at_start(text: &str, at: usize) -> Option<SyntaxNode> {
+    let tree = unwrapped(text, Edition::CURRENT).tree;
+    let mut items = tree.syntax().descendants();
+    items.find(|it| ast::Item::can_cast(it.kind()) && behind_comments(it) == at)
+}
+
 /// Where an item starts, without the comments above it.
 pub(crate) fn behind_comments(item: &SyntaxNode) -> usize {
     let mut parts = item.children_with_tokens();
     let first = parts.find(|it| !it.kind().is_trivia());
+    first.map_or(range(item).start, |it| it.text_range().start().into())
+}
+
+/// The same without its documentation.
+pub(crate) fn behind_docs(item: &SyntaxNode) -> usize {
+    let mut parts = item.children_with_tokens();
+    let first = parts.find(|it| {
+        let text = it.to_string();
+        let is_text = ["///", "/**"].iter().any(|sign| text.starts_with(sign));
+        !it.kind().is_trivia() && !is_text
+    });
     first.map_or(range(item).start, |it| it.text_range().start().into())
 }
 

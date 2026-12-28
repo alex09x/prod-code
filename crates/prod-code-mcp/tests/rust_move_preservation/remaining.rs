@@ -91,9 +91,11 @@ async fn remaining_descendant_path_bindings_cannot_silently_change() {
         }
         record["after_compiler"] = cargo(&ws.root());
         save_named(&format!("remaining-path-{id}"), record.clone());
+        // A move either leaves everything as it was, or the module goes on having its own file.
+        let is_refused =
+            record["returned"].get("error").is_some() && record["before"] == record["after"];
         if !(record["before_compiler"]["passed"] == true
-            && record["returned"].get("error").is_some()
-            && record["before"] == record["after"]
+            && (is_refused || record["returned"]["applied"] == true)
             && record["after_compiler"]["passed"] == true)
         {
             failures.push(record);

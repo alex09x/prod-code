@@ -44,16 +44,77 @@ fn coverage_w2_git_status_copy_rename_and_truncated_records() {
             &b" R new.rs\0old.rs\0 D gone.rs\0"[..],
             vec![("gone.rs", true), ("new.rs", false), ("old.rs", true)],
         ),
+        (
+            &b"DR new.rs\0old.rs\0DA back.rs\0AD gone.rs\0"[..],
+            vec![
+                ("back.rs", false),
+                ("gone.rs", true),
+                ("new.rs", false),
+                ("old.rs", true),
+            ],
+        ),
         (&b"R  new.rs\0"[..], vec![]),
         (&b"C  copy.rs\0"[..], vec![]),
     ] {
         let mut paths = BTreeMap::new();
-        parse_porcelain_status(input, &mut paths);
+        parse_porcelain_status(Path::new("/gone"), input, &mut paths);
         assert_eq!(
             paths,
             expected.into_iter().map(|(p, d)| (p.into(), d)).collect()
         );
     }
+}
+
+/// `git add -N` of a file that `git rm --cached` had taken out of the index gives it the state `DA`, and
+/// a merge in which one side has deleted a file `DU` or `UD`. Both were read as deleted, and the node
+/// built without them.
+#[test]
+fn a_file_that_the_index_has_lost_is_there_as_long_as_the_disk_has_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let git = |args: &[&str]| {
+        let user = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        let own = ["-c", "commit.gpgsign=false", "-C", root.to_str().unwrap()];
+        let mut command = std::process::Command::new("git");
+        let output = command.args(user).args(own).args(args).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+    git(&["init", "-q", "-b", "main", "."]);
+    for name in ["back.rs", "ours.rs", "theirs.rs", "gone.rs"] {
+        write(name, &format!("// {name} of the first commit\n"));
+    }
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "one"]);
+    git(&["checkout", "-qb", "other"]);
+    git(&["rm", "-q", "ours.rs"]);
+    write("theirs.rs", "// other\n");
+    git(&["commit", "-qam", "other"]);
+    git(&["checkout", "-q", "main"]);
+    git(&["rm", "-q", "theirs.rs"]);
+    write("ours.rs", "// main\n");
+    git(&["commit", "-qam", "main"]);
+    git(&["merge", "-q", "other"]);
+    git(&["rm", "-q", "--cached", "back.rs"]);
+    git(&["add", "-N", "back.rs"]);
+    std::fs::remove_file(root.join("gone.rs")).unwrap();
+    let status = git(&["status", "--porcelain=v1"]);
+    let states: Vec<&str> = status.lines().collect();
+    assert_eq!(
+        states,
+        ["DA back.rs", " D gone.rs", "UD ours.rs", "DU theirs.rs"]
+    );
+    let head = git_head(&root).unwrap();
+    let (paths, _) = changed_paths(&root, Some(&head), &head).unwrap();
+    let gone: Vec<&String> = paths.iter().filter(|it| *it.1).map(|it| it.0).collect();
+    assert_eq!(gone, ["gone.rs"]);
+    let deltas = collect_git_dirty_files(&root, false).unwrap();
+    let mut sent = deltas.iter().filter(|it| it.content.is_some());
+    assert!(sent.any(|it| it.relative_path == "back.rs"));
+    // The file goes before the merge is over.
+    std::fs::remove_file(root.join("ours.rs")).unwrap();
+    let (paths, _) = changed_paths(&root, Some(&head), &head).unwrap();
+    assert!(paths["ours.rs"] && !paths["theirs.rs"]);
 }
 
 #[test]

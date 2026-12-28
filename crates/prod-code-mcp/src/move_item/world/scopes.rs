@@ -174,6 +174,8 @@ fn collect(
         }
         match &item {
             ast::Item::ExternBlock(it) => found[at].items.extend(super::inside::foreign(it)),
+            // What it gets are items beside it.
+            ast::Item::MacroCall(it) if view.is_open(it) => {}
             ast::Item::MacroCall(it) => {
                 found[at].items.extend(super::inside::made(it));
                 let own = self::attributes(it);

@@ -71,10 +71,7 @@ impl Callers<'_> {
         let mut edits: Vec<Edit> = Vec::new();
         let mut examples: Vec<Vec<Range<usize>>> = Vec::new();
         let is_source = *file == owner.file;
-        let (old, new) = (
-            self.modules(&self.before, owner),
-            self.modules(after, owner),
-        );
+        let (old, new) = (self.modules_before(owner), self.modules(after, owner));
         for page in &pages {
             let at = page.first().map_or(0, |it| it.start);
             // Documentation is about the module that has it.
@@ -164,9 +161,13 @@ impl Callers<'_> {
             let is_open = self.is_open_to_all(after);
             return is_open.then(|| path.replacen("crate", &owner.module.krate, 1));
         }
-        let (parts, is_global) = parts_of(&path);
-        self.leads(after, around.after, (&parts, is_global))
-            .then_some(path)
+        let leads =
+            |parts: &[String], is_global: bool| self.leads(after, around.after, (parts, is_global));
+        let (own, is_global) = parts_of(&path);
+        leads(&own, is_global).then(|| {
+            let there = (after, around.after);
+            self.nearest(there, (parts, false), (&path, false), &leads)
+        })
     }
 
     /// What to write for a link that goes by the item, `[Shop::open]` as well as `[Shop]`.

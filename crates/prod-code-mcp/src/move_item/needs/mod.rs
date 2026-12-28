@@ -30,6 +30,7 @@ mod unknown;
 mod walk;
 mod ways;
 
+use super::callers::stars::by_block;
 use super::rust_syntax::{is_known as is_plain, is_never, range, without_implied};
 use super::world::{
     By, Found, Named, Place, Target, VALUE, World, attributes, conditions, is_test,
@@ -39,7 +40,7 @@ pub(super) use cuts::{import_at, without};
 pub(super) use files::included;
 pub(super) use known::is_in_all as is_in_all_modules;
 use known::is_of_language;
-pub(super) use links::{linked, relinked};
+pub(super) use links::{by_path, keys, linked, path_for, relinked};
 use merged::merged;
 pub(super) use merged::negated;
 pub(super) use names::{Around, Inner, Member, Names, Role, Star, Used, names, names_in_rules};
@@ -51,7 +52,7 @@ pub(super) use text::{Line, lines, lint_levels, with_line_behind, with_lines, wi
 pub(super) use tokens::{TokenPath, conditional, imports, paths, tokens};
 pub(super) use traits::is_trait_at_most;
 pub(super) use types::{Closed, Doubt, Needs, Wanted};
-use ways::Way;
+pub(super) use ways::{Way, declared};
 
 /// An item that goes from one module to another.
 pub(super) struct Moving<'m> {
@@ -65,6 +66,8 @@ pub(super) struct Moving<'m> {
     pub conditions: &'m [String],
     /// The names of which the analyzer has told that they are not the same.
     pub different: &'m BTreeSet<String>,
+    /// The line of the new module stays where it is. Otherwise it can go behind a macro.
+    pub is_placed: bool,
 }
 
 impl Moving<'_> {
@@ -90,7 +93,7 @@ impl Moving<'_> {
         let generics: BTreeSet<String> = generics.map(|it| it.text().to_string()).collect();
         let mut found = names(node, &is_constant);
         let written = self.world.in_macros(self.old, &found);
-        self.of_macros(&written, &mut needs);
+        self.of_macros(&found, &written, &mut needs);
         let members = written.into_iter().flat_map(|it| it.members);
         found.members.extend(members);
         self.names(found.used, (&found.stars, &generics), &mut needs);
@@ -171,7 +174,15 @@ impl Moving<'_> {
                 "self" | "super" | "crate" => self.path(&used, needs),
                 // In a module of the item a name is one of that module.
                 _ if used.is_global || used.depth > 0 || generics.contains(first) => {}
-                _ if self.is_by_star(&used, stars) => {}
+                _ if self.is_by_star(&used, stars) => {
+                    // The star goes along, and what is private to the old module does not.
+                    let how = (&used.around, stars);
+                    let whole = by_block(self.world, self.old, how, &used.parts);
+                    let whole = whole.filter(|(_, is_global)| !is_global);
+                    needs
+                        .closed
+                        .extend(whole.iter().flat_map(|(it, _)| self.closed_on(it)));
+                }
                 _ => {
                     let key = (first.to_string(), used.kinds);
                     alone.entry(key).or_default().push(used);

@@ -2159,7 +2159,7 @@ pub fn other() {}
 >>> src/b.rs
 pub fn other() {}
 
-#[cfg(any(feature = "slow", all(not(feature = "slow"), feature = "late")))]
+#[cfg(any(feature = "slow", feature = "late"))]
 pub fn two() {}
 >>> src/c.rs
 

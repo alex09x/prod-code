@@ -10,7 +10,7 @@
 
 //! The imports in the blocks of functions that nothing goes by any more.
 
-use crate::move_item::callers::occurrences::by_star;
+use crate::move_item::callers::stars::by_star;
 use crate::move_item::needs::{Inner, Names, names};
 use crate::move_item::rust_syntax::unwrapped;
 use crate::move_item::world::{Place, TYPE, Target, World};

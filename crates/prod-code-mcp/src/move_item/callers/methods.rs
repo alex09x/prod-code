@@ -12,7 +12,7 @@
 //! name tells that it is needed.
 
 use super::imports::{Lack, add};
-use super::occurrences::ByStar;
+use super::stars::ByStar;
 use super::{Callers, Followed, Texts, User};
 use crate::move_item::needs::{Member, names};
 use crate::move_item::rust_syntax::unwrapped;
@@ -93,7 +93,7 @@ impl Callers<'_> {
             seen.insert(lack.number());
             let after = self.after(texts);
             let path = user.path.as_ref();
-            let Some(path) = path.filter(|it| self.is_open(&after, &lack.place, it)) else {
+            let Some(path) = path.filter(|it| self.is_open(&after, &lack, it)) else {
                 done.problems.push(self.is_closed(user, &after));
                 continue;
             };
@@ -105,10 +105,7 @@ impl Callers<'_> {
     fn lacks_trait(&self, user: &User, calls: &Calls, texts: &Texts) -> Vec<Lack> {
         let owner = &user.owners[0];
         let after = self.after(texts);
-        let (before, now) = (
-            self.modules(&self.before, owner),
-            self.modules(&after, owner),
-        );
+        let (before, now) = (self.modules_before(owner), self.modules(&after, owner));
         let mut lacking = Vec::new();
         let tree = unwrapped(&self.text(texts, &user.file), owner.edition).tree;
         let text = names(tree.syntax(), &|_| false);

@@ -1203,7 +1203,7 @@ pub fn stay() -> u8 {
     2
 }
 >>> src/b.rs
-//! Has [`other`], and wants [`take`], or [the one](crate::b::take) there.
+//! Has [`other`], and wants [`take`], or [the one](take) there.
 
 pub fn other() {}
 

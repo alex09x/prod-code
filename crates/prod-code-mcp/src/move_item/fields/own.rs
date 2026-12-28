@@ -10,7 +10,7 @@
 
 //! What the item has of the types that stay in the old file: private fields and functions.
 
-use super::meant::Meant;
+use super::meant::{Meant, sources};
 use super::{Fields, plain, stays};
 use crate::move_item::execute::{Job, Written};
 use crate::move_item::needs::{Role, names, tokens};
@@ -18,29 +18,47 @@ use crate::move_item::rust_syntax::{item_at, parse};
 use crate::move_item::world::{Found, Place, TYPE, Target, VALUE, World};
 use ra_ap_syntax::SyntaxKind::IDENT;
 use ra_ap_syntax::ast;
-use ra_ap_syntax::{AstNode, SourceFile, SyntaxNode, SyntaxToken, T};
-use std::collections::{BTreeMap, BTreeSet};
+use ra_ap_syntax::{AstNode, SyntaxNode, SyntaxToken, T};
+use std::collections::BTreeSet;
 
 /// Opens what the item has of the types that stay in the old file, as the sources tell it: `Shelf(1)`
 /// and `Shelf::check(..)`, and `self.items` for a method. The analyzer tells what it has of other
 /// values, and nobody knows that for the code of other builds.
 pub(in crate::move_item) fn known(job: &Job, meant: Meant, written: &mut Written) {
-    let before = World::new(&job.plan.graph, BTreeMap::new(), &[]);
-    let from = &job.plan.from[0];
-    let places = before.places(&from.identity, &from.module.segments);
-    let Some(old) = places.iter().find(|it| it.file.owner.file == job.file) else {
-        return;
-    };
+    let before = job.plan.before();
     let mut wanted = stays::Wanted::default();
-    let tree = parse(&written.item, job.edition);
     wanted.members.known = meant.functions;
     for (of, fields) in meant.fields {
         wanted.add(of, Some(fields));
     }
-    let fields = meant.unknown_fields;
     wanted.members.guessed = meant.unknown_functions;
+    for source in sources(job, &before) {
+        // An item is looked at as it stands in its new place.
+        let item = job.plan.later.is_none();
+        let item = item.then(|| parse(&written.item, job.edition).syntax().clone());
+        let tree = item.unwrap_or(source.node);
+        of_code(
+            job,
+            &before,
+            (&source.old, &tree),
+            &meant.unknown_fields,
+            &mut wanted,
+        );
+    }
+    stays::open(job, written, &wanted);
+}
+
+/// What the code at `tree` has of such types, which was in the module `old`. It has the `fields` of
+/// something that nobody knows.
+fn of_code(
+    job: &Job,
+    before: &World,
+    (old, tree): (&Place, &SyntaxNode),
+    fields: &BTreeSet<String>,
+    wanted: &mut stays::Wanted,
+) {
     let is_unseen = !fields.is_empty() || !wanted.members.guessed.is_empty();
-    let words = tokens(tree.syntax());
+    let words = tokens(tree);
     let names = words.windows(2).filter(|it| {
         let is_name = matches!(it[0].kind(), IDENT);
         is_name && (is_unseen || matches!(it[1].kind(), T!['('] | T!['{'] | T![::] | T![:]))
@@ -48,10 +66,17 @@ pub(in crate::move_item) fn known(job: &Job, meant: Meant, written: &mut Written
     let names: BTreeSet<&str> = names.map(|it| it[0].text()).collect();
     // `self.inner.size` has a type that only the declaration of `inner` names.
     let mut inner: Vec<Vec<String>> = Vec::new();
+    // `super::Shelf`
+    let by_path = by_path(before, old, tree);
     if !fields.is_empty() {
         let mut next: Vec<(Place, String)> =
             names.iter().map(|it| (old.clone(), plain(it))).collect();
         next.push((old.clone(), type_name(job).unwrap_or_default()));
+        next.extend(
+            by_path
+                .iter()
+                .map(|(place, name)| (place.clone(), name.clone())),
+        );
         for _ in 0..MOST_STEPS {
             let found = next
                 .iter()
@@ -77,6 +102,8 @@ pub(in crate::move_item) fn known(job: &Job, meant: Meant, written: &mut Written
     for of in inner {
         wanted.can_use(of, fields.clone());
     }
+    let types = names.iter().filter(|it| plain(it) != job.name);
+    let types: Vec<&str> = types.copied().collect();
     let mut add = |of: Vec<String>, uses: Uses| {
         if !uses.members.is_empty() {
             wanted.members.of.insert(of.clone(), uses.members);
@@ -85,15 +112,22 @@ pub(in crate::move_item) fn known(job: &Job, meant: Meant, written: &mut Written
             wanted.add(of, (!uses.has_all).then_some(uses.fields));
         }
     };
-    for name in names.into_iter().filter(|it| plain(it) != job.name) {
+    for name in types {
         for it in before.lookup(old, &plain(name), TYPE) {
             if let Some(of) = path_of(&it.target) {
-                add(of, uses(&tree, &[name]));
+                add(of, uses(tree, &[name]));
+            }
+        }
+    }
+    for (place, name) in &by_path {
+        for it in before.lookup(place, name, TYPE) {
+            if let Some(of) = path_of(&it.target) {
+                add(of, uses(tree, &[name.as_str()]));
             }
         }
     }
     // `.map(Id)` has all fields, as `Id(1)` does.
-    let values = self::names(tree.syntax(), &|_| false).used;
+    let values = self::names(tree, &|_| false).used;
     let values = values
         .iter()
         .filter(|it| it.parts.len() == 1 && it.kinds == VALUE);
@@ -112,16 +146,46 @@ pub(in crate::move_item) fn known(job: &Job, meant: Meant, written: &mut Written
             }
         }
     }
+    if job.plan.later.is_some() {
+        for it in tree.descendants().filter_map(ast::Impl::cast) {
+            if let Some(of) = type_of(before, old, &it) {
+                add(of, uses(it.syntax(), &["Self", "self"]));
+            }
+        }
+        return;
+    }
     let node = item_at(job.source, job.line, Some(&job.name), job.edition);
     let around = node.and_then(|it| it.ancestors().find_map(ast::Impl::cast));
-    if let Some(of) = around.and_then(|it| type_of(&before, old, &it)) {
-        add(of, uses(&tree, &["Self", "self"]));
+    if let Some(of) = around.and_then(|it| type_of(before, old, &it)) {
+        add(of, uses(tree, &["Self", "self"]));
     }
-    stays::open(job, written, &wanted);
 }
 
 /// How far the types of fields are followed: `self.inner.buf.size`.
 const MOST_STEPS: usize = 3;
+
+/// The types that the code names by a path, with the modules that declare them.
+fn by_path(before: &World, old: &Place, tree: &SyntaxNode) -> Vec<(Place, String)> {
+    let mut found: Vec<(Place, String)> = Vec::new();
+    let modules = old.siblings();
+    for used in names(tree, &|_| false).used {
+        let at = crate::move_item::world::module_at(&modules, used.places[0]);
+        let place = at.filter(|_| old.index() == 0).unwrap_or(old);
+        for end in 2..=used.parts.len() {
+            let parts = &used.parts[..end];
+            for it in before.follow_in_code(place, parts, used.is_global, TYPE) {
+                let Target::Item(home, index) = &it.target else {
+                    continue;
+                };
+                let name = &home.scope().items[*index].name;
+                if !found.iter().any(|(one, it)| one.is(home) && it == name) {
+                    found.push((home.clone(), name.clone()));
+                }
+            }
+        }
+    }
+    found
+}
 
 /// The name of the type whose `impl` has the item.
 fn type_name(job: &Job) -> Option<String> {
@@ -191,9 +255,9 @@ fn behind(words: &[SyntaxToken], mut at: usize) -> Option<usize> {
 }
 
 /// What the item has of a type that it calls so. `self` is a value of it.
-fn uses(tree: &SourceFile, own: &[&str]) -> Uses {
+fn uses(tree: &SyntaxNode, own: &[&str]) -> Uses {
     let mut uses = Uses::default();
-    let words = tokens(tree.syntax());
+    let words = tokens(tree);
     let kind = |at: usize| words.get(at).map(|it| it.kind());
     for (at, word) in words.iter().enumerate() {
         match (word.text(), kind(at + 1)) {
@@ -218,7 +282,7 @@ fn uses(tree: &SourceFile, own: &[&str]) -> Uses {
         let name = it.and_then(|it| it.segment()?.name_ref());
         name.is_some_and(|it| own.iter().any(|one| *one == it.text()))
     };
-    for node in tree.syntax().descendants() {
+    for node in tree.descendants() {
         let of = |is: fn(SyntaxNode) -> Option<Option<ast::Path>>| node.ancestors().find_map(is);
         let path = match node.kind() {
             it if ast::RecordExprField::can_cast(it) => {
@@ -253,7 +317,7 @@ mod tests {
                     other.seen; self.check(1); self.of::<u8>(); Self::new(); Shelf::<u8>::made(); Other::none();\n    \
                     let Self { count, r#type: t } = self; f!(self.told, self.asked(), Self::MOST);\n    \
                     Self { size: 1, name }\n}\n";
-        let uses = |item: &str, own: &[&str]| uses(&parse(item, Edition::CURRENT), own);
+        let uses = |item: &str, own: &[&str]| uses(parse(item, Edition::CURRENT).syntax(), own);
         let own = uses(item, &["Self", "self"]);
         let told = |all: &BTreeSet<String>| all.iter().cloned().collect::<Vec<_>>().join(" ");
         assert_eq!(told(&own.fields), "0 count items name size told type");

@@ -4805,7 +4805,7 @@ async fn a_module_moves_with_its_files_and_every_path_to_it() {
     );
     assert_eq!(
         text_of("src/c.rs"),
-        "pub mod b;\n\npub fn c_uses() -> u32 {\n    b::inner() + crate::c::b::inner()\n}\n"
+        "pub mod b;\n\npub fn c_uses() -> u32 {\n    b::inner() + b::inner()\n}\n"
     );
     assert_eq!(
         text_of("src/c/b.rs"),
@@ -4815,7 +4815,7 @@ async fn a_module_moves_with_its_files_and_every_path_to_it() {
     let rendered = done.render(20_000);
     assert!(rendered.contains("src/a/b.rs -> src/c/b.rs"), "{rendered}");
     assert!(
-        rendered.contains("2 lexical `super` path(s) preserve their original scope"),
+        rendered.contains("2 paths out of the module by `super` start from `crate` now"),
         "{rendered}"
     );
     assert!(rendered.contains("nothing was written"), "{rendered}");

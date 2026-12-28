@@ -114,7 +114,7 @@ fn a_block_can_bring_names() {
     };
     assert_eq!(
         told(&found.used),
-        "crate::a/0/0 super::b/0/0 d/0/0#[cfg(unix)] other/0/1#[cfg(unix)] u8/0/1"
+        "crate::a/0/1 super::b/0/0 d/0/1#[cfg(unix)] other/0/1#[cfg(unix)] u8/0/1"
     );
     assert_eq!(
         told(&found.by_import),

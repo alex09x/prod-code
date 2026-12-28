@@ -40,7 +40,9 @@ pub(super) async fn with_old_errors(
     if !found.iter().any(|it| is_inside(it) || is_carried(it)) {
         return Vec::new();
     }
-    let mut known = job.budget.known(job.remote, job.root, job.file).await;
+    let file = [job.file.to_path_buf()];
+    let known = job.budget.known(job.remote, job.root, &file).await;
+    let mut known = known.unwrap_or_default();
     known.retain(|it| it.is_error);
     // The lines of the item as they were, each with the one that it is now.
     let was: Vec<&str> = job.source.lines().skip(job.start as usize - 1).collect();

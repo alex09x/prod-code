@@ -20,7 +20,7 @@ impl Graph {
             .context("file has no lexical root owner")?;
         let mut scope = 0..text.len();
         for name in &owner.module.segments[base.module.segments.len()..] {
-            scope = crate::move_item::rust_syntax::declarations(text, scope, owner.edition)
+            scope = crate::move_item::rust_syntax::all_declarations(text, scope, owner.edition)
                 .into_iter()
                 .find(|d| &d.name == name)
                 .and_then(|d| d.inline)

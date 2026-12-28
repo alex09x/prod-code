@@ -11,10 +11,11 @@
 //! The path by which a module can import what another one has.
 
 use super::{Closed, Moving};
+use crate::move_item::macros::can_stand_behind;
 use crate::move_item::rust_syntax::exclude;
-use crate::move_item::world::{By, Found, Place, TYPE, Target};
+use crate::move_item::world::{By, Found, MACRO, Place, TYPE, Target};
 
-pub(super) enum Way {
+pub(in crate::move_item) enum Way {
     /// The path of an import.
     Path(String),
     /// It has the name without one, as that of a macro above it.
@@ -68,7 +69,7 @@ pub(super) fn way(moving: &Moving, name: &str, found: &Found) -> Way {
 impl Moving<'_> {
     /// The same, also for what is closed to the new module: with `pub(crate)` all of the crate can have
     /// it. That is told as well.
-    pub(super) fn way(&self, name: &str, found: &Found) -> (Way, Option<Closed>) {
+    pub(in crate::move_item) fn way(&self, name: &str, found: &Found) -> (Way, Option<Closed>) {
         match way(self, name, found) {
             Way::Closed => match self.closed(found) {
                 Some((path, closed)) => {
@@ -195,6 +196,15 @@ fn of_macro(moving: &Moving, found: &Found) -> Way {
     };
     let item = &place.scope().items[*index];
     let (world, new) = (moving.world, moving.new);
+    if moving.is_placed {
+        let there = world.lookup(new, &item.name, MACRO);
+        let is_it = there.iter().any(|it| it.target.is(&found.target));
+        return if item.is_by_order() && is_it {
+            Way::Free
+        } else {
+            Way::Closed
+        };
+    }
     // `#[macro_use] mod macros;` above the new module has it as well.
     let is_brought = |end: usize| {
         let above = world.places(new.krate(), &new.module()[..end]);
@@ -205,7 +215,10 @@ fn of_macro(moving: &Moving, found: &Found) -> Way {
     };
     let is_above = new.krate() == place.krate()
         && (new.module().starts_with(place.module()) || (0..=new.module().len()).any(is_brought));
-    match item.is_by_order() && is_above {
+    let there = world.lookup(new, &item.name, MACRO);
+    let is_there = there.iter().any(|it| it.target.is(&found.target));
+    let can_be = is_there || can_stand_behind(world, new, &item.name);
+    match item.is_by_order() && is_above && can_be {
         true => Way::Free,
         false => Way::Closed,
     }
@@ -237,7 +250,7 @@ pub(super) fn called(from: &Place, place: &Place) -> String {
 }
 
 /// The path by which the thing is declared.
-pub(super) fn declared(target: &Target) -> Option<String> {
+pub(in crate::move_item) fn declared(target: &Target) -> Option<String> {
     match target {
         Target::Item(place, _) => {
             let item = target.item()?;

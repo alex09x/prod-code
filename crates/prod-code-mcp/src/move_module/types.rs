@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -31,6 +31,9 @@ pub struct ModuleMove {
     /// The moved files that are no text, with their new paths.
     #[serde(skip)]
     pub carried: Vec<(PathBuf, PathBuf)>,
+    /// The texts that the moved files had, by their new paths.
+    #[serde(skip)]
+    pub was: BTreeMap<PathBuf, String>,
     /// One line per path or import that was spelled anew.
     pub notes: Vec<String>,
     /// Paths the analyzer reported where the file does not name the module: not rewritten, they
@@ -65,18 +68,18 @@ impl ModuleMove {
         let mut body = String::new();
         for (path, new_text) in &self.rewritten {
             let p = Path::new(path);
-            let old = if self.removed.iter().any(|r| Path::new(r) == p) {
-                // A file that moves: its diff is shown as new, its old path is recorded as removed.
-                String::new()
-            } else {
-                crate::refactor::text_before_report(p, self.applied)
-            };
             let rel = display(&self.root, p);
+            // What has changed in a file that moves is all that there is to see.
+            let known = self.was.get(p).cloned();
+            let place = self.moved.iter().find(|(_, new)| *new == rel);
+            let place = place.filter(|_| known.is_some()).map(|(old, _)| old);
+            let old = known.unwrap_or_else(|| crate::refactor::text_before_report(p, self.applied));
+            let was = place.unwrap_or(&rel);
             body.push_str(
                 &similar::TextDiff::from_lines(&old, new_text)
                     .unified_diff()
                     .context_radius(1)
-                    .header(&format!("a/{rel}"), &format!("b/{rel}"))
+                    .header(&format!("a/{was}"), &format!("b/{rel}"))
                     .to_string(),
             );
         }
@@ -155,16 +158,16 @@ impl ModuleMove {
             }
         }
         crate::refactor::apply_workspace_edit(&self.root, &edit)?;
-        // The directories the module left, when nothing else is in them.
+        // The directories the module left, when nothing else is in them. Those above have only had these.
         let carried = self.carried.iter().map(|(old, _)| old.clone());
         let left = self.removed.iter().map(|old| self.root.join(old));
-        let mut dirs: Vec<PathBuf> = left
-            .chain(carried)
-            .filter_map(|old| old.parent().map(Path::to_path_buf))
-            .collect();
-        dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
-        dirs.dedup();
-        for dir in dirs {
+        let mut dirs: BTreeSet<PathBuf> = BTreeSet::new();
+        for old in left.chain(carried) {
+            let above = old.ancestors().skip(1);
+            let above = above.take_while(|it| *it != self.root && it.starts_with(&self.root));
+            dirs.extend(above.map(Path::to_path_buf));
+        }
+        for dir in dirs.iter().rev() {
             let _ = std::fs::remove_dir(dir);
         }
         self.applied = true;

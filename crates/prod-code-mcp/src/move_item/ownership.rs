@@ -19,11 +19,13 @@ mod membership;
 pub(crate) use membership::same_roots;
 pub(crate) mod filesystem;
 mod roots;
+mod said;
 mod spelling;
 
 use super::{rust_syntax as syntax, types::ModulePath, world::File};
 use anyhow::{Context, Result};
-use disk::{Disk, Links};
+pub(crate) use disk::Disk;
+use disk::Links;
 use ra_ap_syntax::Edition;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -53,6 +55,8 @@ pub(crate) struct Owner {
 /// The modules of one crate, each as the numbers of its files.
 type Modules = HashMap<Vec<String>, Vec<usize>>;
 
+type MacroDefinitions = HashMap<(String, String), Option<Arc<said::Handing>>>;
+
 /// Files with their crates, as they were parsed.
 type Files = HashMap<(PathBuf, String), Option<Arc<File>>>;
 
@@ -69,6 +73,8 @@ pub(crate) struct Graph {
     pub(super) files: Mutex<Files>,
     /// Other texts of them, by a sum of each. A move goes through many states of its files.
     pub(super) drafts: Mutex<Drafts>,
+    /// What is known of macros such as `cfg_net!`, by the crate and the name.
+    said: Mutex<MacroDefinitions>,
     /// What one crate calls another one, and all libraries in the checkout.
     names: spelling::Names,
     libraries: Mutex<HashMap<String, Arc<BTreeMap<String, String>>>>,
@@ -120,6 +126,7 @@ impl Graph {
             disk,
             files: Mutex::default(),
             drafts: Mutex::default(),
+            said: Mutex::default(),
             names: spelling::Names::default(),
             libraries: Mutex::default(),
         }
@@ -329,19 +336,12 @@ impl Graph {
             .file_stem()
             .and_then(|s| s.to_str())
             .context("target has no Rust module name")?;
-        let declaration = format!("mod {name};");
-        let edition = from[0].edition;
-        let parsed = ra_ap_syntax::SourceFile::parse(&declaration, edition);
-        anyhow::ensure!(
-            parsed.errors().is_empty()
-                && super::rust_syntax::declarations(&declaration, 0..declaration.len(), edition)
-                    .len()
-                    == 1,
-            "target filename is not a valid Rust module identifier; nothing was written"
-        );
+        let name = syntax::module_name(name, from[0].edition).context(
+            "target filename is not a valid Rust module identifier; nothing was written",
+        )?;
         for parent in destinations::parents(self, target, from)? {
             let mut owner = parent.clone();
-            owner.module.segments.push(name.to_string());
+            owner.module.segments.push(name.clone());
             owner.file = target.to_path_buf();
             owner.scope = 0..0;
             owner.module_dir = target.with_extension("");

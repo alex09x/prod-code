@@ -10,7 +10,7 @@
 
 //! The names that the code of an item has from around it.
 
-use crate::move_item::world::{conditions, is_test};
+use crate::move_item::world::{TYPE, conditions, is_test};
 use ra_ap_syntax::{AstNode, SyntaxNode, ast};
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -37,8 +37,9 @@ pub(in crate::move_item) struct Used {
     pub is_global: bool,
     /// The places of its names.
     pub places: Vec<usize>,
-    /// The kinds of names that the first one can be there.
+    /// The kinds of names that the first one can be there, and the last one.
     pub kinds: u8,
+    pub last: u8,
     pub role: Role,
     /// The number of inline modules around it, in what was given.
     pub depth: usize,
@@ -115,6 +116,23 @@ impl Used {
         let is_value = above.ends_with('=') && !above.ends_with("==");
         let is_item = is_large || is_value || behind.trim_start().starts_with(['(', ':']);
         self.role != Role::Tokens || is_item
+    }
+
+    /// The same for the module that a file has at `depth`, when it stands in one in the body of a function
+    /// there: `super::super::a::take` is `self::super::a::take`. `None` for what does not lead out of that.
+    pub fn outside(&self, depth: usize) -> Option<Used> {
+        let inner = self.depth.saturating_sub(depth);
+        if inner == 0 || self.is_global || self.parts[0] == "crate" {
+            return Some(self.clone());
+        }
+        let supers = self.parts.iter().take_while(|it| *it == "super").count();
+        if supers < inner || self.places.len() != self.parts.len() {
+            return None;
+        }
+        let mut own = self.clone();
+        own.parts.splice(..inner, ["self".to_string()]);
+        own.places.drain(1..inner);
+        Some(own)
     }
 
     /// Whether it is the name of a macro in a call, as `names` tell.
@@ -244,13 +262,14 @@ impl Walker<'_> {
         locals.find(|it| it.name == name && it.kinds & kinds != 0 && is_other(it))
     }
 
-    /// A path in the text that is read, with the places of its names there.
+    /// A path in the text that is read, with the places of its names there and what the last one can be.
     pub fn add(
         &mut self,
         (parts, places): (Vec<String>, Vec<usize>),
         is_global: bool,
-        (kinds, role): (u8, Role),
+        (last, role): (u8, Role),
     ) {
+        let kinds = if parts.len() > 1 { TYPE } else { last };
         let itself = (role == Role::Import).then(|| parts.clone());
         let places: Vec<usize> = places.into_iter().map(|it| self.at(it)).collect();
         let role = match role {
@@ -270,6 +289,7 @@ impl Walker<'_> {
             is_global,
             places,
             kinds,
+            last,
             role,
             depth: self.depth,
             imported: 0,

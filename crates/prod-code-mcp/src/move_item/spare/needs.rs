@@ -53,6 +53,11 @@ impl Need {
         self.condition == Condition::True
     }
 
+    /// Whether the sources alone tell of it.
+    pub fn is_sure(&self) -> bool {
+        !(self.is_call || self.is_guess || self.is_handed)
+    }
+
     pub fn is_for_tests(&self) -> bool {
         self.condition.implies(&Condition::Atom("test".to_string()))
     }
@@ -102,6 +107,7 @@ impl Import<'_> {
                         .any(|one| one.functions.is_some() && one.has(&it.name))
                 })
         });
+        let macros = with.callers_too(place.krate(), macros);
         let wanted = Wanted {
             names: names.as_ref(),
             macros: &macros,
@@ -236,7 +242,7 @@ fn calls(
         };
         let mut own = with.conditions_of(place);
         own.extend(member.around.conditions.iter().cloned());
-        own.extend(view.conditions_at(member.at));
+        own.extend(with.told(place.krate(), view.conditions_at(member.at)));
         let own = condition_of(&own);
         for one in traits.iter().filter(|it| it.has(&member.name)) {
             let ways =

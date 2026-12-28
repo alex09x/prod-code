@@ -197,10 +197,15 @@ pub enum EditCommands {
     },
     /// Move a whole module to another parent (`a::b` becomes `c::b`), with its file, its
     /// submodules and every path to it.
+    ///
+    /// The `mod b;` line goes along with its attributes and gets the `#[cfg]` of the old parent.
+    /// Imports, re-exports, macros, documentation, code for other builds and other crates of the
+    /// workspace follow, and so do `super::` paths and those in `include_str!`.
     MoveModule {
         /// The module's file, e.g. `src/a/b.rs` or `src/a/b/mod.rs`.
         file: PathBuf,
-        /// Where the module's file goes, e.g. `src/c/b.rs`.
+        /// Where the module's file goes, e.g. `src/c/b.rs` or `src/c/b/mod.rs`. A parent
+        /// that is not there yet is created.
         #[arg(long = "to")]
         to: PathBuf,
         /// `compile`: also run the Rust check (Mitts by default, Cargo with `[rust] runner = "cargo"`) on the result in a shadow of the workspace.

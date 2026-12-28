@@ -77,6 +77,19 @@ impl Code {
         let new = new.get(self.added..new.len().checked_sub(self.added)?)?;
         let (first, last) = (&self.lines.first()?.0, &self.lines.last()?.0);
         let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |it| it + 1);
+        // `"]` behind the text of an attribute
+        let tail = |at: usize| text[at..].split('\n').next().unwrap_or_default().trim_end();
+        let others = &self.lines[..self.lines.len() - 1];
+        let is_plain = others.iter().all(|(it, _)| tail(it.end).is_empty());
+        // Something else can stand between them, such as `#[inline]`.
+        let mut between = self
+            .lines
+            .windows(2)
+            .map(|it| &text[it[0].0.end..it[1].0.start]);
+        let is_whole = between.all(|it| it.matches('\n').count() == 1);
+        if !is_whole || !(is_plain || old.len() == new.len()) {
+            return None;
+        }
         let ending = match text[first.start..].contains("\r\n") {
             true => "\r\n",
             false => "\n",
@@ -98,7 +111,8 @@ impl Code {
                 }
                 // With what stands in front of the text: `    ///`.
                 let sign = &text[line_start(span.start)..span.start];
-                lines.push(format!("{sign}{}", line.trim_end()));
+                let tail = if span == last { "" } else { tail(span.end) };
+                lines.push(format!("{sign}{}{tail}", line.trim_end()));
             }
         }
         Some((line_start(first.start)..last.end, lines.join(ending)))

@@ -8,6 +8,8 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
+mod disjunction;
+
 use ra_ap_syntax::{AstNode, AstToken, SyntaxToken, ast};
 
 /// What a `cfg` asks for. Its parts remain opaque but for the systems, and nothing here assumes the
@@ -127,15 +129,6 @@ impl Condition {
         }
     }
 
-    /// `unix` for `unix` or `all(unix, test)`.
-    pub fn or(&self, other: &Self) -> Self {
-        match (self.implies(other), other.implies(self)) {
-            (true, _) => other.clone(),
-            (_, true) => self.clone(),
-            _ => Self::any(vec![self.clone(), other.clone()]),
-        }
-    }
-
     /// `unix` for `unix` and `any(unix, windows)`.
     pub fn and(&self, other: &Self) -> Self {
         match (self.implies(other), other.implies(self)) {
@@ -173,6 +166,18 @@ impl Condition {
                 (_, Self::Any(parts)) => parts.iter().any(|p| self.contains(p)),
                 _ => false,
             }
+    }
+
+    /// The same with `other` in the place of a part.
+    pub fn with(&self, atom: &str, other: &Self) -> Self {
+        let each = |parts: &[Self]| parts.iter().map(|it| it.with(atom, other)).collect();
+        match self {
+            Self::Atom(it) if it == atom => other.clone(),
+            Self::Not(inner) => inner.with(atom, other).not(),
+            Self::All(parts) => Self::all(each(parts)),
+            Self::Any(parts) => Self::any(each(parts)),
+            it => it.clone(),
+        }
     }
 
     /// Its parts, such as `unix` and `feature="std"`.

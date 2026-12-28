@@ -50,7 +50,7 @@ impl Wanted {
 }
 
 /// The visibility `word` in front of what is narrower.
-pub(super) fn wider(node: &SyntaxNode, at: usize, word: &str) -> Option<Change> {
+pub(in crate::move_item) fn wider(node: &SyntaxNode, at: usize, word: &str) -> Option<Change> {
     match node.children().find_map(ast::Visibility::cast) {
         None => Some((at..at, format!("{word} "))),
         Some(own)
@@ -111,7 +111,7 @@ fn of_fields(
 
 /// Opens what is `wanted`. True when there was something.
 pub(super) fn open(job: &Job, written: &mut Written, wanted: &Wanted) -> bool {
-    let world = World::new(&job.plan.graph, written.texts.clone(), &job.plan.added);
+    let world = job.plan.after(&written.texts);
     let (from, to) = (&job.plan.from[0], &job.plan.to[0]);
     let mut edits: BTreeMap<PathBuf, Vec<Change>> = BTreeMap::new();
     let mut notes = Vec::new();
@@ -208,8 +208,8 @@ pub(super) fn open(job: &Job, written: &mut Written, wanted: &Wanted) -> bool {
 /// Opens the types that something shows which more code can have now: "type `State` is more private
 /// than the item `size`".
 pub(super) fn shown(job: &Job, written: &mut Written, found: &[Finding]) -> bool {
-    let world = World::new(&job.plan.graph, written.texts.clone(), &job.plan.added);
-    let mut closed = Vec::new();
+    let world = job.plan.after(&written.texts);
+    let mut closed = private_types(job, &world, found);
     for it in found {
         if !matches!(
             it.code.as_str(),
@@ -260,10 +260,40 @@ pub(super) fn shown(job: &Job, written: &mut Written, found: &[Finding]) -> bool
     crate::move_item::opened::opened_to_all(job, (&closed, why), written)
 }
 
+/// The types that the moved code has without a word of theirs: "type `num::state::State` is private".
+fn private_types(job: &Job, world: &World, found: &[Finding]) -> Vec<Closed> {
+    let is_ours = |it: &Finding| it.file == job.target || job.plan.is_moved(&it.file);
+    let own = found.iter().filter(|it| it.is_error && is_ours(it));
+    let told = own.filter_map(|it| {
+        let rest = it.message.strip_prefix("type `")?;
+        let (path, rest) = rest.split_once('`')?;
+        rest.trim_start().starts_with("is private").then_some(path)
+    });
+    let closed = told.filter_map(|it| {
+        let path = it
+            .split('<')
+            .next()
+            .unwrap_or(it)
+            .trim_start_matches("crate::");
+        let path: Vec<String> = path.split("::").map(plain).collect();
+        let (name, module) = path.split_last()?;
+        let homes = world.places(&job.plan.from[0].identity, module);
+        let mut items = homes.iter().flat_map(|it| &it.scope().items);
+        let is_there = items.any(|it| it.name == *name && it.kinds & TYPE != 0);
+        is_there.then(|| Closed {
+            module: module.to_vec(),
+            name: name.clone(),
+            kinds: TYPE,
+            is_shown: false,
+        })
+    });
+    closed.collect()
+}
+
 /// Opens the fields and functions that the compiler does not let the moved code use.
 pub(super) fn opened(job: &Job, written: &mut Written, found: &[Finding]) -> bool {
     let mut wanted = Wanted::default();
-    let world = World::new(&job.plan.graph, written.texts.clone(), &job.plan.added);
+    let world = job.plan.after(&written.texts);
     let old = &job.plan.from[0].module.segments;
     // `a::Shelf`, or the name alone when no other type has it.
     let path_of = |told: &str| -> Option<Vec<String>> {
@@ -286,10 +316,8 @@ pub(super) fn opened(job: &Job, written: &mut Written, found: &[Finding]) -> boo
         (near != [old.as_slice(), std::slice::from_ref(&job.name)].concat() && has(&near))
             .then_some(near)
     };
-    for it in found
-        .iter()
-        .filter(|it| it.is_error && it.file == job.target)
-    {
+    let is_ours = |it: &Finding| it.file == job.target || job.plan.is_moved(&it.file);
+    for it in found.iter().filter(|it| it.is_error && is_ours(it)) {
         let first = it.message.lines().next().unwrap_or_default();
         let quoted = |text: &str| -> Vec<String> {
             text.split('`')

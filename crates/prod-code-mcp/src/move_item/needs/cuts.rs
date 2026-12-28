@@ -50,8 +50,19 @@ pub(in crate::move_item) fn without(
         let Some(above) = above else { break };
         part = above;
     }
-    out.replace_range(lines_of(text, &import), "");
+    let lines = with_call(text, lines_of(text, &import), edition);
+    out.replace_range(lines, "");
     Some((out, format!("dropped `{before}`")))
+}
+
+/// These lines of an import with the call of a macro around them that has nothing else, when nobody has
+/// written a comment above that: `cfg_net! { use a::B; }`.
+fn with_call(text: &str, lines: Range<usize>, edition: Edition) -> Range<usize> {
+    let (whole, above) = unwrapped(text, edition).with_call(text, lines.clone());
+    match whole == lines || !above.is_empty() {
+        true => lines,
+        false => with_blank(text, whole),
+    }
 }
 
 /// The lines of the import that has a part at `at`, with the remarks on it.
@@ -71,13 +82,17 @@ fn lines_of(text: &str, import: &ast::Use) -> Range<usize> {
     let own = behind_comments(import.syntax());
     let line = line_start(text, own);
     let remark = behind_remark(text, range(import.syntax()).end);
-    let mut end = line_end(text, remark);
+    let end = line_end(text, remark);
     let start = match text[line..own].trim().is_empty() {
         true => line_start(text, above(text, import, end)),
         false => own,
     };
+    with_blank(text, start..end)
+}
+
+/// The same with the blank line below, when two would come together, or one be the first.
+fn with_blank(text: &str, Range { start, mut end }: Range<usize>) -> Range<usize> {
     let line = line_start(text, start);
-    // Two blank lines would come together, or one be the first.
     let is_blank = |it: &str| it.trim().is_empty();
     let is_open = |it: &str| is_blank(it) || it.trim_end().ends_with('{');
     let below = text[end..].split_inclusive('\n').next();
@@ -132,11 +147,20 @@ fn needless_braces(text: &str, before: &str, edition: Edition) -> Option<(Range<
         let is_alone = around
             .chars()
             .all(|it| it.is_whitespace() || "{},".contains(it));
-        // `a::{self}` and `a::{self as b}` say something else than `a`.
+        // `a::{self as b}` says something else than `a`.
         let is_name = !text[inner.clone()].starts_with("self");
         let import = list.syntax().ancestors().find_map(ast::Use::cast)?;
         let whole = behind_comments(import.syntax())..range(import.syntax()).end;
         let is_new = !before.contains(&text[whole]);
+        // `use crate::a::{self};` is `use crate::a;`, and `use serde::{self};` stays as it is.
+        let tree = list.syntax().parent().and_then(ast::UseTree::cast);
+        let path = tree
+            .and_then(|it| it.path())
+            .filter(|it| it.qualifier().is_some());
+        if is_alone && is_new && &text[inner.clone()] == "self" {
+            let start = range(path?.syntax()).end;
+            return Some((start..span.end, String::new()));
+        }
         (is_alone && is_name && is_new).then(|| (span, text[inner].to_string()))
     })
 }

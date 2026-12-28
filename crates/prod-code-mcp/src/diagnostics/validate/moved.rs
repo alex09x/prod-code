@@ -16,23 +16,20 @@
 //! so the text for the check says where it is now. And what leads to an old place still works
 //! there, so it is looked for in the sources.
 
-use ra_ap_syntax::{AstNode, AstToken, Edition, SourceFile, SyntaxToken, T, ast};
 use std::collections::{BTreeSet, HashMap};
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::diagnostics::filter::recount;
 use crate::diagnostics::reexport::display;
 use crate::diagnostics::types::{DiagnosticsReport, DocDiagnostic};
 use crate::move_item::ownership::normalize;
-use crate::move_item::rust_syntax::declarations;
 use crate::tools::symbols::nested_projects::source_files;
+
+use super::leads::{Lead, from_folder, includes, leads, package_of};
 
 #[cfg(test)]
 #[path = "moved_tests.rs"]
 mod tests;
-
-const INCLUDES: [&str; 3] = ["include", "include_str", "include_bytes"];
 
 /// The checkout as it is once a change that moves files is written.
 #[derive(Clone)]
@@ -42,37 +39,6 @@ pub(super) struct Moved {
     texts: HashMap<PathBuf, String>,
     /// The new path of each file that moves, by the one that it has on disk.
     to: HashMap<PathBuf, PathBuf>,
-}
-
-/// A place in a source that leads to a file by its path.
-struct Lead {
-    at: usize,
-    /// How the place says it.
-    what: String,
-    /// The paths that it can mean, from the folder of the source. The first with a file is it.
-    paths: Vec<PathBuf>,
-    /// The paths are from the folder of the package instead, by `env!("CARGO_MANIFEST_DIR")`.
-    is_from_package: bool,
-    /// Where the path stands in an `include` macro.
-    argument: Option<Range<usize>>,
-}
-
-/// The folder of the package that `file` is in, also when that one is not there yet.
-fn package_of(file: &Path) -> Option<&Path> {
-    let mut folders = file.ancestors().skip(1);
-    folders.find(|folder| folder.join("Cargo.toml").is_file())
-}
-
-/// `file` from `folder`, which has to be there, with slashes.
-fn from_folder(folder: &Path, file: &Path) -> String {
-    let (mut up, mut around) = (String::new(), folder);
-    while !file.starts_with(around) {
-        up.push_str("../");
-        around = around.parent().unwrap_or(Path::new(""));
-    }
-    let below = file.strip_prefix(around).unwrap_or(file);
-    let below: Vec<_> = below.iter().map(|part| part.to_string_lossy()).collect();
-    format!("{up}{}", below.join("/"))
 }
 
 /// What the answer to a change that moves files says when [`places_left_behind`] has nothing.
@@ -380,135 +346,5 @@ impl Moved {
             }
         }
         reports
-    }
-}
-
-/// Every place in `text`, the source of a file called `stem`, that leads to another file.
-fn leads(text: &str, stem: &str) -> Vec<Lead> {
-    let mut leads = Vec::new();
-    modules(text, 0..text.len(), &mut Vec::new(), stem, &mut leads);
-    includes(text, &mut leads);
-    leads
-}
-
-/// The modules in `scope` that have a file of their own. `within` are the inline ones around it.
-fn modules(
-    text: &str,
-    scope: Range<usize>,
-    within: &mut Vec<String>,
-    stem: &str,
-    leads: &mut Vec<Lead>,
-) {
-    for module in declarations(text, scope, Edition::CURRENT) {
-        let name = module
-            .name
-            .strip_prefix("r#")
-            .unwrap_or(&module.name)
-            .to_string();
-        if let Some(scope) = module.inline {
-            within.push(name);
-            modules(text, scope, within, stem, leads);
-            within.pop();
-            continue;
-        }
-        // From the folder of a `mod.rs`, or from that of the module beside its file.
-        let inner: PathBuf = within.iter().collect();
-        let folders = [inner.clone(), Path::new(stem).join(&inner)];
-        let what = text[module.span.clone()].trim().to_string();
-        let mut lead = |what: String, paths| {
-            leads.push(Lead {
-                at: module.name_at,
-                what,
-                paths,
-                is_from_package: false,
-                argument: None,
-            });
-        };
-        for path in module.path.iter().chain(&module.cfg_paths) {
-            let paths = match within.is_empty() {
-                true => vec![PathBuf::from(path)],
-                false => folders.iter().map(|folder| folder.join(path)).collect(),
-            };
-            lead(format!("#[path = \"{path}\"] mod {name};"), paths);
-        }
-        if module.path.is_none() {
-            let own = |folder: &PathBuf| {
-                [
-                    folder.join(format!("{name}.rs")),
-                    folder.join(&name).join("mod.rs"),
-                ]
-            };
-            let what = what.lines().last().unwrap_or_default().trim().to_string();
-            lead(what, folders.iter().flat_map(own).collect());
-        }
-    }
-}
-
-fn string_of(token: &SyntaxToken) -> Option<String> {
-    let literal = ast::String::cast(token.clone())?;
-    literal.value().ok().map(|text| text.into_owned())
-}
-
-/// The path in `concat!(env!("CARGO_MANIFEST_DIR"), "/help.txt")`, and how many of the tokens it is.
-fn path_from_package(tokens: &[SyntaxToken]) -> Option<(String, usize)> {
-    const PACKAGE: [&str; 8] = [
-        "concat",
-        "!",
-        "(",
-        "env",
-        "!",
-        "(",
-        "\"CARGO_MANIFEST_DIR\"",
-        ")",
-    ];
-    let texts = tokens.iter().map(|token| token.text()).take(PACKAGE.len());
-    if !texts.eq(PACKAGE) {
-        return None;
-    }
-    let (mut path, mut at) = (String::new(), PACKAGE.len());
-    while tokens.get(at)?.text() == "," {
-        at += 1;
-        // A comma can stand at the end.
-        if let Some(part) = string_of(tokens.get(at)?) {
-            path.push_str(&part);
-            at += 1;
-        }
-    }
-    let is_whole = tokens.get(at)?.text() == ")" && path.starts_with('/');
-    is_whole.then(|| (path.trim_start_matches('/').to_string(), at + 1))
-}
-
-/// `include_str!("help.txt")`, also in the arguments of another macro.
-fn includes(text: &str, leads: &mut Vec<Lead>) {
-    let file = SourceFile::parse(text, Edition::CURRENT).tree();
-    let tokens = file
-        .syntax()
-        .descendants_with_tokens()
-        .filter_map(|part| part.into_token());
-    let tokens: Vec<_> = tokens.filter(|token| !token.kind().is_trivia()).collect();
-    for (at, part) in tokens.windows(4).enumerate() {
-        let is_call = INCLUDES.contains(&part[0].text())
-            && part[1].kind() == T![!]
-            && matches!(part[2].kind(), T!['('] | T!['['] | T!['{']);
-        if !is_call {
-            continue;
-        }
-        let behind = &tokens[at + 3..];
-        let plain = string_of(&part[3]).map(|path| (path, 1));
-        let is_from_package = plain.is_none();
-        let Some((path, count)) = plain.or_else(|| path_from_package(behind)) else {
-            continue;
-        };
-        let argument = Range {
-            start: behind[0].text_range().start().into(),
-            end: usize::from(behind[count - 1].text_range().end()),
-        };
-        leads.push(Lead {
-            at: part[0].text_range().start().into(),
-            what: format!("{}!({})", part[0].text(), &text[argument.clone()]),
-            paths: vec![PathBuf::from(path)],
-            is_from_package,
-            argument: Some(argument),
-        });
     }
 }

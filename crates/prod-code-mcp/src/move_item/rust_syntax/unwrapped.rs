@@ -11,11 +11,11 @@
 //! Items that stand in the call of a macro such as `cfg_if!` or `cfg_net! { pub mod net; }`. They are
 //! items of the module around it, and the syntax tree of the file has only words there.
 
-use super::{behind_comments, parse, range};
+use super::{behind_comments, line_end, line_start, parse, range};
 use crate::move_item::world::{attributes, is_condition, sum};
 use ra_ap_syntax::{AstNode, Edition, SourceFile, SyntaxNode, ast};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -25,6 +25,9 @@ pub(crate) struct Unwrapped {
     pub tree: SourceFile,
     /// The parts that stood in a macro, with the conditions `#[cfg(..)]` that it has for them.
     pub blocks: Rc<Vec<(Range<usize>, Vec<String>)>>,
+    /// The calls of these macros by their starts, each as a whole and between its braces. In the tree
+    /// they get nothing: `cfg_net!{}`.
+    heads: Rc<BTreeMap<usize, [Range<usize>; 2]>>,
 }
 
 /// The texts that were read last. A move looks at each of its files many times.
@@ -42,6 +45,47 @@ impl Unwrapped {
     pub fn conditions_at(&self, at: usize) -> Vec<String> {
         let around = self.blocks.iter().filter(|(it, _)| it.contains(&at));
         around.flat_map(|(_, own)| own.clone()).collect()
+    }
+
+    /// Whether the call has items of the module around it, which stand beside it in the tree.
+    pub fn is_open(&self, call: &ast::MacroCall) -> bool {
+        self.heads.contains_key(&behind_comments(call.syntax()))
+    }
+
+    /// These whole lines of the `text`, with the call of a macro around them that has nothing else,
+    /// `cfg_net! { mod b; }`, and the comments above that.
+    pub fn with_call(&self, text: &str, lines: Range<usize>) -> (Range<usize>, String) {
+        let mut calls: Vec<_> = self.heads.iter().collect();
+        calls.sort_by_key(|(_, [_, inside])| inside.len());
+        let mut found = (lines, String::new());
+        for (start, [whole, inside]) in calls {
+            let own = found.0.clone();
+            let is_around = inside.start <= own.start && own.end <= inside.end;
+            let is_empty = |it: Range<usize>| text[it].trim().is_empty();
+            if is_around && is_empty(inside.start..own.start) && is_empty(own.end..inside.end) {
+                let line = line_start(text, *start);
+                let indent = &text[line..*start];
+                let above = text[whole.start..line.max(whole.start)].lines();
+                let above = above.map(|it| it.strip_prefix(indent).unwrap_or(it));
+                let above: String = above.map(|it| format!("{}\n", it.trim_end())).collect();
+                found.0 = line_start(text, whole.start)..line_end(text, whole.end);
+                found.1.insert_str(0, &above);
+            }
+        }
+        found
+    }
+}
+
+/// Lets the call `cfg_net! {` in the text stay as one that gets nothing. Its brace is at `open`.
+fn close(bytes: &mut [u8], sign: usize, open: usize) {
+    let is_blank = |at: usize| matches!(bytes.get(at), Some(b' ' | b'\t'));
+    let at = match open > sign && is_blank(open - 1) {
+        true => Some(open - 1),
+        false => is_blank(open + 1).then_some(open),
+    };
+    match at {
+        Some(at) => bytes[at..at + 2].copy_from_slice(b"{}"),
+        None => bytes[open] = b';',
     }
 }
 
@@ -65,7 +109,7 @@ pub(crate) fn unwrapped(text: &str, edition: Edition) -> Unwrapped {
 
 fn read(text: &str, edition: Edition) -> Unwrapped {
     let mut tree = parse(text, edition);
-    let mut blocks = Vec::new();
+    let (mut blocks, mut heads) = (Vec::new(), BTreeMap::new());
     let mut plain: Option<Vec<u8>> = None;
     for _ in 0..MOST_DEPTH {
         let mut is_changed = false;
@@ -76,13 +120,22 @@ fn read(text: &str, edition: Edition) -> Unwrapped {
                 continue;
             };
             let whole = behind_comments(call.syntax())..range(call.syntax()).end;
+            let sign = call.excl_token().map(|it| it.text_range().end().into());
+            let inside = call.token_tree().map(|it| range(it.syntax()));
+            let (Some(sign), Some(inside)): (Option<usize>, _) = (sign, inside) else {
+                continue;
+            };
             let bytes = plain.get_or_insert_with(|| text.as_bytes().to_vec());
-            for at in whole {
-                let is_kept = bytes[at] == b'\n' || own.iter().any(|(it, _)| it.contains(&at));
+            let spans = [range(call.syntax()), inside.start + 1..inside.end - 1];
+            heads.insert(whole.start, spans);
+            let span = bytes.iter_mut().enumerate().take(whole.end).skip(sign);
+            for (at, byte) in span {
+                let is_kept = *byte == b'\n' || own.iter().any(|(it, _)| it.contains(&at));
                 if !is_kept {
-                    bytes[at] = b' ';
+                    *byte = b' ';
                 }
             }
+            close(bytes, sign, inside.start);
             blocks.extend(own);
             is_changed = true;
         }
@@ -97,6 +150,7 @@ fn read(text: &str, edition: Edition) -> Unwrapped {
     Unwrapped {
         tree,
         blocks: Rc::new(blocks),
+        heads: Rc::new(heads),
     }
 }
 
@@ -155,7 +209,7 @@ pub(super) const UNKNOWN: &str = "__macro";
 
 /// Whether `#[cfg(..)]` can be written, and is not that of a macro which nobody here knows.
 pub(crate) fn is_known(condition: &str) -> bool {
-    !condition.contains(UNKNOWN)
+    !(condition.starts_with("#[cfg(") && condition.contains(UNKNOWN))
 }
 
 /// `cfg_net!`, which has such a condition.
@@ -240,7 +294,17 @@ mod tests {
             .syntax()
             .descendants()
             .filter_map(ast::Item::cast);
-        let told = items.map(|it| {
+        let (open, items): (Vec<_>, Vec<_>) =
+            items.partition(|it| matches!(it, ast::Item::MacroCall(it) if found.is_open(it)));
+        let open = open.iter().map(|it| it.syntax().text().to_string());
+        let heads = [
+            "cfg_if::cfg_if!{}",
+            "#[cfg(net)]\ncfg_net!{}",
+            "cfg_if!{}",
+            "cfg_g!{}",
+        ];
+        assert_eq!(open.collect::<Vec<_>>(), heads);
+        let told = items.into_iter().map(|it| {
             let start = behind_comments(it.syntax());
             let text = &text[start..range(it.syntax()).end];
             let text: Vec<&str> = text.split_whitespace().collect();
@@ -269,6 +333,17 @@ mod tests {
         assert_eq!(of("#[cfg(cfg_net__macro)]"), "cfg_net!");
         let parts = super::super::parts("cfg_net! { mod a; }", Edition::CURRENT);
         assert_eq!(parts[0].declarations[0].condition.to_string(), "cfg_net!");
+        for text in [
+            "b!{mod a;}\nmod c;",
+            "b!{ mod a; }\nmod c;",
+            "b! {mod a;}\nmod c;",
+        ] {
+            let tree = unwrapped(text, Edition::CURRENT).tree;
+            let own = tree.syntax().children().filter_map(ast::Item::cast);
+            let kinds: Vec<_> = own.map(|it| it.syntax().kind()).collect();
+            use ra_ap_syntax::SyntaxKind::{MACRO_CALL, MODULE};
+            assert_eq!(kinds, [MACRO_CALL, MODULE, MODULE], "{text}");
+        }
         assert!(
             unwrapped("fn a() { b! { fn c() {} } }", Edition::CURRENT)
                 .blocks

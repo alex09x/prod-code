@@ -10,14 +10,14 @@
 
 //! The import that a file gets when it no longer has the item.
 
-use super::occurrences::{ByStar, by_star};
+use super::stars::{ByStar, by_star};
 use super::{Callers, Followed, Texts, User};
 use crate::move_item::item::display;
-use crate::move_item::needs::{Around, Line, Star, with_line_behind, with_lines_in};
-use crate::move_item::rust_syntax::{
-    Condition, condition_of, is_known, is_never, opposite, without_implied,
+use crate::move_item::needs::{
+    Around, Line, Star, is_in_all_modules, with_line_behind, with_lines_in,
 };
-use crate::move_item::world::{By, Place, World, conditions};
+use crate::move_item::rust_syntax::{either, is_known, is_never, opposite, without_implied};
+use crate::move_item::world::{By, MACRO, Place, World, conditions};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -48,34 +48,20 @@ pub(super) fn add(all: &mut Vec<Lack>, lack: Lack) {
     }
 }
 
-/// The conditions of what is there under those of the one or of the other.
-fn either(one: &[String], other: &[String]) -> Vec<String> {
-    let common = one.iter().filter(|it| other.contains(it));
-    let common: Vec<String> = common.cloned().collect();
-    let rest = |all: &[String]| {
-        let own = all.iter().filter(|it| !common.contains(it));
-        condition_of(&own.cloned().collect::<Vec<_>>())
-    };
-    match rest(one).or(&rest(other)) {
-        Condition::True => common,
-        any => {
-            let any = format!("#[cfg({any})]");
-            [common.as_slice(), &[any]].concat()
-        }
-    }
-}
-
 impl Callers<'_> {
     /// The places in a file that use the name alone and do not have the item. An inner module does not
     /// see the names of the outer one.
     pub(super) fn lacks(&self, user: &User, texts: &Texts, is_bare: bool) -> Vec<Lack> {
         let owner = &user.owners[0];
-        let modules = self.modules(&self.before, owner);
+        let modules = self.modules_before(owner);
         let found = self.occurrences(&modules, &self.text(texts, &user.file));
         let after = self.after(texts);
         let places = self.modules(&after, owner);
+        // A star and a macro of the language are two of the same name.
+        let is_double = self.shape.kinds == MACRO && is_in_all_modules(self.name, MACRO);
         let has_it = |place: &Place, star: Option<&ByStar>, kinds: u8, known: &[String]| {
             let mut there = after.lookup(place, self.name, kinds);
+            there.retain(|it| !(is_double && matches!(it.by, By::Star(_))));
             if let Some(it) = star {
                 let own = after
                     .follow(place, &it.parts, it.is_global, kinds)
@@ -134,7 +120,7 @@ impl Callers<'_> {
             seen.insert(key(&lack));
             let after = self.after(texts);
             let path = user.path.as_ref();
-            let Some(path) = path.filter(|it| self.is_open(&after, &lack.place, it)) else {
+            let Some(path) = path.filter(|it| self.is_open(&after, &lack, it)) else {
                 done.problems.push(self.is_closed(user, &after));
                 continue;
             };

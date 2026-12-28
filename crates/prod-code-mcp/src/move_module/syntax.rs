@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::move_item::{ModulePath, parent_module_file};
+use crate::move_item::parent_module_file;
 
 pub fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -25,26 +25,8 @@ pub fn declaration(text: &str, name: &str) -> Option<(usize, usize, String)> {
 
 /// `text` with `block` (a module declaration with its attributes) declared where
 /// [`crate::move_item::declare_module`] would put a bare one.
-pub fn declare_block(text: &str, name: &str, block: &str) -> String {
-    declare_block_in(text, name, block, ra_ap_syntax::Edition::CURRENT)
-}
-
-pub(super) fn declare_block_in(
-    text: &str,
-    name: &str,
-    block: &str,
-    edition: ra_ap_syntax::Edition,
-) -> String {
-    let mut placed = crate::move_item::declare_module_in(text, name, "", edition);
-    if let Some((start, end, _)) =
-        crate::move_item::rust_syntax::declaration_in(&placed, name, edition)
-    {
-        placed.replace_range(start..end, block);
-        if !block.ends_with('\n') {
-            placed.insert(start + block.len(), '\n');
-        }
-    }
-    placed
+pub fn declare_block(text: &str, block: &str) -> String {
+    crate::move_item::declare_lines_in(text, block, ra_ap_syntax::Edition::CURRENT)
 }
 
 /// `text` with every `super::` (as a path's head, not the tail of a longer name) made `head::`.
@@ -104,13 +86,4 @@ pub(crate) fn declaring_file(file: &Path) -> Option<PathBuf> {
 pub(crate) fn files_under(dir: &Path) -> Vec<PathBuf> {
     crate::move_item::ownership::filesystem::files(dir, dir)
         .expect("test fixture must contain only regular files and directories")
-}
-
-pub(crate) fn parent_of(module: &ModulePath) -> ModulePath {
-    let mut segments = module.segments.clone();
-    segments.pop();
-    ModulePath {
-        krate: module.krate.clone(),
-        segments,
-    }
 }

@@ -130,7 +130,7 @@ pub(crate) fn changed_paths(
 
     let output = git_output(root, ["status", "--porcelain=v1", "-z", "-uall"])?;
     let mut dirty = BTreeMap::new();
-    parse_porcelain_status(&output, &mut dirty);
+    parse_porcelain_status(root, &output, &mut dirty);
     let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut expanded_dirty = BTreeMap::new();
     for (path, deleted) in dirty {
@@ -185,7 +185,26 @@ pub(crate) fn parse_name_status(output: &[u8], paths: &mut BTreeMap<String, bool
     }
 }
 
-pub(crate) fn parse_porcelain_status(output: &[u8], paths: &mut BTreeMap<String, bool>) {
+/// Whether a file is gone from the disk, by the two letters of its state: what the index says of the
+/// last commit, and what the disk says of the index. `DA` is one that `git add -N` has brought back
+/// after `git rm`, and that is there.
+fn is_gone(state: &[u8], is_there: impl FnOnce() -> bool) -> bool {
+    match state {
+        // One side of a merge has deleted it and the other one has changed it. The changed one lies on
+        // the disk until somebody decides.
+        b"DU" | b"UD" => !is_there(),
+        [_, b'D'] | b"D " => true,
+        _ => false,
+    }
+}
+
+/// The paths in what `git status --porcelain=v1 -z` prints for the checkout at `root`, each with whether
+/// it is deleted.
+pub(crate) fn parse_porcelain_status(
+    root: &Path,
+    output: &[u8],
+    paths: &mut BTreeMap<String, bool>,
+) {
     let mut fields = output
         .split(|byte| *byte == 0)
         .filter(|field| !field.is_empty());
@@ -204,7 +223,8 @@ pub(crate) fn parse_porcelain_status(output: &[u8], paths: &mut BTreeMap<String,
         if is_nested_repository(&path) {
             continue;
         }
-        paths.insert(path, status.contains(&b'D'));
+        let is_deleted = is_gone(status, || root.join(&path).symlink_metadata().is_ok());
+        paths.insert(path, is_deleted);
     }
 }
 
@@ -281,7 +301,7 @@ pub(crate) fn collect_git_dirty_files(root: &Path, use_cache: bool) -> Result<Ve
     // `-z`: without it git quotes and escapes unusual names (`"a b.rs"`, `"\303\251.rs"`), and
     // a name containing ` -> ` read as a rename deleted another path. A copy keeps its source.
     let mut statuses = BTreeMap::new();
-    parse_porcelain_status(&output.stdout, &mut statuses);
+    parse_porcelain_status(root, &output.stdout, &mut statuses);
     let sync_include = SyncInclude::load(root);
     let mut deltas = Vec::new();
     let mut cache = if use_cache {

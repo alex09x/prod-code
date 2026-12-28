@@ -12,6 +12,7 @@
 //! files as they are before a move or after it.
 
 mod around;
+mod bodies;
 mod calls;
 mod distinct;
 mod inside;
@@ -24,7 +25,7 @@ mod solver;
 mod target;
 
 use super::ownership::{Graph, Owner};
-use macros::Body;
+pub(super) use bodies::Body;
 pub(super) use macros::InMacro;
 pub(super) use path::parts;
 use ra_ap_syntax::Edition;
@@ -250,8 +251,10 @@ impl<'w> World<'w> {
 
     fn parsed(&self, whole: &Owner) -> Option<Arc<File>> {
         let text = self.text(&whole.file)?;
+        let mut scopes = scopes(&text, &whole.module.segments, whole.edition);
+        self.graph.tell(&whole.identity, &mut scopes);
         Some(Arc::new(File {
-            scopes: scopes(&text, &whole.module.segments, whole.edition),
+            scopes,
             owner: whole.clone(),
             edition: whole.edition,
             text,

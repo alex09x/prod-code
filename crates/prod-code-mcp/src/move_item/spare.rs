@@ -50,14 +50,47 @@ pub(super) struct Import<'i> {
 }
 
 impl Import<'_> {
+    /// The import as it was before the move, with its module. One of what has moved had another path. The
+    /// second world has the files as the move leaves them.
+    pub fn old(&self, plan: &ItemPlan, (before, after): (&World, &World)) -> Option<(Place, Use)> {
+        let file = plan.was_at(self.file);
+        let module = plan.was_module(self.file, self.module);
+        let was = Import {
+            file,
+            module: &module,
+            ..*self
+        };
+        let place = was.place(before)?;
+        let uses = &place.scope().uses;
+        let same = |it: &&Use| it.parts == self.one.parts && it.local == self.one.local;
+        let one = uses.iter().find(same).or_else(|| match &self.one.local {
+            Some(name) => uses.iter().find(|it| it.local.as_ref() == Some(name)),
+            None => {
+                let is = self.place(after)?;
+                let stars = is.scope().uses.iter().filter(|it| it.local.is_none());
+                let stars: Vec<&Use> = stars.collect();
+                let start = self.one.leaf.start;
+                let index = stars.iter().position(|it| it.leaf.start == start)?;
+                let old: Vec<&Use> = uses.iter().filter(|it| it.local.is_none()).collect();
+                old.get(index).copied().filter(|_| old.len() == stars.len())
+            }
+        });
+        let one = one?.clone();
+        Some((place, one))
+    }
+
     /// The code that went by it before the move. `None` when it was not there.
-    pub fn needs_before(&self, plan: &ItemPlan, before: &World) -> Option<Vec<Need>> {
-        let place = self.place(before)?;
-        let mut uses = place.scope().uses.iter();
-        let one = uses.find(|it| it.parts == self.one.parts && it.local == self.one.local)?;
-        let own = Import { one, ..*self };
+    pub fn needs_before(&self, plan: &ItemPlan, worlds: (&World, &World)) -> Option<Vec<Need>> {
+        let (place, one) = self.old(plan, worlds)?;
+        let before = worlds.0;
+        let own = Import {
+            file: plan.was_at(self.file),
+            module: place.module(),
+            one: &one,
+            ..*self
+        };
         let (text, _) = without(&place.file.text, one.leaf.start, place.file.edition)?;
-        let texts = Texts::from([(self.file.to_path_buf(), text)]);
+        let texts = Texts::from([(own.file.to_path_buf(), text)]);
         let after = World::new(&plan.graph, texts, &[]);
         Some(own.needs(before, &after, before))
     }
@@ -200,7 +233,7 @@ impl Import<'_> {
         if needs.is_empty() || !needs.iter().all(is_inner) {
             return None;
         }
-        let world = |texts: &Texts| World::new(&plan.graph, texts.clone(), &plan.added);
+        let world = |texts: &Texts| plan.after(texts);
         let without = world(texts);
         let is_outer = |it: &&Need| {
             let mut others = needs.iter().map(|it| &it.module);

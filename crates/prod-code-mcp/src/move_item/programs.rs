@@ -132,7 +132,7 @@ pub(crate) fn programs(root: &Path, declared: &Place, name: &str) -> Programs {
                         let module = it.module.segments.iter().map(|it| format!("::{it}"));
                         let path = format!("{krate} crate{}::{name}", module.collect::<String>());
                         // A module, and a macro that `#[macro_export]` puts into the root.
-                        [format!("{path}::"), format!("{krate} crate::{name}"), path]
+                        [format!("{path}::"), format!("{krate} crate::{name}!"), path]
                     });
                     let mut keys: BTreeSet<String> = keys.collect();
                     // No module has what stands in the included file, and the including one does.
@@ -142,6 +142,7 @@ pub(crate) fn programs(root: &Path, declared: &Place, name: &str) -> Programs {
                     let wanted = Wanted {
                         name: self::last(&name),
                         is_constant: *is_constant,
+                        functions: Vec::new(),
                         keys,
                     };
                     let (own, others) = occurrences(&world, (&text, &modules), &wanted);

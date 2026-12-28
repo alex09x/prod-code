@@ -23,12 +23,15 @@ pub(in crate::move_item) struct Path {
 
 impl Path {
     pub fn new(parts: &[String], is_global: bool, within: &[String], edition: Edition) -> Self {
-        let supers = parts.iter().take_while(|it| *it == "super").count();
         let first = parts.first().map(String::as_str);
+        // `self::super::a` is `super::a`.
+        let own = usize::from(first == Some("self"));
+        let supers = parts.iter().skip(own).take_while(|it| *it == "super");
+        let supers = supers.count();
         let is_old = edition == Edition::Edition2015;
         let (above, rest) = match first {
             Some("crate") => (0, 1),
-            Some("self") => (within.len(), 1),
+            Some("self") => (within.len().saturating_sub(supers), 1 + supers),
             Some("super") => (within.len().saturating_sub(supers), supers),
             // It goes from the crate on, as all did in the first edition.
             _ if is_old => (0, 0),

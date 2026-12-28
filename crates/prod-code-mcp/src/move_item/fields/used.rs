@@ -62,6 +62,7 @@ pub(super) fn used(world: &World, modules: &[Place], of: &Struct) -> Uses {
     let wanted = Wanted {
         name: of.name,
         is_constant: true,
+        functions: Vec::new(),
         keys: of.keys.clone(),
     };
     let places = occurrences(world, (text, modules), &wanted).0;
@@ -78,7 +79,10 @@ pub(super) fn used(world: &World, modules: &[Place], of: &Struct) -> Uses {
             attributes.map(|it| it.syntax().text().to_string())
         });
         is_unseen
-            || view.conditions_at(at).iter().any(is_for_others)
+            || world
+                .told(top.krate(), view.conditions_at(at))
+                .iter()
+                .any(is_for_others)
             || around.any(|it| is_for_others(&it))
     };
     let mut add =

@@ -13,12 +13,17 @@
 use super::super::world::Use;
 
 /// The text with one blank between its words.
-pub(super) fn compact(text: &str) -> String {
+fn compact(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Whether the compiler names the part of an import: `HashSet`, `io::Read`, or its whole path.
-pub(super) fn is_told(text: &str, one: &Use, told: &[String]) -> bool {
+/// Whether the `message` of the compiler names the part of an import: `HashSet`, `io::Read`, or its whole
+/// path.
+pub(super) fn is_told(text: &str, one: &Use, message: &str) -> bool {
+    if message.starts_with("glob import doesn't reexport anything") && one.local.is_none() {
+        return true;
+    }
+    let told: Vec<String> = message.split('`').skip(1).step_by(2).map(compact).collect();
     // It writes both `Read as _` and `io::Read` for one.
     let plain = |it: &str| it.trim_end_matches(" as _").to_string();
     let leaf = plain(&compact(&text[one.leaf.clone()]));

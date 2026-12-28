@@ -12,8 +12,7 @@
 
 use super::{Callers, Texts};
 use crate::move_item::ownership::Owner;
-use crate::move_item::world::{Place, World};
-use std::collections::BTreeSet;
+use crate::move_item::world::{By, Found, Place, World};
 
 impl Callers<'_> {
     /// Whether other crates could name the item, and no path leads them to it any more.
@@ -65,16 +64,18 @@ impl Callers<'_> {
                 return false;
             }
             self.modules(&self.before, owner).iter().any(|place| {
-                let mut uses = place.scope().uses.iter();
-                let has_star = uses.any(|it| it.local.is_none() && it.is_public());
-                let shown = |world: &World, place: &Place, keys: &BTreeSet<String>| {
-                    let found = world.shown(place, self.name);
-                    found.iter().any(|it| keys.contains(&it.target.key()))
+                let is_by_star = |it: &Found| match it.by {
+                    By::Star(index) => place.scope().uses[index].is_public(),
+                    _ => false,
+                };
+                let shown = self.before.shown(place, self.name);
+                let mut shown = shown.iter().filter(|it| is_by_star(it));
+                let has_it = |it: &Place| {
+                    let found = after.shown(it, self.name);
+                    found.iter().any(|it| is.contains(&it.target.key()))
                 };
                 let now = after.places(&owner.identity, place.module());
-                has_star
-                    && shown(&self.before, place, &was)
-                    && !now.iter().any(|it| shown(&after, it, &is))
+                shown.any(|it| was.contains(&it.target.key())) && !now.iter().any(has_it)
             })
         })
     }
