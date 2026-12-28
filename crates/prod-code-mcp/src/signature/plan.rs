@@ -83,8 +83,15 @@ pub fn format_list(old_inner: &str, receiver: Option<&str>, params: &[String]) -
     let mut out = String::from("\n");
     for p in &all {
         out.push_str(&indent);
-        out.push_str(p.trim());
-        out.push_str(",\n");
+        if let Some((param, comment)) = p.trim().split_once(" //") {
+            out.push_str(param);
+            out.push_str(", //");
+            out.push_str(comment);
+            out.push('\n');
+        } else {
+            out.push_str(p.trim());
+            out.push_str(",\n");
+        }
     }
     out.push_str(&closing);
     out

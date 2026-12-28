@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Changed
+- Rust `code_change_signature` can edit a trait method and its implementations together. Select the trait or an implementation. Each declaration keeps its own parameter names and receiver. The tool checks Cargo targets for missed calls, including calls inside assertions. It refuses to write when it cannot verify an implementation or finds documentation calls that need manual edits.
+- Rust signature changes now read parameter lists and call arguments from syntax trees. Commas inside closures, nested function bounds and trailing parameter comments no longer split a list in the wrong place.
 - `code_move` resolves Rust references across all crates in the checkout, including imports, glob imports, preludes, re-exports and macros behind `#[cfg]`. In a sample of 569 item moves across 43 published crates, v0.9.0 applied 229 moves. Of those, 26 broke a build and 103 introduced warnings. The new version applied 513 moves without new build failures or warnings.
 - `code_move_module` uses the same Rust syntax trees as `code_move`. In a sample of 495 module moves across 43 published crates, v0.9.0 applied 65 moves. Ten broke a build or test and four introduced warnings. The new planner applied 282 moves with matching build and test results. It refused the other 213, including 168 where the destination was missing from some builds that used the module.
 - A refactoring in Rust is checked faster. All changed files of a crate are compiled at once, and the state before the change only when the result has errors. Moving a private helper of prod-code itself to a new file takes 30 s, and took 56 s.

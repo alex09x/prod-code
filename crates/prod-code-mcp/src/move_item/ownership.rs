@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! Occurrence-specific Cargo/module ownership used exclusively by Rust moves.
+//! Cargo target and module ownership for Rust moves and trait signatures.
 
 mod apart;
 mod destinations;

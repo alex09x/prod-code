@@ -16,12 +16,13 @@ use std::path::{Path, PathBuf};
 use crate::signature::bounded::structural_replace_bounded;
 use crate::signature::effects::ensure_reorder_is_safe;
 use crate::signature::modifiers::{
-    check_dropped_parameters, in_async_fn, with_async, with_return_type, with_visibility,
+    awaited, check_dropped_parameters, with_async, with_return_type, with_visibility,
 };
 use crate::signature::parse::{offset_of, param_span, parse_declared};
 use crate::signature::plan::{call_site_rule, format_list, plan, reorders_to_itself};
 use crate::signature::references::{locate_declaration, references, whole_file_edit};
 use crate::signature::rewrite::{apply_fallback_rewrites, attribute};
+use crate::signature::twins::{List, Twins, without_receiver};
 use crate::signature::types::{Modifiers, Param, Plan, SignatureChange};
 use crate::signature::unchecked::validate_bounded;
 use crate::signature::util::{display, error_lines, normalize, read_caller};
@@ -69,6 +70,17 @@ pub async fn change_with(
     apply: bool,
     force: bool,
 ) -> Result<SignatureChange> {
+    let request = &without_receiver((file, line, col), request)?;
+    if file.extension().is_some_and(|it| it == "rs") {
+        let at = (file, line, col);
+        let found = super::twins::of_trait((remote, root), at, request).await?;
+        if let Some(((file, line, col), request)) = found {
+            return Box::pin(change_with(
+                remote, root, &file, line, col, &request, modifiers, apply, force,
+            ))
+            .await;
+        }
+    }
     if super::borrow::requested(request) {
         let at = (file, line, col);
         return super::borrow::change(remote, root, at, request, modifiers, apply).await;
@@ -143,9 +155,21 @@ pub async fn change_with(
     // Every reference to the function, asked once and before anything is rewritten: the
     // effects check, the `.await`s and the reconciliation all stand on it. A question that
     // fails stops the change, forced or not — an empty list would read as "no callers".
-    let refs = references(remote, root, file, line, col)
+    let mut refs = references(remote, root, file, line, col)
         .await
         .with_context(|| format!("cannot list the references to `{name}`; nothing was written"))?;
+    // The method of a trait has a declaration in each `impl`, and these are no calls.
+    let twins = Twins::of((remote, root), (file, &text), &name, offset, &mut refs).await?;
+    let added = request.iter().filter_map(|it| match it {
+        Param::Add { name, ty, .. } => Some(format!("{name}: {ty}")),
+        Param::Keep(_) | Param::Borrow(_) => None,
+    });
+    let list = List {
+        args: &args,
+        adds: added.collect(),
+        count: declared.len(),
+    };
+    twins.check_dropped((remote, root), &list, force).await?;
 
     // What the call sites will do, not only how they are written. `force` writes a change that
     // does not compile, which the author then sees; it does not write one that compiles and
@@ -205,40 +229,7 @@ pub async fn change_with(
     let mut not_async = Vec::new();
     if let Some(want) = async_wanted {
         asyncness_change = Some((was_async, want));
-        let mut edits: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
-        for (path, rl, rc) in &refs {
-            let t = match rewritten.get(path) {
-                Some(t) => t.clone(),
-                None => read_caller(path)?,
-            };
-            let Some(end) = offset_of(&t, *rl, *rc)
-                .and_then(|at| param_span(&t, at))
-                .map(|(_, _, close)| close + 1)
-            else {
-                continue; // not a call: the function used as a value
-            };
-            if want != t[end..].starts_with(".await") {
-                edits.entry(path.clone()).or_default().push(end);
-                if want && !in_async_fn(&t, end) {
-                    not_async.push(format!("{}:{rl}:{rc}", display(root, path)));
-                }
-            }
-        }
-        for (path, mut ends) in edits {
-            let mut t = match rewritten.get(&path) {
-                Some(t) => t.clone(),
-                None => read_caller(&path)?,
-            };
-            ends.sort_unstable();
-            for end in ends.into_iter().rev() {
-                if want {
-                    t.insert_str(end, ".await");
-                } else {
-                    t.replace_range(end..end + ".await".len(), "");
-                }
-            }
-            rewritten.insert(path, t);
-        }
+        not_async = awaited(root, &refs, want, &mut rewritten)?;
     }
 
     // Reconcile what the analyzer knows is a reference against what the rewrite of the calls
@@ -283,7 +274,8 @@ pub async fn change_with(
         // Not at its old line and column: a call site above it may have come back from the
         // rewrite on fewer lines than it went in with (#58). The declaration itself is not a
         // call and the rewrite never touches it, so its own text is still there to find.
-        locate_declaration(&base, &name, &old_inner).with_context(|| {
+        let there = locate_declaration(&base, &name, &old_inner);
+        twins.own_list(&base).or(there).with_context(|| {
             format!(
                 "`{name}`'s call sites were rewritten, but its declaration `fn {name}({})` is no \
                  longer in {} exactly once — a rewrite in the same file changed it or duplicated \
@@ -332,6 +324,8 @@ pub async fn change_with(
         decl_text = with_async(&decl_text, fn_at, want);
     }
     rewritten.insert(file.to_path_buf(), decl_text);
+    let others = (modifiers.returns.as_deref(), async_wanted);
+    twins.change(&mut rewritten, &list, others)?;
 
     // The whole change judged together: the declaration and the call sites in one overlay.
     let edits: Vec<(PathBuf, String)> = rewritten

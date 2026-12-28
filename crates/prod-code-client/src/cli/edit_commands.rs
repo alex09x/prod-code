@@ -224,7 +224,9 @@ pub enum EditCommands {
     /// method.
     ///
     /// Rust: refuses changes to argument evaluation or destruction order (including possible
-    /// Deref coercions).
+    /// Deref coercions). Select a trait method at its declaration or an implementation.
+    /// Each implementation keeps its own parameter names and receiver. Unresolved calls,
+    /// conditional implementations and documentation calls can block a write.
     ///
     /// Go (a `.go` file, through gopls v0.23.0): a permutation of the named parameters of a
     /// declared function or method, optionally omitting unused parameters. Grouped parameters
