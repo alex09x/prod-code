@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.1
+
 ### Changed
 - Rust `code_change_signature` can edit a trait method and its implementations together. Select the trait or an implementation. Each declaration keeps its own parameter names and receiver. The tool checks Cargo targets for missed calls, including calls inside assertions. It refuses to write when it cannot verify an implementation or finds documentation calls that need manual edits.
 - Rust signature changes now read parameter lists and call arguments from syntax trees. Commas inside closures, nested function bounds and trailing parameter comments no longer split a list in the wrong place.
