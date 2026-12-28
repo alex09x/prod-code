@@ -200,6 +200,9 @@ impl GenericLspEngine {
             Err(error) => return Err(error),
         };
         if let Some(err) = answer.get("error") {
+            if let Some(why) = Self::why_not_indexed(err) {
+                anyhow::bail!("ridx has no diagnostics for version {version} of {uri}: {why}");
+            }
             let mut why = String::new();
             if err["data"]["detail"] == "notInAnyCrate" {
                 let more = self.why_in_no_crate(uri).await;

@@ -9,8 +9,8 @@
 # a gateway starts the ridx installed on its node, which is updated without a prod-code release.
 set -euo pipefail
 : "${RUNNER_TEMP:?}"
-version=0.6.0
-checksum=975a0bf1b8df6387b765ccde8c24c8cb1d5b8bd95acebd8087e8589921f1d204
+version=0.6.1
+checksum=abf29c41d2276a294f8791c12615526f4f873cdb800306869adc9c66b3153f17
 bin="$RUNNER_TEMP/test-language-tools/bin"
 mkdir -p "$bin"
 if test -x "$bin/ridx-driver" && test -x "$bin/ridx" &&

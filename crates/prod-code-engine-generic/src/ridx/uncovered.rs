@@ -70,6 +70,19 @@ impl GenericLspEngine {
         }
     }
 
+    /// The same in the words of the server, which has refused the pull with `error`. ridx names the
+    /// targets there since 0.6.1.
+    pub(super) fn why_not_indexed(error: &Value) -> Option<String> {
+        if error["data"]["detail"] != "notIndexed" {
+            return None;
+        }
+        let missing = coverage::describe(&error["data"]["targets"]);
+        let targets = missing.map_or("a target that it needs".to_string(), |it| it.targets);
+        Some(format!(
+            "the index has no data for {targets}, and the compiler does not get to this file"
+        ))
+    }
+
     /// Why the compiler does not get to `uri`, or to another text that is open.
     async fn unreached(&self, status: &Value, uri: &str) -> Option<String> {
         if let Some(own) = self.missing_target(status, uri) {
