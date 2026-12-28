@@ -229,6 +229,9 @@ pub fn split_arguments(text: &str, open: usize) -> Option<Vec<String>> {
 }
 
 pub(crate) fn split_argument_ranges(text: &str, open: usize) -> Option<Vec<Range<usize>>> {
+    if let Some(ranges) = super::syntax::arguments(text, open) {
+        return Some(ranges);
+    }
     let s = text.as_bytes();
     let mut args = Vec::new();
     let (mut depth, mut angle) = (0i32, 0i32);

@@ -9,13 +9,14 @@
  */
 
 use anyhow::{Context, Result};
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::signature::parse::{is_ident, split_at_top_level};
+use crate::signature::parse::{is_ident, offset_of, param_span, split_at_top_level};
 use crate::signature::references::references;
-use crate::signature::types::Declared;
-use crate::signature::util::{display, position_at};
+use crate::signature::types::{Declared, Reference};
+use crate::signature::util::{display, position_at, read_caller};
 
 /// The declared return type of the function whose parameter list closes at `close` (`()` when it
 /// declares none), and `header` with it replaced by `returns`.
@@ -71,6 +72,52 @@ pub fn with_visibility(text: &str, name_at: usize, visibility: &str) -> Option<(
     let mut out = text.to_string();
     out.replace_range(indent_end..fn_kw, &new_head);
     Some((was, out))
+}
+
+/// Gives each call among `refs` its `.await`, or takes it away. The answer has the calls that stand in no
+/// `async fn`.
+pub(super) fn awaited(
+    root: &Path,
+    refs: &[Reference],
+    want: bool,
+    rewritten: &mut BTreeMap<PathBuf, String>,
+) -> Result<Vec<String>> {
+    let mut not_async = Vec::new();
+    let mut edits: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
+    for (path, rl, rc) in refs {
+        let t = match rewritten.get(path) {
+            Some(t) => t.clone(),
+            None => read_caller(path)?,
+        };
+        let Some(end) = offset_of(&t, *rl, *rc)
+            .and_then(|at| param_span(&t, at))
+            .map(|(_, _, close)| close + 1)
+        else {
+            continue; // not a call: the function used as a value
+        };
+        if want != t[end..].starts_with(".await") {
+            edits.entry(path.clone()).or_default().push(end);
+            if want && !in_async_fn(&t, end) {
+                not_async.push(format!("{}:{rl}:{rc}", display(root, path)));
+            }
+        }
+    }
+    for (path, mut ends) in edits {
+        let mut t = match rewritten.get(&path) {
+            Some(t) => t.clone(),
+            None => read_caller(&path)?,
+        };
+        ends.sort_unstable();
+        for end in ends.into_iter().rev() {
+            if want {
+                t.insert_str(end, ".await");
+            } else {
+                t.replace_range(end..end + ".await".len(), "");
+            }
+        }
+        rewritten.insert(path, t);
+    }
+    Ok(not_async)
 }
 
 /// `text` with `async` put in front of the `fn` at `fn_at` (before `unsafe`, which comes after

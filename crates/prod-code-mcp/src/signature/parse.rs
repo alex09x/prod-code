@@ -20,6 +20,10 @@ use crate::signature::types::{Declared, Param};
 pub fn parse_param(spec: &str) -> Result<Param> {
     let spec = spec.trim();
     anyhow::ensure!(!spec.is_empty(), "empty parameter");
+    // The receiver can be listed as it is declared.
+    if matches!(spec, "&mut self" | "mut self") {
+        return Ok(Param::Keep(spec.to_string()));
+    }
     if let Some(name) = spec.strip_prefix('&').map(str::trim_start) {
         anyhow::ensure!(
             !name.starts_with("mut ") && !name.starts_with('&'),
@@ -153,6 +157,9 @@ pub fn offset_of(text: &str, line: u32, col: u32) -> Option<usize> {
 /// The span between the parentheses of the parameter list of the function whose name starts at
 /// `name_offset`, and the name itself.
 pub fn param_span(text: &str, name_offset: usize) -> Option<(String, usize, usize)> {
+    if let Some(found) = super::syntax::span(text, name_offset) {
+        return Some(found);
+    }
     let rest = text.get(name_offset..)?;
     let name: String = rest
         .chars()
@@ -355,6 +362,9 @@ fn name_parts(list: &str) -> Vec<std::ops::Range<usize>> {
 
 /// The receiver (`&self` and friends, kept verbatim) and the parameters of a parameter list.
 pub fn parse_declared(list: &str) -> (Option<String>, Vec<Declared>) {
+    if let Some(params) = super::syntax::declared(list) {
+        return params;
+    }
     let mut receiver = None;
     let mut params = Vec::new();
     for raw in split_params(list) {
