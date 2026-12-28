@@ -9,6 +9,33 @@
  */
 
 use super::*;
+
+#[test]
+fn slow_lookup_reports_and_stops_when_the_guard_drops() {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    let (tx, rx) = channel();
+    let first = Duration::from_millis(5);
+    let stop = report_until_done(first, move |elapsed| tx.send(elapsed).unwrap());
+    assert!(rx.recv_timeout(Duration::from_secs(3)).unwrap() >= first);
+    drop(stop);
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(3)),
+        Err(RecvTimeoutError::Disconnected)
+    );
+}
+
+#[test]
+fn quick_lookup_does_not_report() {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    let (tx, rx) = channel();
+    drop(report_until_done(Duration::from_secs(10), move |_| {
+        tx.send(()).unwrap()
+    }));
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(3)),
+        Err(RecvTimeoutError::Disconnected)
+    );
+}
 #[test]
 fn disabled_timing_does_not_record_phases() {
     let now = std::time::Instant::now();

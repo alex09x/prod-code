@@ -38,19 +38,23 @@ pub async fn dispatch_query(cmd: Commands, cx: &DispatchContext<'_>) -> Result<(
             body,
             no_body,
         } => {
-            let show_body = body || !no_body;
-            if !symbol.is_empty() {
-                let mut args = symbols_args(&symbol, file);
-                args["body"] = serde_json::json!(show_body);
-                run_tool(cx.remote, "code_definition", args).await
-            } else if show_body {
-                let mut args = file_pos_json(file, line, col)?;
-                args["body"] = serde_json::json!(true);
-                run_tool(cx.remote, "code_definition", args).await
-            } else {
-                let (file, line, col) = position(file, line, col)?;
-                run_definition(cx.remote, &file, line, col).await
-            }
+            let progress = prod_code_mcp::sync::types::SyncStageTracker::new();
+            let lookup = async {
+                let show_body = body || !no_body;
+                if !symbol.is_empty() {
+                    let mut args = symbols_args(&symbol, file);
+                    args["body"] = serde_json::json!(show_body);
+                    run_tool(cx.remote, "code_definition", args).await
+                } else if show_body {
+                    let mut args = file_pos_json(file, line, col)?;
+                    args["body"] = serde_json::json!(true);
+                    run_tool(cx.remote, "code_definition", args).await
+                } else {
+                    let (file, line, col) = position(file, line, col)?;
+                    run_definition(cx.remote, &file, line, col).await
+                }
+            };
+            crate::timing::definition(progress, lookup).await
         }
         Commands::Hover {
             file,
