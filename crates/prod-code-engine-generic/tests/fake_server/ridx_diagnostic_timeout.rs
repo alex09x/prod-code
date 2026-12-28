@@ -131,3 +131,31 @@ async fn a_target_behind_a_broken_crate_is_not_waited_for() {
     let of_library = ask("src/a.rs", 4).await;
     assert!(of_library.contains("Timeout waiting"), "{of_library}");
 }
+
+/// ridx 0.6.1 says so itself, and at once. The check of a refactoring goes by these words: the file is
+/// named as not checked, and the change is not refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pull_for_a_target_without_an_index_is_told_with_the_target() {
+    let (dir, script) = workspace();
+    let uri = format!("file://{}/a.rs", dir.path().display());
+    let methods = json!({"ridx/status": 2, "textDocument/diagnostic": 1});
+    let mut config = ridx_config(&script, methods);
+    let targets = json!([{ "package": "shop", "target": "t", "kind": "test", "tests": false,
+        "reason": "dependency", "needs": ["shop"] }]);
+    let refused = json!({ "error": { "code": -32803, "message": "no diagnostics", "data": {
+        "reason": "diagnosticsUnavailable", "detail": "notIndexed", "version": 1,
+        "targets": targets } } });
+    config
+        .env
+        .insert("FAKE_RESPONSE".into(), refused.to_string());
+    let engine = GenericLspEngine::spawn(dir.path(), config).await.unwrap();
+    open_late_clean(&engine, &uri).await;
+    let answer = engine
+        .ridx_diagnostics_within(&uri, Duration::from_secs(90))
+        .await;
+    let error = answer.expect("versioned Rust diagnostics");
+    let error = format!("{:#}", error.expect_err("no diagnostics"));
+    let why = "the index has no data for the test `t` of shop (shop does not compile), and the \
+               compiler does not get to this file";
+    assert!(error.ends_with(why), "{error}");
+}

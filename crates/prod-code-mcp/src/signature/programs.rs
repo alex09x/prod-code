@@ -9,7 +9,8 @@
  */
 
 //! A Rust file that several programs compile, such as `tests/common/mod.rs`. Asked at a
-//! declaration there, Rust Intelligence up to 0.6.0 answers for one of the programs.
+//! declaration there, Rust Intelligence up to 0.6.0 answers for one of the programs. Later versions
+//! answer for those that the index has, and none knows the uses in a program that does not compile.
 
 use serde_json::{Value, json};
 use std::collections::BTreeSet;

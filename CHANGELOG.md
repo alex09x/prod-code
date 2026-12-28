@@ -26,7 +26,7 @@
 - Rust moves recognize configuration wrappers such as `cfg_net!` at the source and destination. Moving an item out of a wrapper preserves its configuration. The planner refuses to extract an item if the wrapper transforms it.
 - Sync keeps files restored with `git add -N` and files still present after a modify/delete conflict. Previously the build node treated them as deleted.
 - In a file of more than about 1,400 lines, errors that it had before no longer count as new ones of a refactoring.
-- A refactoring that changes a test of a crate whose library has an error no longer waits for a check that cannot come. It took 110 s and was refused. Now it is written after 7 s, and the answer names the test as not checked.
+- A refactoring that changes a test of a crate whose library has an error no longer waits for a check that cannot come. It took 110 s and was refused. Now it is written after 7 s, or after 2 s with Rust Intelligence 0.6.1, and the answer names the test as not checked.
 - `port::parse` means the function in the module `port`, and `Port::parse` the method. A plain name in `code_move` means the item at the top of the file before a method or a test of the same name, and `prod-code move --line N` picks one of several.
 - `prod-code grep`, `search --path` and `outline` take a path from the current folder on, as well as from the root of the checkout.
 - The gateway raises its limit of open files to 65,536, or as far as the system lets it. With the 1,024 that a user service on Linux starts with, a node with about 330 language servers could not start a command: "failed to start bash: Too many open files".

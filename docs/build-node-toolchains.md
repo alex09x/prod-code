@@ -10,8 +10,8 @@ For modules included through `#[path]`, use Rust Intelligence with
 [the external module fix](https://github.com/alex09x/rust-intelligence/pull/33).
 The 0.3.27 release can miss a new file when the parent declaration arrives
 in an earlier sync. The [CI installer](../scripts/ci/install-ridx.sh) uses
-[Rust Intelligence 0.6.0](https://github.com/alex09x/rust-intelligence/releases/tag/v0.6.0).
-Check that `ridx --version` reports commit `c24dc3e5` for that release.
+[Rust Intelligence 0.6.1](https://github.com/alex09x/rust-intelligence/releases/tag/v0.6.1).
+Check that `ridx --version` reports commit `eab50862` for that release.
 Install the matching `ridx-driver` beside it. Both are built with Rust 1.100.0, so the node needs
 that toolchain with the `rust-src` component, from which the driver makes the index of the standard
 library. The gateway puts the service user's tool directories first, so check for an older
