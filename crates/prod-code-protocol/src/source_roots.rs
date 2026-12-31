@@ -12,6 +12,26 @@
 //! hands to clients besides its workspace copies. One list for the gateway, which reads a file
 //! there, and for a client, which asks the node to search a directory there.
 
+/// Directories no project's sources live in: dependencies, build output, virtual environments.
+pub const SKIPPED_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    ".git",
+    "build",
+    "dist",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".build",
+    "vendor",
+    "Pods",
+    "DerivedData",
+    "test-fixtures",
+];
+
+/// How far below a directory a search of its sources looks.
+pub const MAX_SEARCH_DEPTH: usize = 10;
+
 /// Toolchain and dependency caches, relative to the home directory of the gateway's user.
 pub const HOME_SOURCE_ROOTS: [&str; 24] = [
     ".cargo/registry",

@@ -248,7 +248,8 @@ impl SharedWorkspace {
         {
             return false;
         }
-        true
+        let engine = self.generic_engine.as_ref();
+        !engine.is_some_and(|it| it.has_other_projects())
     }
 
     /// Whether Rust Intelligence builds this workspace's index. It ends the build when it is

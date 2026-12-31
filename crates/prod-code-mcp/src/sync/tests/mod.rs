@@ -18,4 +18,5 @@ mod membership_and_relevance;
 mod non_git_language_sources;
 mod project_root_regression;
 mod scan;
+mod shared_rust_files;
 mod watermark_and_state;

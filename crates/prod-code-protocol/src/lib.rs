@@ -18,6 +18,7 @@ pub mod negotiation;
 pub mod path;
 pub mod readiness;
 pub mod rust_runner;
+pub mod shared_rust;
 pub mod source_roots;
 pub mod tls;
 pub mod transport;

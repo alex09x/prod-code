@@ -142,6 +142,9 @@ while True:
             threading.Timer(float(os.environ["FAKE_LISTING"]), end_listing).start()
     if method == "initialize":
         INITIALIZE_COUNT += 1
+        if os.environ.get("FAKE_INITIALIZE_FILE"):
+            with open(os.environ["FAKE_INITIALIZE_FILE"], "w") as initialize_file:
+                json.dump(message["params"], initialize_file)
         configured = os.environ.get("FAKE_INITIALIZE_RESPONSE")
         if INITIALIZE_COUNT > 1:
             configured = os.environ.get("FAKE_INITIALIZE_AFTER_FIRST", configured)
@@ -3466,6 +3469,8 @@ mod ridx_missing_targets;
 
 #[path = "fake_server/ridx_early_answers.rs"]
 mod ridx_early_answers;
+#[path = "fake_server/ridx_shared_projects.rs"]
+mod ridx_shared_projects;
 
 /// The command of a server that prod-code takes for Rust Intelligence by its name.
 fn started_as_ridx(dir: &Path) -> String {

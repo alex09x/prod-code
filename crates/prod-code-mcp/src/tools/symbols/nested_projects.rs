@@ -10,28 +10,10 @@
 
 use std::path::Path;
 
-/// Directories no project's sources live in: dependencies, build output, virtual environments.
-pub(crate) const SKIPPED_DIRS: &[&str] = &[
-    "node_modules",
-    "target",
-    ".git",
-    "build",
-    "dist",
-    ".venv",
-    "venv",
-    "__pycache__",
-    ".build",
-    "vendor",
-    "Pods",
-    "DerivedData",
-    "test-fixtures",
-];
+pub(crate) use prod_code_protocol::source_roots::{MAX_SEARCH_DEPTH, SKIPPED_DIRS};
 
 /// The most nested projects a name search asks besides the checkout's own.
 pub(crate) const MAX_NESTED_PROJECTS: usize = 6;
-
-/// How far below a directory a search of its sources looks.
-pub(crate) const MAX_SEARCH_DEPTH: usize = 10;
 
 /// The most source files a name search reads to find the nested projects that mention it.
 pub(crate) const MAX_SCANNED_FILES: usize = 5000;

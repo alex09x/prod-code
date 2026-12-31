@@ -12,6 +12,7 @@ pub mod cgo;
 pub mod detect;
 mod local_go;
 pub mod project;
+mod shared_rust;
 pub mod workspace;
 
 pub use cgo::macos_only_cgo;
