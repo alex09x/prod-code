@@ -222,7 +222,7 @@ async fn drop_of_a_deleted_path_reaches_every_registered_worker() {
     assert_eq!(output.status.code(), Some(0), "{}", err(&output));
     let text = out(&output);
     assert!(
-        text.contains(&format!("{}: removed, 5.0 MB freed", seed.addr)),
+        text.contains(&format!("{}: removed, apparent size 5.0 MB", seed.addr)),
         "{text}"
     );
     assert!(
@@ -230,7 +230,7 @@ async fn drop_of_a_deleted_path_reaches_every_registered_worker() {
         "{text}"
     );
     assert!(
-        text.contains(&format!("{}: removed, 1.0 KB freed", c.addr)),
+        text.contains(&format!("{}: removed, apparent size 1.0 KB", c.addr)),
         "{text}"
     );
     assert!(

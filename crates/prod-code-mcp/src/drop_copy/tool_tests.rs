@@ -41,7 +41,7 @@ async fn code_drop_succeeds_when_the_workspace_root_no_longer_exists() {
     let text = response["result"].to_string();
     assert_eq!(response["result"]["isError"], false, "{text}");
     assert!(
-        text.contains(&format!("{}: removed, 2.0 KB freed", node.addr)),
+        text.contains(&format!("{}: removed, apparent size 2.0 KB", node.addr)),
         "{text}"
     );
     assert!(learned.requests.lock().unwrap().is_empty());

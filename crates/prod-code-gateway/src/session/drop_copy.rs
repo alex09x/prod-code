@@ -67,27 +67,6 @@ fn is_copy_dir(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
-/// The bytes of the files below `root`, links not followed.
-fn dir_bytes(root: &Path) -> u64 {
-    let mut total = 0;
-    let mut pending = vec![root.to_path_buf()];
-    while let Some(dir) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() => pending.push(entry.path()),
-                Ok(kind) if kind.is_file() => {
-                    total += entry.metadata().map_or(0, |meta| meta.len());
-                }
-                _ => {}
-            }
-        }
-    }
-    total
-}
-
 /// Answers one drop request. Nothing is created: a key with no copy is `not_found` and leaves
 /// the storage as it was.
 pub(crate) async fn drop_copy(
@@ -128,7 +107,7 @@ pub(crate) async fn drop_copy(
     let removal = {
         let tombstone = tombstone.clone();
         tokio::task::spawn_blocking(move || {
-            let bytes = dir_bytes(&tombstone);
+            let bytes = crate::workspace::prune_report::dir_size_bytes(&tombstone);
             remove_tombstone(&tombstone).map(|()| bytes)
         })
         .await
@@ -142,7 +121,7 @@ pub(crate) async fn drop_copy(
     let node = state.advertise.read().await.clone();
     match removal {
         Ok(Ok(bytes)) => {
-            tracing::info!(key = %req.key, bytes_freed = bytes, %node, "🧹 dropped a workspace copy on request");
+            tracing::info!(key = %req.key, apparent_bytes_removed = bytes, %node, "🧹 dropped a workspace copy on request");
             answer(DropOutcome::Removed, bytes, None)
         }
         Ok(Err(error)) => {

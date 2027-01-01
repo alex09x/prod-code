@@ -143,7 +143,7 @@ pub async fn prune_stale_worktree_dirs(
 
 /// Removes main (non-worktree) workspace directories that have not been used for `max_age`,
 /// are not loaded, and have no active or loaded worktree copies. Returns each removed copy with
-/// the bytes it returned.
+/// the apparent size of the files whose last link it removed.
 pub async fn prune_stale_main_workspace_dirs(
     storage_root: &Path,
     max_age: Duration,
@@ -227,7 +227,7 @@ pub async fn prune_stale_main_workspace_dirs(
                     workspace = %path.display(),
                     idle_hours = idle.as_secs() / 3600,
                     idle_secs = idle.as_secs(),
-                    bytes_returned = bytes,
+                    apparent_bytes_removed = bytes,
                     "🧹 pruned stale main workspace"
                 );
                 removed.push(PrunedCopy {

@@ -48,7 +48,8 @@ pub enum DropOutcome {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DropWorkspaceResponse {
     pub outcome: DropOutcome,
-    /// Bytes of files the removed copy held; 0 unless it was removed.
+    /// Legacy wire name for apparent bytes removed. Unix gateways exclude files
+    /// linked elsewhere. This does not measure a change in free disk space.
     #[serde(default)]
     pub bytes_freed: u64,
     /// Why the answer is not `removed`, or a note on the removal.

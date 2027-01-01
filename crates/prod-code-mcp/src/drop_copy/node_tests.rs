@@ -165,7 +165,7 @@ async fn every_node_gets_the_request_and_each_answer_has_its_line() {
     .await;
     let text = report.render();
     assert!(
-        text.contains(&format!("{}: removed, 3.0 MB freed", removed.addr)),
+        text.contains(&format!("{}: removed, apparent size 3.0 MB", removed.addr)),
         "{text}"
     );
     assert!(
