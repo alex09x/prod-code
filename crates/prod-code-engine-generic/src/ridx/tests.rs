@@ -153,6 +153,10 @@ fn a_safe_delete_answer_is_an_edit_or_its_refusal_with_the_uses_left() {
     let text = format!("{}", safe_delete_outcome(&unlocated).unwrap_err());
     assert!(text.starts_with("not deleted (unlocatedUses): "), "{text}");
     assert!(text.contains("code_references"), "{text}");
+    // A file beside the packages, which some of them compile by `#[path]`.
+    let beside = json!({"result": {"refused": true, "reason": "readOnly", "remainingUses": []}});
+    let text = format!("{}", safe_delete_outcome(&beside).unwrap_err());
+    assert!(text.contains("the file is in no package"), "{text}");
     for odd in [
         json!({"result": {}}),
         json!({"result": null}),

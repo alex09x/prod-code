@@ -10,11 +10,11 @@ For modules included through `#[path]`, use Rust Intelligence with
 [the external module fix](https://github.com/alex09x/rust-intelligence/pull/33).
 The 0.3.27 release can miss a new file when the parent declaration arrives
 in an earlier sync. The [CI installer](../scripts/ci/install-ridx.sh) uses
-[Rust Intelligence 0.7.0](https://github.com/alex09x/rust-intelligence/releases/tag/v0.7.0).
-Check that `ridx --version` reports commit `24e24eaa` for that release.
+[Rust Intelligence 0.7.4](https://github.com/alex09x/rust-intelligence/releases/tag/v0.7.4).
+Check that `ridx --version` reports commit `cd8adcbd` for that release.
 Install the matching `ridx-driver` beside it. Both are built with Rust 1.101.0, so the node needs
 that toolchain with the `rust-src` component, from which the driver makes the index of the standard
-library. Versions 0.6.0 and 0.6.1 need Rust 1.100.0 instead. With 0.7.0, prod-code 0.9.1 refuses some
+library. Versions 0.6.0 and 0.6.1 need Rust 1.100.0 instead. With 0.7.x, prod-code 0.9.1 refuses some
 moves of Rust modules, so update prod-code first. The gateway puts the service user's tool
 directories first, so check for an older installation there.
 

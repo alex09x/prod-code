@@ -38,6 +38,10 @@ fn refusal_explained(reason: &str) -> Option<&'static str> {
             "the name stands in code of a target that the index has no data for, so the item may \
              still be used"
         }
+        "readOnly" => {
+            "the file is in no package of the checkout, and Rust Intelligence deletes nothing there; \
+             look for uses with code_references and delete the item by hand"
+        }
         "containsImpl" => "the module holds an impl that code elsewhere may need",
         _ => return None,
     })
