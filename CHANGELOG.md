@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.3
+
 ### Fixed
 - In a checkout without a `Cargo.toml` at its top, Rust crates that compile the same file through `#[path]` or `include!` share one server. Looking up references in that file ended with an error that its index is not built. It now finds the uses in each crate. With Rust Intelligence 0.7.4, `code_rename` and `code_change_signature` change all of these crates. They were refused before (#2456).
 - `code_safe_delete` could delete a Rust function that another crate used through `#[path]`. With Rust Intelligence 0.7.4 it refuses and names the use. For a file in no package it says why it deletes nothing there.
