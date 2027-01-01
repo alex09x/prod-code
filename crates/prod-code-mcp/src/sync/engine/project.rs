@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 /// `root`) carrying a manifest not owned by the checkout root's project. Returns the
 /// engine subpath (relative, `/`-separated) and that project's engine; `(None, root engine)`
 /// when the path belongs to the root project (nested crates of one Cargo workspace stay
-/// with the workspace).
+/// with the workspace). Cargo projects that share a file have one server at the root, too.
 pub fn engine_project(root: &Path, hint: &Path) -> (Option<String>, Option<&'static str>) {
     EngineProjects::new(root).project_of(hint)
 }
@@ -64,6 +64,24 @@ impl<'a> EngineProjects<'a> {
 
     /// What [`engine_project`] answers for `hint`.
     pub(crate) fn project_of(&mut self, hint: &Path) -> (Option<String>, Option<&'static str>) {
+        let own = self.own_project_of(hint);
+        // The root has one server, so one of another language keeps its place there.
+        let is_free = matches!(self.root_engine, None | Some("rust"));
+        let is_nested = matches!(own, (Some(_), Some("rust")));
+        if is_nested && is_free && self.is_of_shared(hint) {
+            return (None, Some("rust"));
+        }
+        own
+    }
+
+    fn is_of_shared(&self, hint: &Path) -> bool {
+        let below = hint.strip_prefix(self.root).unwrap_or(hint);
+        let file = self.canonical_root.join(below);
+        let file = std::fs::canonicalize(&file).unwrap_or(file);
+        super::shared_rust::is_of_shared(&self.canonical_root, &file)
+    }
+
+    fn own_project_of(&mut self, hint: &Path) -> (Option<String>, Option<&'static str>) {
         let root = self.root;
         let root_engine = self.root_engine;
         let root_project_engine = self.root_project_engine;

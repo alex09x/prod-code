@@ -75,16 +75,15 @@ impl GenericLspEngine {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("generic-workspace");
+        let mut folders = vec![serde_json::json!({ "name": ws_name, "uri": ws_uri.clone() })];
+        if !self.projects.is_empty() {
+            folders = self.project_folders()?;
+        }
 
         let mut init_params = serde_json::json!({
             "processId": std::process::id(),
-            "rootUri": ws_uri.clone(),
-            "workspaceFolders": [
-                {
-                    "name": ws_name,
-                    "uri": ws_uri
-                }
-            ],
+            "rootUri": ws_uri,
+            "workspaceFolders": folders,
             "capabilities": {
                 // Servers report loading and indexing as progress only to a client that says
                 // it takes it (#391).

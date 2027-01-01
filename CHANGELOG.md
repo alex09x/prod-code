@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- In a checkout without a `Cargo.toml` at its top, Rust crates that compile the same file through `#[path]` or `include!` share one server. Looking up references in that file ended with an error that its index is not built. It now finds the uses in each crate (#2456).
+
 ## v0.9.2
 
 ### Fixed

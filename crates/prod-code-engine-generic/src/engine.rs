@@ -11,7 +11,7 @@
 use anyhow::{Context, Result};
 use prod_code_protocol::readiness::Readiness;
 use prod_code_protocol::transport::ScrubSecrets;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -32,6 +32,8 @@ use crate::types::{
 pub struct GenericLspEngine {
     pub workspace_root: PathBuf,
     pub config: GenericLspConfig,
+    /// The Cargo projects below the root that a Rust server was started with, as they share files.
+    pub(crate) projects: BTreeSet<PathBuf>,
     pub(crate) stdin: Arc<Mutex<ChildStdin>>,
     pub(crate) next_req_id: Arc<AtomicU64>,
     pub(crate) pending_requests: Arc<StdMutex<HashMap<u64, oneshot::Sender<serde_json::Value>>>>,
@@ -196,6 +198,7 @@ impl GenericLspEngine {
 
         let mut engine = Self {
             workspace_root: workspace_root.to_path_buf(),
+            projects: crate::ridx::projects_of(&config, &workspace_root),
             config,
             stdin: stdin_arc,
             next_req_id: Arc::new(AtomicU64::new(1)),

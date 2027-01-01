@@ -19,6 +19,8 @@ mod pruning_eval;
 mod pruning_main_space_eval;
 mod pruning_pin_eval;
 mod pruning_users_eval;
+#[cfg(unix)]
+mod shared_projects;
 mod slow_loader_eval;
 mod worktree_eval;
 mod worktree_lifecycle_eval;

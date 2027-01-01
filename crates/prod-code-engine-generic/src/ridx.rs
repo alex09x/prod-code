@@ -25,6 +25,7 @@ mod index_state;
 mod lacking;
 mod reported;
 mod safe_delete;
+mod shared_projects;
 mod start;
 mod status;
 mod symbols;
@@ -38,6 +39,7 @@ mod unwaited;
 pub(crate) use early::{Early, only_reads};
 pub(crate) use reported::{Reported, files_of};
 pub use safe_delete::safe_delete_outcome;
+pub(crate) use shared_projects::projects_of;
 pub use status::{
     RIDX_GATE_WAIT, compiling_buffers, index_behind, index_building, index_failure,
     loaded_index_busy, may_answer_from_loaded_index,
