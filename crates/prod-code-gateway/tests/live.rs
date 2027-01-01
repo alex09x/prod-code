@@ -23,6 +23,8 @@
 
 #[path = "live/file_search.rs"]
 mod file_search;
+#[path = "live/shared_rust_file.rs"]
+mod shared_rust_file;
 
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
