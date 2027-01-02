@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- The gateway uses tokenizers 1.0.1 for local search embeddings. This removes the unmaintained `paste` dependency.
 - The installation guide now has a single block to install the client with Homebrew and run a sample test over SSH.
 - TLS certificate and key loading now uses the PEM reader in `rustls-pki-types` directly. This removes the unmaintained `rustls-pemfile` dependency.
 

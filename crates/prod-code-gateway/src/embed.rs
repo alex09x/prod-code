@@ -162,15 +162,8 @@ impl OnnxEmbedder {
             .map_err(|e| anyhow!("onnx runtime: {e}"))?
             .commit_from_file(&model)
             .map_err(|e| anyhow!("loading {}: {e}", model.display()))?;
-        let mut tokenizer = tokenizers::Tokenizer::from_file(&tokenizer)
+        let tokenizer = tokenizers::from_file(&tokenizer)
             .map_err(|e| anyhow!("loading {}: {e}", tokenizer.display()))?;
-        tokenizer
-            .with_truncation(Some(tokenizers::TruncationParams {
-                max_length: MAX_TOKENS,
-                ..Default::default()
-            }))
-            .map_err(|e| anyhow!("tokenizer truncation: {e}"))?;
-        tokenizer.with_padding(None);
         let needs_token_types = session
             .inputs()
             .iter()
@@ -187,32 +180,24 @@ impl OnnxEmbedder {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
-        let encodings = texts
-            .iter()
-            .map(|t| {
-                self.tokenizer
-                    .encode(t.as_str(), true)
-                    .map_err(|e| anyhow!("tokenizing: {e}"))
-            })
-            .collect::<Result<Vec<_>>>()?;
+        // Pad only in the ONNX tensors below. Each encoding contains real tokens,
+        // including the model's special tokens, in the order of the input batch.
+        let options = tokenizers::EncodeOptions::default()
+            .without_padding()
+            .with_truncation(tokenizers::TruncationParams::new(MAX_TOKENS));
+        let encodings = self
+            .tokenizer
+            .encode(texts.to_vec(), &options)
+            .wait()
+            .map_err(|e| anyhow!("tokenizing: {e}"))?;
         let batch = encodings.len();
-        let width = encodings
-            .iter()
-            .map(|e| e.get_ids().len())
-            .max()
-            .unwrap_or(1)
-            .max(1);
+        let width = encodings.iter().map(|e| e.len()).max().unwrap_or(1).max(1);
         let mut ids = ndarray::Array2::<i64>::zeros((batch, width));
         let mut mask = ndarray::Array2::<i64>::zeros((batch, width));
         for (row, encoding) in encodings.iter().enumerate() {
-            for (col, (&id, &m)) in encoding
-                .get_ids()
-                .iter()
-                .zip(encoding.get_attention_mask())
-                .enumerate()
-            {
+            for (col, &id) in encoding.ids().iter().enumerate() {
                 ids[[row, col]] = id as i64;
-                mask[[row, col]] = m as i64;
+                mask[[row, col]] = 1;
             }
         }
         let types = ndarray::Array2::<i64>::zeros((batch, width));
@@ -262,10 +247,7 @@ impl OnnxEmbedder {
                 }
             } else {
                 let mut n = 0f32;
-                for (col, m) in encoding.get_attention_mask().iter().enumerate() {
-                    if *m == 0 {
-                        continue;
-                    }
+                for col in 0..encoding.len() {
                     n += 1.0;
                     for (d, x) in v.iter_mut().enumerate() {
                         *x += hidden[[row, col, d]];
