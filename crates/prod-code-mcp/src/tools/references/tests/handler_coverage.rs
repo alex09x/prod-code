@@ -13,6 +13,113 @@ use prod_code_testkit::{ScriptedGateway, Workspace, answers};
 use serde_json::json;
 
 #[tokio::test]
+async fn swift_property_in_a_view_and_an_extension_without_an_index() {
+    let ws = Workspace::new(&[
+        (
+            "project.yml",
+            "targets:\n  Phone:\n    sources:\n      - path: App\n  Demo:\n    sources:\n      - path: Demo\n",
+        ),
+        ("Link/Package.swift", "// swift-tools-version: 6.0\n"),
+        (
+            "App/Console.swift",
+            "final class Console {\n    var paste: String?\n}\n",
+        ),
+        (
+            "App/View.swift",
+            r#"struct View {
+    @Bindable var console: Console
+    var other: Other
+    func read() {
+        print("🙂", console.paste, other.paste)
+        if let text = console.paste { print(text) }
+        // console.paste
+        print("console.paste")
+    }
+    func shadow(console: Other) { print(console.paste) }
+}"#,
+        ),
+        (
+            "App/Terminal/Message.swift",
+            r#"extension Console {
+    func save() { paste = "text" }
+    func reset() {
+        guard let text = paste else { return }
+        self.paste = nil
+    }
+    func shadow(paste: String) { print(paste) }
+}
+extension Other {
+    func reset() { paste = nil }
+}"#,
+        ),
+        (
+            "Demo/Unrelated.swift",
+            "extension Console { func save() { paste = nil } }",
+        ),
+    ]);
+    let gw = ScriptedGateway::start(|_, _| json!([])).await;
+    let result = handle_references(
+        gw.addr(),
+        &ws.root(),
+        &json!({"path":"App/Console.swift","line":2,"character":9,"symbol":"Console.paste"}),
+    )
+    .await
+    .unwrap();
+    let crate::protocol::McpContentItem::Text { text } = &result.content[0];
+    assert!(text.contains("Found 5 reference(s)"), "{text}");
+    for spot in [
+        "View.swift:5:29",
+        "View.swift:6:",
+        "Message.swift:2:",
+        "Message.swift:4:",
+        "Message.swift:5:",
+    ] {
+        assert!(text.contains(spot), "{text}");
+    }
+    assert!(
+        text.contains("Phone") && text.contains("SourceKit"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn swift_source_matches_do_not_override_another_definition() {
+    let ws = Workspace::new(&[
+        (
+            "project.yml",
+            "targets:\n  Phone:\n    sources:\n      - App\n",
+        ),
+        ("App/Model.swift", "struct Model {\n    var value: Int\n}\n"),
+        ("App/Other.swift", "struct Other { var value: Int }"),
+        (
+            "App/View.swift",
+            "struct View {\n    let model: Model\n    func show() {\n        print(model.value)\n        print(model.value)\n    }\n}",
+        ),
+    ]);
+    let other = ws.path("App/Other.swift");
+    let gw = ScriptedGateway::start(move |method, params| {
+        if method == "textDocument/definition" && params["position"]["line"] == 3 {
+            answers::locations(&other, &[(1, 20)])
+        } else {
+            json!([])
+        }
+    })
+    .await;
+    let result = handle_references(
+        gw.addr(),
+        &ws.root(),
+        &json!({"path":"App/Model.swift","line":2,"character":9}),
+    )
+    .await
+    .unwrap();
+    let crate::protocol::McpContentItem::Text { text } = &result.content[0];
+    assert!(
+        text.contains("View.swift:5:") && !text.contains("View.swift:4:"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
 async fn references_limit_and_empty_position_have_exact_explanations() {
     let ws = Workspace::new(&[("sample.rs", "fn value() {}\r\nfn call() { value(); }\r\n")]);
     let file = ws.path("unreadable.rs");

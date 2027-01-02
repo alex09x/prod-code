@@ -17,33 +17,16 @@ use super::across::{
     ImportMatch, definition_is, engine_can_reference, imports_declaration, is_occurrence_shadowed,
     mask_executable_code, masked_code_string, writes_call,
 };
-use super::locations::{add_locations, record_file_uses};
+use super::locations::{add_locations, occurrences, record_file_uses};
 use super::{
     definition_in_file, definition_in_other_workspace_file, swift_shares_or_imports_target,
 };
 use crate::tools::execute_lsp_query;
 use crate::tools::symbols::{MAX_SCANNED_FILES, names_word, source_files};
 
-/// The most time multi-target references discovery can take before returning accumulated references.
-pub(crate) const MULTI_TARGET_REF_BUDGET: std::time::Duration = std::time::Duration::from_secs(8);
-
-pub(crate) fn multi_target_deadline(
-    args: &serde_json::Value,
-    started_at: tokio::time::Instant,
-) -> tokio::time::Instant {
-    let requested = if let Some(ms) = args.get("budget_ms").and_then(|value| value.as_u64()) {
-        std::time::Duration::from_millis(ms.max(1))
-    } else if let Some(secs) = args
-        .get("budget_secs")
-        .or_else(|| args.get("timeout_secs"))
-        .and_then(|value| value.as_u64())
-    {
-        std::time::Duration::from_secs(secs.clamp(1, 90))
-    } else {
-        MULTI_TARGET_REF_BUDGET
-    };
-    started_at + requested.min(MULTI_TARGET_REF_BUDGET)
-}
+#[cfg(test)]
+pub(crate) use super::scan_order::MULTI_TARGET_REF_BUDGET;
+pub(crate) use super::scan_order::multi_target_deadline;
 
 /// The most places in the checkout asked for their definition when looking for a use.
 pub(crate) const MAX_USES_ASKED: usize = 12;
@@ -75,15 +58,21 @@ pub(crate) async fn collect_multi_target_references(
 ) -> Option<String> {
     let language = crate::sync::engine_for_file(declaration)?;
     let declared = declaration.to_string_lossy().into_owned();
-    let wanted: Vec<char> = name.chars().collect();
     let wanted_units = name.encode_utf16().count();
-    let is_name = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '_');
     let mut asked = 0usize;
     let mut checkout_use_note = None;
     let is_unexported_go =
         language == "go" && name.chars().next().is_some_and(|c| c.is_ascii_lowercase());
     let decl_parent = declaration.parent();
     let declares_swift = declaration.extension().and_then(|e| e.to_str()) == Some("swift");
+    let property = if declares_swift {
+        super::swift_property::Property::at(workspace_root, declaration, decl_line, decl_col, name)
+    } else {
+        None
+    };
+    if initial_was_empty {
+        checkout_use_note = property.as_ref().map(|it| it.note());
+    }
     let sources = source_files(workspace_root)
         .filter(|path| engine_can_reference(crate::sync::engine_for_file(path), language))
         .take(MAX_SCANNED_FILES);
@@ -117,59 +106,27 @@ pub(crate) async fn collect_multi_target_references(
             continue;
         };
         let uri_str = uri.to_string();
-        let wanted_len = wanted.len();
         let code_mask = mask_executable_code(&text, &path);
         let masked_code = masked_code_string(&text, &code_mask);
         let text_lines: Vec<&str> = text.lines().collect();
-        let mut line_byte_start = 0usize;
-        let mut file_uses: Vec<(usize, usize, usize)> = Vec::new();
-        for (index, raw_line) in text.split('\n').enumerate() {
-            let text_line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-            let is_declaration_line = is_declaration_file && index as u32 + 1 == decl_line;
-            let chars: Vec<(usize, char)> = text_line.char_indices().collect();
-            for c in 0..chars.len() {
-                if c + wanted_len > chars.len() {
-                    break;
-                }
-                let byte_off = line_byte_start + chars[c].0;
-                if !code_mask
-                    .get(byte_off..byte_off + name.len())
-                    .is_some_and(|slice| slice.iter().all(|&b| b))
-                {
-                    continue;
-                }
-                let matches_word = (0..wanted_len).all(|k| chars[c + k].1 == wanted[k]);
-                if !matches_word
-                    || (c > 0 && is_name(Some(&chars[c - 1].1)))
-                    || is_name(chars.get(c + wanted_len).map(|(_, ch)| ch))
-                {
-                    continue;
-                }
-                // LSP columns count UTF-16 code units, not chars (#1419).
-                let col16 = text_line[..chars[c].0].encode_utf16().count();
-                if is_declaration_line {
-                    let match_start = col16 as u32 + 1;
-                    let match_end = match_start + wanted_units as u32;
-                    if match_start <= decl_col && decl_col <= match_end {
-                        continue;
-                    }
-                }
-                file_uses.push((index, col16, byte_off));
-            }
-            line_byte_start += raw_line.len() + 1;
-        }
+        let own = is_declaration_file.then_some((decl_line, decl_col));
+        let file_uses = occurrences(&text, &code_mask, name, own);
 
         if file_uses.is_empty() {
             continue;
         }
 
-        let non_shadowed: Vec<(usize, usize)> = file_uses
-            .iter()
-            .filter(|&&(u_idx, _, u_off)| {
-                !is_occurrence_shadowed(&masked_code, &text_lines, u_idx, u_off, name)
-            })
-            .map(|&(u_idx, u_col, _)| (u_idx, u_col))
-            .collect();
+        let mut non_shadowed: Vec<(usize, usize)> = if let Some(property) = &property {
+            property.matches(&path, &text, &file_uses)
+        } else {
+            file_uses
+                .iter()
+                .filter(|&&(u_idx, _, u_off)| {
+                    !is_occurrence_shadowed(&masked_code, &text_lines, u_idx, u_off, name)
+                })
+                .map(|&(u_idx, u_col, _)| (u_idx, u_col))
+                .collect()
+        };
 
         // Markup/component template files (Astro, Svelte, Vue, HTML) importing a TypeScript or
         // JavaScript module are not indexed by `typescript-language-server`: record their uses
@@ -203,6 +160,7 @@ pub(crate) async fn collect_multi_target_references(
         let is_swift = path.extension().and_then(|e| e.to_str()) == Some("swift")
             && declaration.extension().and_then(|e| e.to_str()) == Some("swift");
 
+        let mut infer_property = false;
         for &(index, col, byte_off) in file_uses.iter().take(MAX_USES_ASKED_PER_FILE) {
             if tokio::time::Instant::now() >= deadline {
                 if is_swift && is_declaration_file && !non_shadowed.is_empty() {
@@ -247,7 +205,7 @@ pub(crate) async fn collect_multi_target_references(
 
             let def_matches = found_def.as_ref().is_some_and(|found| {
                 definition_is(found, &declared, decl_line.saturating_sub(1))
-                    || (is_swift && definition_in_file(found, &declared))
+                    || (is_swift && property.is_none() && definition_in_file(found, &declared))
             });
             if def_matches {
                 seen_files.insert(norm_path.clone());
@@ -292,11 +250,12 @@ pub(crate) async fn collect_multi_target_references(
                     _ => {}
                 }
 
-                let uses_to_record: &[(usize, usize)] = if is_swift && !non_shadowed.is_empty() {
-                    &non_shadowed
-                } else {
-                    &[(index, col)]
-                };
+                let uses_to_record: &[(usize, usize)] =
+                    if is_swift && property.is_none() && !non_shadowed.is_empty() {
+                        &non_shadowed
+                    } else {
+                        &[(index, col)]
+                    };
                 record_file_uses(&uri_str, uses_to_record, wanted_units, seen_locs, all_locs);
 
                 // Same-file Swift uses are the declaration target's own (#1135); a Rust use in
@@ -331,6 +290,16 @@ pub(crate) async fn collect_multi_target_references(
                     !has_no_def
                         && definition_in_other_workspace_file(found, workspace_root, &declared)
                 });
+                if is_swift && property.is_some() {
+                    if has_no_def {
+                        asked = asked.saturating_sub(1);
+                        infer_property = true;
+                    } else {
+                        // SourceKit resolved this occurrence to another declaration.
+                        non_shadowed.retain(|&place| place != (index, col));
+                    }
+                    continue;
+                }
                 if is_swift
                     && !def_in_other_ws_file
                     && (is_declaration_file
@@ -383,6 +352,10 @@ pub(crate) async fn collect_multi_target_references(
                     }
                 }
             }
+        }
+        if infer_property && !non_shadowed.is_empty() {
+            checkout_use_note = property.as_ref().map(|it| it.note());
+            record_file_uses(&uri_str, &non_shadowed, wanted_units, seen_locs, all_locs);
         }
     }
     // A scan that started with no time left read at most the declaring file: the answer is

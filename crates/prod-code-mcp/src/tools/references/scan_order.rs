@@ -12,6 +12,27 @@
 
 use std::path::{Path, PathBuf};
 
+/// The most time multi-target references discovery can take before returning accumulated references.
+pub(crate) const MULTI_TARGET_REF_BUDGET: std::time::Duration = std::time::Duration::from_secs(8);
+
+pub(crate) fn multi_target_deadline(
+    args: &serde_json::Value,
+    started_at: tokio::time::Instant,
+) -> tokio::time::Instant {
+    let requested = if let Some(ms) = args.get("budget_ms").and_then(|value| value.as_u64()) {
+        std::time::Duration::from_millis(ms.max(1))
+    } else if let Some(secs) = args
+        .get("budget_secs")
+        .or_else(|| args.get("timeout_secs"))
+        .and_then(|value| value.as_u64())
+    {
+        std::time::Duration::from_secs(secs.clamp(1, 90))
+    } else {
+        MULTI_TARGET_REF_BUDGET
+    };
+    started_at + requested.min(MULTI_TARGET_REF_BUDGET)
+}
+
 /// The files to scan, nearest first: the declaring file, then the files beside it, then the
 /// rest in their walk order. A common name (`present`, `update`) is written in many files, each
 /// asked within the budget, and in walk order the declaring file, where a `private` member's
