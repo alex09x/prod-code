@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:0f05ac189e555b38c2eb34e125d64a57ac08ada769806f477c3a761b55fead4a -->
-[English @ 0f05ac18](../README.md)
+<!-- translation-source: sha256:a50be4bd6959f2015d546fdebf961f3b36f2a5f27cabec418ab7ec687617af0c -->
+[English @ a50be4bd](../README.md)
 
 <p align="center">
   <picture>
@@ -47,9 +47,13 @@ Report the executor, definition and test results, failures and rollback.
 
 ### SSH で 1 台のホストを試す
 
-両方のコマンドをインストールします `brew install alex09x/apps/prod-code`。 サービスは起動しません。 `build-box` を信頼できる SSH エイリアスに置き換えます。ホストには Go と gopls が必要です。ノート PC で次のコマンドを実行し、ターミナルを開いたままにします。
+Homebrew をインストールしたノート PC で実行します。`build-box` はパスワード入力なしで接続できる信頼済みの SSH エイリアスに置き換えてください。接続先には Go と gopls が必要です。サンプルのテストを実行し、エラーを修正してから再実行します。`PASS TestDouble` が表示されたら、ターミナルは開いたままにしてください。
 
-`prod-code setup --ssh build-box --language go`
+```bash
+brew install alex09x/apps/prod-code
+prod-code --version
+prod-code setup --ssh build-box --language go
+```
 
 [ホストの追加とログイン時の起動](../docs/workers.md)
 

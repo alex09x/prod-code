@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:0f05ac189e555b38c2eb34e125d64a57ac08ada769806f477c3a761b55fead4a -->
-[English @ 0f05ac18](../README.md)
+<!-- translation-source: sha256:a50be4bd6959f2015d546fdebf961f3b36f2a5f27cabec418ab7ec687617af0c -->
+[English @ a50be4bd](../README.md)
 
 <p align="center">
   <picture>
@@ -47,9 +47,13 @@ Report the executor, definition and test results, failures and rollback.
 
 ### Einen Rechner über SSH testen
 
-Installiere beide Programme mit `brew install alex09x/apps/prod-code`. Die Dienste bleiben gestoppt. Ersetze `build-box` durch einen vertrauten SSH-Alias. Auf dem Zielrechner brauchst du Go und gopls. Führe den Befehl auf dem Laptop aus und lass das Terminal offen.
+Führe die Befehle auf deinem Laptop mit Homebrew aus. Ersetze `build-box` durch einen vertrauten SSH-Alias, der ohne Passwortabfrage funktioniert. Der Zielrechner braucht Go und gopls. Der Probelauf startet einen Test, behebt den Fehler und wiederholt den Test. Warte auf `PASS TestDouble` und lass das Terminal offen.
 
-`prod-code setup --ssh build-box --language go`
+```bash
+brew install alex09x/apps/prod-code
+prod-code --version
+prod-code setup --ssh build-box --language go
+```
 
 [Weitere Rechner und Autostart](../docs/workers.md)
 

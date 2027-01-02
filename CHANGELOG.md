@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- The installation guide now has a single block to install the client with Homebrew and run a sample test over SSH.
+- TLS certificate and key loading now uses the PEM reader in `rustls-pki-types` directly. This removes the unmaintained `rustls-pemfile` dependency.
+
 ### Fixed
 - On Linux and macOS, `prod-code drop` and automatic cleanup count a hard-linked file once and skip it if another link survives. Reports now label the apparent size of removed files. Disk space can change by a different amount, especially on compressed filesystems (#2460).
 

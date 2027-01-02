@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:0f05ac189e555b38c2eb34e125d64a57ac08ada769806f477c3a761b55fead4a -->
-[English @ 0f05ac18](../README.md)
+<!-- translation-source: sha256:a50be4bd6959f2015d546fdebf961f3b36f2a5f27cabec418ab7ec687617af0c -->
+[English @ a50be4bd](../README.md)
 
 <p align="center">
   <picture>
@@ -47,9 +47,13 @@ Report the executor, definition and test results, failures and rollback.
 
 ### Prueba un equipo por SSH
 
-Instala ambos programas con `brew install alex09x/apps/prod-code`. Los servicios no se inician. Sustituye `build-box` por un alias SSH de confianza. El servidor necesita Go y gopls. Ejecuta el comando en el portátil y deja el terminal abierto.
+Ejecuta los comandos en tu portátil con Homebrew. Sustituye `build-box` por un alias SSH de confianza que no pida contraseña. El servidor necesita Go y gopls. La prueba ejecuta un test de ejemplo, corrige el error y lo repite. Espera a que aparezca `PASS TestDouble` y deja la terminal abierta.
 
-`prod-code setup --ssh build-box --language go`
+```bash
+brew install alex09x/apps/prod-code
+prod-code --version
+prod-code setup --ssh build-box --language go
+```
 
 [Añadir equipos e iniciar al entrar](../docs/workers.md)
 

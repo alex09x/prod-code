@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:0f05ac189e555b38c2eb34e125d64a57ac08ada769806f477c3a761b55fead4a -->
-[English @ 0f05ac18](../README.md)
+<!-- translation-source: sha256:a50be4bd6959f2015d546fdebf961f3b36f2a5f27cabec418ab7ec687617af0c -->
+[English @ a50be4bd](../README.md)
 
 <p align="center">
   <picture>
@@ -47,9 +47,13 @@ Report the executor, definition and test results, failures and rollback.
 
 ### 通过 SSH 试用一台主机
 
-用以下命令安装客户端和服务端 `brew install alex09x/apps/prod-code`。 安装后不会启动服务。请将 `build-box` 替换为可信的 SSH 别名。服务器上需要安装 Go 和 gopls。在笔记本上运行以下命令并保持终端打开。
+在已安装 Homebrew 的笔记本电脑上执行以下命令。将 `build-box` 替换为无需输入密码即可登录的可信 SSH 别名。服务器需要安装 Go 和 gopls。程序会运行示例测试，修复错误后再运行一次。看到 `PASS TestDouble` 后，请保持终端开启。
 
-`prod-code setup --ssh build-box --language go`
+```bash
+brew install alex09x/apps/prod-code
+prod-code --version
+prod-code setup --ssh build-box --language go
+```
 
 [添加主机和设置登录时启动](../docs/workers.md)
 

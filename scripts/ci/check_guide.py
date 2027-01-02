@@ -54,6 +54,10 @@ def guides():
     check_links(agent, guide)
     require(fence in guide, "agent guide and plain text prompt differ")
     blocks = BLOCKS.findall(english)
+    trial = ("brew install alex09x/apps/prod-code\n"
+             "prod-code --version\n"
+             "prod-code setup --ssh build-box --language go")
+    subprocess.run(["sh", "-n"], input=trial, text=True, check=True)
     require(len(blocks) == 6, "expected six example blocks")
     for block in blocks:
         subprocess.run(["sh", "-n"], input=block, text=True, check=True)
@@ -77,9 +81,8 @@ def guides():
         text = path.read_text()
         check_links(path, text)
         require(fence in text, f"{name}: missing or stale agent prompt")
-        for cmd in ["brew install alex09x/apps/prod-code",
-                    "prod-code setup --ssh build-box --language go"]:
-            require(f"`{cmd}`" in text, f"{name}: missing {cmd}")
+        require(f"```bash\n{trial}\n```" in "\n".join(text.splitlines()[:80]),
+                f"{name}: missing Homebrew and SSH quick start in the first 80 lines")
         for other in GUIDES:
             if other != name:
                 require(f"]({SITE}blob/main/{other})" in text, f"{name}: missing {other}")
