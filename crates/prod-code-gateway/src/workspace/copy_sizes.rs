@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-//! How much disk each copy takes, without reading every build tree once a minute: a copy that
+//! Apparent size of each copy, without reading every build tree once a minute: a copy that
 //! nobody has used since it was measured has not grown.
 
 use std::collections::HashMap;
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::prune::{LAST_USED_MARKER, idle_for};
-use super::prune_report::dir_size_bytes;
+use super::prune_report::{FileSizes, measure};
 use super::usage::in_use_under;
 
 /// A copy in use is measured again after this time.
@@ -25,9 +25,9 @@ const REMEASURE: Duration = Duration::from_secs(600);
 /// Any copy is measured again after this time: an engine can write to a copy no session is in.
 const REMEASURE_IDLE: Duration = Duration::from_secs(6 * 3600);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 struct Measured {
-    bytes: u64,
+    files: FileSizes,
     at: SystemTime,
     /// Nobody used the copy while it was measured.
     settled: bool,
@@ -36,7 +36,7 @@ struct Measured {
 #[derive(Debug, Default)]
 pub struct CopySizes {
     known: HashMap<PathBuf, Measured>,
-    loose_files: u64,
+    loose_files: FileSizes,
 }
 
 impl CopySizes {
@@ -47,7 +47,7 @@ impl CopySizes {
             return;
         };
         let mut before = std::mem::take(&mut self.known);
-        self.loose_files = 0;
+        self.loose_files = FileSizes::default();
         for entry in entries.flatten() {
             let path = entry.path();
             match entry.file_type() {
@@ -59,7 +59,9 @@ impl CopySizes {
                     self.known.insert(path, measured);
                 }
                 Ok(kind) if kind.is_file() => {
-                    self.loose_files += entry.metadata().map_or(0, |meta| meta.len());
+                    if let Ok(meta) = entry.metadata() {
+                        self.loose_files.add(&meta);
+                    }
                 }
                 _ => {}
             }
@@ -67,12 +69,25 @@ impl CopySizes {
     }
 
     pub fn of(&self, path: &Path) -> Option<u64> {
-        self.known.get(path).map(|measured| measured.bytes)
+        self.group(std::iter::once(path))
     }
 
-    /// The bytes of everything in the storage directory.
+    pub(super) fn group<'a>(&self, paths: impl Iterator<Item = &'a Path>) -> Option<u64> {
+        let mut files = paths
+            .filter_map(|path| self.known.get(path).map(|m| &m.files))
+            .peekable();
+        files.peek()?;
+        Some(FileSizes::combined(files))
+    }
+
+    /// Apparent bytes across cached measurements, including loose files.
     pub fn total(&self) -> u64 {
-        self.loose_files + self.known.values().map(|m| m.bytes).sum::<u64>()
+        FileSizes::combined(
+            self.known
+                .values()
+                .map(|m| &m.files)
+                .chain([&self.loose_files]),
+        )
     }
 }
 
@@ -81,7 +96,7 @@ impl Measured {
         // Without a record of its last use nothing says later whether it changed.
         let settled = path.join(LAST_USED_MARKER).exists() && !in_use_under(path);
         Self {
-            bytes: dir_size_bytes(path),
+            files: measure(path),
             at: now,
             settled,
         }
@@ -104,6 +119,30 @@ mod tests {
     use super::super::prune::touch_last_used_at;
     use super::*;
     use std::time::UNIX_EPOCH;
+
+    #[test]
+    #[cfg(unix)]
+    fn hard_links_count_once_in_a_copy_and_across_cached_copies() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let a = root.join("a");
+        let b = root.join("b");
+        std::fs::create_dir(&a).unwrap();
+        std::fs::create_dir(&b).unwrap();
+        let file = a.join("obj");
+        std::fs::write(&file, [1; 4096]).unwrap();
+        std::fs::hard_link(&file, a.join("other")).unwrap();
+        std::fs::hard_link(&file, b.join("obj")).unwrap();
+        let mut sizes = CopySizes::default();
+        let now = SystemTime::now();
+        sizes.refresh(root, now);
+        assert_eq!(sizes.of(&a), Some(4096));
+        assert_eq!(sizes.of(&b), Some(4096));
+        assert_eq!(sizes.total(), 4096);
+        std::fs::remove_dir_all(&a).unwrap();
+        sizes.refresh(root, now);
+        assert_eq!(sizes.total(), 4096);
+    }
 
     #[test]
     fn an_idle_copy_is_measured_once_and_a_used_one_again() {

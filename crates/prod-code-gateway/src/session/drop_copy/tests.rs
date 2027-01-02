@@ -129,6 +129,20 @@ impl Node {
 }
 
 #[tokio::test]
+#[cfg(unix)]
+async fn hard_links_do_not_inflate_drop_or_count_surviving_files() {
+    let mut node = serve().await;
+    let copy = node.copy_with_target("app--0123abcd");
+    std::fs::hard_link(copy.join("target/debug/app"), copy.join("alias")).unwrap();
+    let outside = node.storage.join("kept");
+    std::fs::hard_link(copy.join("src/main.rs"), &outside).unwrap();
+    let resp = node.drop_key("app--0123abcd", 0).await;
+    assert_eq!(resp.outcome, DropOutcome::Removed);
+    assert_eq!(resp.bytes_freed, COPY_BYTES - 1000);
+    assert_eq!(std::fs::metadata(outside).unwrap().len(), 1000);
+}
+
+#[tokio::test]
 async fn a_dropped_copy_goes_with_its_target_metadata_and_recent_entry() {
     let mut node = serve().await;
     let copy = node.copy_with_target("app--0123abcd");

@@ -574,11 +574,16 @@ The MCP tool is `code_drop` with `path`, `key` and `wait_secs`; with no argument
 configured checkout's copy.
 
 - **Every configured node is asked** concurrently. Cached addresses cannot add a worker.
-  One line per node: `removed, <size> freed`, `no such copy`, `busy`, `unreachable`, `still
+  One line per node: `removed, apparent size <size>`, `no such copy`, `busy`, `unreachable`, `still
   deleting the copy` for a large one that takes longer than a minute (plus any `--wait`), or `does
   not support drop (update the gateway)` for a gateway older than the command. None of them holds
   up the others. A checkout pinned to one node is still dropped on all of them: the pin limits
   where work runs, not where its copy is removed.
+- On Unix, the gateway counts each file once and excludes files that still have a hard
+  link outside the removed copy. Older gateways can count each link separately. This
+  figure uses file lengths. Compression, sparse files, open handles and snapshots affect
+  how much space becomes available. The gateway checks free space on the filesystem
+  before deciding whether to remove another copy.
 - **Nothing is synced, placed or handshaken first**, and a node that never held the copy gets
   none. The command works when the local folder is gone: the name of a deleted path is
   computed from its nearest existing parent's canonical path plus the rest, so it equals the

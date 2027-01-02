@@ -199,7 +199,7 @@ impl NodeDropResult {
     fn describe(&self) -> String {
         match self {
             Self::Removed { bytes_freed } => {
-                format!("removed, {} freed", human_bytes(*bytes_freed))
+                format!("removed, apparent size {}", human_bytes(*bytes_freed))
             }
             Self::NotFound => "no such copy".into(),
             Self::Busy => "busy: a session or a running command uses the copy; nothing was \

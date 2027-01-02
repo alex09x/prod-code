@@ -9,7 +9,7 @@
  */
 
 //! The idle main-copy cleanup removes copies older than its threshold with their `target/`,
-//! keeps the ones in use or loaded, and reports the bytes each removed copy returned. Ages are
+//! keeps the ones in use or loaded, and reports the apparent bytes removed. Ages are
 //! faked with `touch_last_used_at`; nothing sleeps.
 
 use std::path::{Path, PathBuf};
@@ -118,6 +118,22 @@ async fn each_removed_copy_reports_its_bytes_and_the_sweep_total_is_their_sum() 
         5_320 + marker_len(48) + marker_len(30)
     );
     assert!(kept.exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_sweep_counts_only_the_last_link_across_removed_copies() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let a = copy(root, "app--11111111", 48, 100, 4000);
+    let b = copy(root, "app--22222222", 48, 200, 8000);
+    let kept = copy(root, "app--33333333", 1, 300, 9000);
+    std::fs::hard_link(a.join("target/debug/app"), b.join("shared")).unwrap();
+    std::fs::hard_link(b.join("target/debug/app"), kept.join("shared")).unwrap();
+    let removed = sweep(root, 24, &WorkspaceManager::new()).await;
+    assert_eq!(removed.len(), 2);
+    assert_eq!(total_bytes(&removed), 4300 + 2 * marker_len(48));
+    assert_eq!(std::fs::metadata(kept.join("shared")).unwrap().len(), 8000);
 }
 
 /// The last-used marker holds the timestamp as decimal text, and counts as part of the copy.

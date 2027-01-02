@@ -223,7 +223,7 @@ async fn remove(
             tracing::info!(
                 workspace = %path.display(),
                 idle_hours = idle.as_secs() / 3600,
-                bytes_returned = bytes,
+                apparent_bytes_removed = bytes,
                 free_before = %percent(before),
                 free_after = %percent(*share),
                 "🧹 pruned an idle workspace copy to free disk space"
@@ -248,7 +248,7 @@ impl SpaceSweep {
             tracing::warn!(
                 free = %percent(share),
                 wanted = %percent(min_free),
-                copies_together = %size_text(sizes.total()),
+                apparent_storage_size = %size_text(sizes.total()),
                 kept = %self.kept_text(sizes),
                 "storage is still low on space after pruning idle copies"
             );
@@ -282,10 +282,9 @@ impl SpaceSweep {
 }
 
 fn group_text(group: &[&KeptCopy], sizes: &CopySizes) -> String {
-    let known: Vec<u64> = group.iter().filter_map(|c| sizes.of(&c.path)).collect();
     let mut notes = Vec::new();
-    if !known.is_empty() {
-        notes.push(size_text(known.iter().sum()));
+    if let Some(bytes) = sizes.group(group.iter().map(|c| c.path.as_path())) {
+        notes.push(size_text(bytes));
     }
     // Sorted by the time left: the first is the one that can go first.
     if let Some(Why::Recent(wait)) = group.first().map(|copy| copy.why) {

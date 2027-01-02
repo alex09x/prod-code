@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- On Linux and macOS, `prod-code drop` and automatic cleanup count a hard-linked file once and skip it if another link survives. Reports now label the apparent size of removed files. Disk space can change by a different amount, especially on compressed filesystems (#2460).
+
 ## v0.9.3
 
 ### Fixed
