@@ -26,6 +26,7 @@ mod locations;
 pub(crate) mod multi_target;
 pub(crate) mod render;
 mod scan_order;
+mod swift_property;
 #[cfg(test)]
 mod tests;
 

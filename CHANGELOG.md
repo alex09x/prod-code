@@ -8,6 +8,7 @@
 - TLS certificate and key loading now uses the PEM reader in `rustls-pki-types` directly. This removes the unmaintained `rustls-pemfile` dependency.
 
 ### Fixed
+- Swift reference searches in XcodeGen apps now look for property reads and writes in extensions and on explicitly typed receivers when SourceKit has no index. The result names the target to build for a complete index (#2468).
 - On Linux and macOS, `prod-code drop` and automatic cleanup count a hard-linked file once and skip it if another link survives. Reports now label the apparent size of removed files. Disk space can change by a different amount, especially on compressed filesystems (#2460).
 
 ## v0.9.3

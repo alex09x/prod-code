@@ -14,6 +14,44 @@ use url::Url;
 
 use crate::tools::symbols::is_in_nested_git_worktree;
 
+/// Candidate source locations as (line, UTF-16 column, byte offset). The
+/// declaration, if in this file, has one-based LSP coordinates.
+pub(super) fn occurrences(
+    text: &str,
+    code_mask: &[bool],
+    name: &str,
+    declaration: Option<(u32, u32)>,
+) -> Vec<(usize, usize, usize)> {
+    let mut out = Vec::new();
+    let units = name.encode_utf16().count() as u32;
+    let is_name = |ch: char| ch.is_alphanumeric() || ch == '_';
+    let mut start = 0;
+    for (index, raw) in text.split('\n').enumerate() {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        for (at, _) in line.match_indices(name) {
+            let byte = start + at;
+            if !code_mask
+                .get(byte..byte + name.len())
+                .is_some_and(|s| s.iter().all(|&b| b))
+                || line[..at].ends_with(is_name)
+                || line[at + name.len()..].starts_with(is_name)
+            {
+                continue;
+            }
+            let col = line[..at].encode_utf16().count();
+            if let Some((row, column)) = declaration
+                && index as u32 + 1 == row
+                && (col as u32 + 1..=col as u32 + 1 + units).contains(&column)
+            {
+                continue;
+            }
+            out.push((index, col, byte));
+        }
+        start += raw.len() + 1;
+    }
+    out
+}
+
 pub(crate) fn add_locations(
     workspace_root: &Path,
     locations: &serde_json::Value,
