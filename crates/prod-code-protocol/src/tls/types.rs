@@ -9,10 +9,10 @@
  */
 
 use std::fs::File;
-use std::io::{BufReader, Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 
 /// Default server name used for TLS SNI and certificate validation on LAN nodes.
 pub const DEFAULT_TLS_SERVER_NAME: &str = "prod-code.internal";
@@ -157,8 +157,7 @@ pub fn load_certs(path: impl AsRef<Path>) -> Result<Vec<CertificateDer<'static>>
             format!("Failed to open certificate file '{path:?}': {e}"),
         )
     })?;
-    let mut reader = BufReader::new(file);
-    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut reader)
+    let certs = CertificateDer::pem_reader_iter(file)
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(|e| {
             Error::new(
@@ -186,25 +185,17 @@ pub fn load_private_key(path: impl AsRef<Path>) -> Result<PrivateKeyDer<'static>
             format!("Failed to open private key file '{path:?}': {e}"),
         )
     })?;
-    let mut reader = BufReader::new(file);
-
-    loop {
-        match rustls_pemfile::read_one(&mut reader).map_err(|e| {
-            Error::new(
-                ErrorKind::InvalidData,
-                format!("Failed to parse PEM key in '{path:?}': {e}"),
-            )
-        })? {
-            Some(rustls_pemfile::Item::Pkcs8Key(key)) => return Ok(PrivateKeyDer::Pkcs8(key)),
-            Some(rustls_pemfile::Item::Pkcs1Key(key)) => return Ok(PrivateKeyDer::Pkcs1(key)),
-            Some(rustls_pemfile::Item::Sec1Key(key)) => return Ok(PrivateKeyDer::Sec1(key)),
-            Some(_) => continue,
-            None => break,
-        }
+    match PrivateKeyDer::pem_reader_iter(file).next() {
+        Some(Ok(key)) => Ok(key),
+        Some(Err(e)) => Err(Error::new(
+            ErrorKind::InvalidData,
+            format!("Failed to parse PEM key in '{path:?}': {e}"),
+        )),
+        None => Err(Error::new(
+            ErrorKind::InvalidData,
+            format!(
+                "No supported private key (PKCS#8, PKCS#1 RSA, or SEC1 EC) found in '{path:?}'"
+            ),
+        )),
     }
-
-    Err(Error::new(
-        ErrorKind::InvalidData,
-        format!("No supported private key (PKCS#8, PKCS#1 RSA, or SEC1 EC) found in '{path:?}'"),
-    ))
 }

@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:0f05ac189e555b38c2eb34e125d64a57ac08ada769806f477c3a761b55fead4a -->
-[English @ 0f05ac18](../README.md)
+<!-- translation-source: sha256:a50be4bd6959f2015d546fdebf961f3b36f2a5f27cabec418ab7ec687617af0c -->
+[English @ a50be4bd](../README.md)
 
 <p align="center">
   <picture>
@@ -47,9 +47,13 @@ Report the executor, definition and test results, failures and rollback.
 
 ### تجربة جهاز واحد عبر SSH
 
-ثبّت البرنامجين بالأمر `brew install alex09x/apps/prod-code`. لن تبدأ الخدمات تلقائيًا. استبدل `build-box` باسم SSH مستعار موثوق. يحتاج الخادم إلى Go وgopls. نفّذ الأمر التالي على الحاسوب المحمول واترك الطرفية مفتوحة.
+نفّذ الأوامر على حاسوبك المحمول باستخدام Homebrew. استبدل `build-box` باسم SSH مستعار موثوق يتيح الدخول دون طلب كلمة مرور. يحتاج الخادم إلى Go وgopls. يشغّل البرنامج اختبارًا تجريبيًا ويصحّح الخطأ ثم يعيد الاختبار. انتظر ظهور `PASS TestDouble` واترك الطرفية مفتوحة.
 
-`prod-code setup --ssh build-box --language go`
+```bash
+brew install alex09x/apps/prod-code
+prod-code --version
+prod-code setup --ssh build-box --language go
+```
 
 [إضافة أجهزة والتشغيل عند تسجيل الدخول](../docs/workers.md)
 

@@ -10,13 +10,13 @@
 
 use super::super::pki;
 use super::super::types::check_key_permissions;
+use rustls::pki_types::pem::PemObject;
 use std::io::{Error, ErrorKind};
 
 fn load_certs_from_pem(
     pem: &str,
 ) -> std::io::Result<Vec<rustls::pki_types::CertificateDer<'static>>> {
-    let mut reader = std::io::BufReader::new(pem.as_bytes());
-    rustls_pemfile::certs(&mut reader)
+    rustls::pki_types::CertificateDer::pem_slice_iter(pem.as_bytes())
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
@@ -24,28 +24,8 @@ fn load_certs_from_pem(
 fn load_private_key_from_pem(
     pem: &str,
 ) -> std::io::Result<rustls::pki_types::PrivateKeyDer<'static>> {
-    let mut reader = std::io::BufReader::new(pem.as_bytes());
-    loop {
-        match rustls_pemfile::read_one(&mut reader)
-            .map_err(|e| Error::new(ErrorKind::InvalidData, e))?
-        {
-            Some(rustls_pemfile::Item::Pkcs8Key(key)) => {
-                return Ok(rustls::pki_types::PrivateKeyDer::Pkcs8(key));
-            }
-            Some(rustls_pemfile::Item::Pkcs1Key(key)) => {
-                return Ok(rustls::pki_types::PrivateKeyDer::Pkcs1(key));
-            }
-            Some(rustls_pemfile::Item::Sec1Key(key)) => {
-                return Ok(rustls::pki_types::PrivateKeyDer::Sec1(key));
-            }
-            Some(_) => continue,
-            None => break,
-        }
-    }
-    Err(Error::new(
-        ErrorKind::InvalidData,
-        "no private key found in PEM",
-    ))
+    rustls::pki_types::PrivateKeyDer::from_pem_slice(pem.as_bytes())
+        .map_err(|e| Error::new(ErrorKind::InvalidData, e))
 }
 
 #[test]

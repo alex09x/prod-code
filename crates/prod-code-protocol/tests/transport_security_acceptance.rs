@@ -44,7 +44,7 @@ use prod_code_protocol::transport::{
     init_client_tls_from_env,
 };
 use rustls::RootCertStore;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::{Encoder, Framed};
@@ -52,23 +52,13 @@ use tokio_util::codec::{Encoder, Framed};
 static TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn parse_cert_pem(pem: &str) -> Vec<CertificateDer<'static>> {
-    let mut reader = std::io::BufReader::new(pem.as_bytes());
-    rustls_pemfile::certs(&mut reader)
+    CertificateDer::pem_slice_iter(pem.as_bytes())
         .collect::<Result<Vec<_>, _>>()
         .expect("valid certs in pem")
 }
 
 fn parse_key_pem(pem: &str) -> PrivateKeyDer<'static> {
-    let mut reader = std::io::BufReader::new(pem.as_bytes());
-    loop {
-        match rustls_pemfile::read_one(&mut reader).expect("valid pem key") {
-            Some(rustls_pemfile::Item::Pkcs8Key(k)) => return PrivateKeyDer::Pkcs8(k),
-            Some(rustls_pemfile::Item::Pkcs1Key(k)) => return PrivateKeyDer::Pkcs1(k),
-            Some(rustls_pemfile::Item::Sec1Key(k)) => return PrivateKeyDer::Sec1(k),
-            Some(_) => continue,
-            None => panic!("no private key found in PEM"),
-        }
-    }
+    PrivateKeyDer::from_pem_slice(pem.as_bytes()).expect("valid pem key")
 }
 
 /// A bidirectional TCP proxy that captures 100% of raw bytes traversing the socket.

@@ -11,13 +11,13 @@
 //! Cluster PKI, certificate generation, authority management, and pinning (Phase 5.6).
 
 use std::fs::OpenOptions;
-use std::io::{BufReader, Error, ErrorKind, Result, Write};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustls::RootCertStore;
 use rustls::client::danger::ServerCertVerifier;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime, pem::PemObject};
 
 use super::types::{
     DEFAULT_TLS_SERVER_NAME, TLS_CA_ENV, TLS_CERT_ENV, TLS_KEY_ENV, TLS_MODE_ENV, TLS_PIN_ENV,
@@ -312,8 +312,9 @@ pub fn verify_cert_matches_key(cert: &CertificateDer<'_>, key: &PrivateKeyDer<'_
 
 /// Calculate the SHA-256 certificate pin (lowercase hex) from PEM certificate bytes.
 pub fn compute_cert_pin(cert_pem_bytes: &[u8]) -> Result<String> {
-    let certs = rustls_pemfile::certs(&mut BufReader::new(cert_pem_bytes))
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let certs = CertificateDer::pem_slice_iter(cert_pem_bytes)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
     let cert = certs
         .first()
         .ok_or_else(|| Error::new(ErrorKind::InvalidData, "no certificate found in PEM data"))?;

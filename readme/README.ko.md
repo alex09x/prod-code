@@ -1,5 +1,5 @@
-<!-- translation-source: sha256:0f05ac189e555b38c2eb34e125d64a57ac08ada769806f477c3a761b55fead4a -->
-[English @ 0f05ac18](../README.md)
+<!-- translation-source: sha256:a50be4bd6959f2015d546fdebf961f3b36f2a5f27cabec418ab7ec687617af0c -->
+[English @ a50be4bd](../README.md)
 
 <p align="center">
   <picture>
@@ -47,9 +47,13 @@ Report the executor, definition and test results, failures and rollback.
 
 ### SSH로 호스트 한 대에서 시험하기
 
-다음 명령으로 두 프로그램을 설치하세요 `brew install alex09x/apps/prod-code`. 서비스는 시작되지 않습니다. `build-box` 을 신뢰하는 SSH 별칭으로 바꾸세요. 호스트에는 Go와 gopls가 필요합니다. 노트북에서 다음 명령을 실행하고 터미널을 열어 두세요.
+Homebrew가 설치된 노트북에서 실행하세요. `build-box`를 비밀번호 입력 없이 접속할 수 있는 신뢰하는 SSH 별칭으로 바꾸세요. 서버에는 Go와 gopls가 필요합니다. 예제 테스트를 실행한 뒤 오류를 수정하고 다시 테스트합니다. `PASS TestDouble`이 표시되면 터미널을 열어 두세요.
 
-`prod-code setup --ssh build-box --language go`
+```bash
+brew install alex09x/apps/prod-code
+prod-code --version
+prod-code setup --ssh build-box --language go
+```
 
 [호스트 추가 및 로그인 시 시작](../docs/workers.md)
 

@@ -24,7 +24,6 @@ sha2.workspace = true
 rustls.workspace = true
 tokio-rustls.workspace = true
 rustls-pki-types.workspace = true
-rustls-pemfile.workspace = true
 rcgen.workspace = true
 toml = "1"
 

@@ -44,9 +44,13 @@ Report the executor, definition and test results, failures and rollback.
 
 ### Try one host over SSH
 
-Install both commands with `brew install alex09x/apps/prod-code`. This leaves services stopped. Replace `build-box` with a trusted SSH alias. For Go, the host needs Go and gopls. Run this on your laptop and keep the terminal open.
+Run these commands on your laptop with Homebrew. Replace `build-box` with a trusted SSH alias that works without a password prompt. The host needs Go and gopls. The trial runs a sample test, fixes it and reruns it. Look for `PASS TestDouble` and leave the terminal open.
 
-`prod-code setup --ssh build-box --language go`
+```bash
+brew install alex09x/apps/prod-code
+prod-code --version
+prod-code setup --ssh build-box --language go
+```
 
 [Add more hosts or start at login](docs/workers.md)
 
