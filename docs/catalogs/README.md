@@ -10,9 +10,9 @@ The [registry descriptor](../../server.json) uses the official
 Its version tracks the published client. Review it against the current release
 before submitting. The six native downloads are standalone binaries.
 
-The [Glama draft](glama.json) stays here because
-[placing it at the repository root claims ownership](https://glama.ai/blog/2025-07-08-what-is-glamajson).
-Move it only after the maintainer approves that action.
+The [Glama descriptor](../../glama.json) identifies `alex09x` as the maintainer.
+Glama reads this file from the repository root to
+[verify ownership](https://glama.ai/blog/2025-07-08-what-is-glamajson).
 
 [Smithery](https://www.smithery.ai/future) retired its proxy, CLI and SDKs.
 We have no hosted MCP URL or supported Smithery deployment to describe.
